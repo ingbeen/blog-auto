@@ -10,7 +10,7 @@ home_dir = "~/.blog-auto"                       # 저장소 밖
 log_dir = "~/Library/Logs/blog-auto"
 
 [blog]
-blog_id = ""                                    # 새 블로그 ID
+blog_id = ""                                    # 쓸 블로그 ID (D07)
 rss_url = ""                                    # (11 단계에서 확인) 비우면 blog_id 로 만든다
 
 [run]
@@ -141,7 +141,7 @@ format_pack = "default"                         # style_packs/<format_pack>/form
 sticker_missing = "skip"                        # 매핑 없는 감정: skip
 
 [images]
-table_render = "native"                         # (PoC) native | image
+table_render = "native"                         # native(에디터 표) | image — 기본은 에디터 표 (D45)
 font_dir = "assets/fonts"
 font_family = "Pretendard"
 width = 960
@@ -158,7 +158,7 @@ delay_ms_max = 1500
 
 [publisher]
 daily_save_limit = 10                           # 하루 임시저장 상한 (수동 포함)
-forbidden_click_pattern = "발행|공개|게시|등록"
+forbidden_click_pattern = "발행|공개|게시|등록|삭제"
 allowed_click_texts = ["임시저장"]
 
 # ---------------------------------------------------------------- 알림

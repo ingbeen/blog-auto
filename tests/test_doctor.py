@@ -288,3 +288,20 @@ def test_isolation_billing_guard_fails(machine: Machine) -> None:
     results = machine.check(probe_isolation=guarded)
 
     assert results[ISOLATION].status is Status.FAIL
+
+
+@pytest.mark.parametrize(
+    ("cost", "shown"),
+    [(0.0016640000000000001, "비용 0.001664 USD"), (None, "비용 알 수 없음")],
+)
+def test_isolation_cost_is_shown_without_float_noise(machine: Machine, cost: float | None, shown: str) -> None:
+    """인증 · 격리 점검의 비용은 소수점 6자리로 보이고, 응답에 비용이 없으면 「알 수 없음」이다.
+
+    Given: 부동소수 오차가 붙은 비용 / 비용이 없는 성공 응답
+    When: 점검하면
+    Then: 인증 격리 항목이 정상, 내용에 정리된 비용 표기
+    """
+    results = machine.check(probe_isolation=lambda _: ProbeReport(problems=(), total_cost_usd=cost))
+
+    assert results[ISOLATION].status is Status.OK
+    assert shown in results[ISOLATION].detail

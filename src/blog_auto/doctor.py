@@ -87,10 +87,9 @@ def _check_isolation(settings: Settings, probe_isolation: Callable[[Settings], P
         return Status.FAIL, str(exc)
     if report.problems:
         return Status.FAIL, "\n".join(report.problems)
-    return (
-        Status.OK,
-        f"짧은 호출 성공 · 도구 · MCP · 플러그인 · 메모리 · 작업 폴더 격리 정상 (비용 {report.total_cost_usd} USD)",
-    )
+    # 표시만 6자리 — 응답 원문의 비용 값은 그대로 두고 부동소수 오차(0.0016640000000000001)만 화면에서 뺌
+    cost = "알 수 없음" if report.total_cost_usd is None else f"{report.total_cost_usd:.6f} USD"
+    return Status.OK, f"짧은 호출 성공 · 도구 · MCP · 플러그인 · 메모리 · 작업 폴더 격리 정상 (비용 {cost})"
 
 
 def _check_api_key(environ: Mapping[str, str]) -> Outcome:

@@ -122,7 +122,7 @@ def test_unknown_key_is_rejected(write_config: WriteConfig, tmp_path: Path) -> N
             '[agent.steps.research]\nmodel = "opus"',
             "agent.steps.research.model",
         ),
-        ('forbidden_click_pattern = "발행|공개|게시|등록"', 'forbidden_click_pattern = "발행("', "publisher"),
+        ('forbidden_click_pattern = "발행|공개|게시|등록|삭제"', 'forbidden_click_pattern = "발행("', "publisher"),
         ("missing_ratio = 0.5", "missing_ratio = 1.5", "monitor.missing_ratio"),
         ("length_min = 1500", "length_min = 4000", "writer"),
         ("delay_ms_min = 400", "delay_ms_min = 2000", "browser"),

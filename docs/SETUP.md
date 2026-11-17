@@ -8,7 +8,7 @@
 | 2 | 저장소 밖 폴더 | 01 | `~/.blog-auto/` |
 | 3 | Claude 장기 토큰 | 02 | `~/.blog-auto/keys/claude-oauth-token` |
 | 4 | 비공개 GitHub 저장소 | 01 | — |
-| 5 | 새 블로그 + 전용 크롬 프로필 로그인 | 03 | 블로그 ID → `config.toml` |
+| 5 | 블로그 + 전용 크롬 프로필 로그인 | 03 | 블로그 ID → `config.toml` |
 | 6 | (선택) ego lite | 04 | — |
 | 7 | 네이버 개발자센터 앱 (검색, 데이터랩) | 06 | `.env` |
 | 8 | 네이버 검색광고 API 키 | 06 | `.env` |
@@ -68,17 +68,18 @@ claude auth status
 
 `~/Workspace/blog-auto` 를 비공개 저장소로 연결한다. `.gitignore` 가 비밀값·DB·실행 기록·추출 샘플을 제외하는지 첫 커밋 전에 확인한다.
 
-## 5. 새 블로그 + 전용 크롬 프로필
+## 5. 블로그 + 전용 크롬 프로필
 
-1. 새 블로그를 개설하고 블로그 ID 를 `config/config.toml` 의 `[blog] blog_id` 에 적는다
-2. 전용 프로필로 크롬을 연다 (01 단계 이후에는 `uv run blog chrome login` 으로 대신할 수 있다)
+1. 쓸 블로그의 ID 를 `config/config.toml` 의 `[blog] blog_id` 에 적는다 (이미 있는 블로그를 개편해 쓴다 — `docs/DECISIONS.md` D07)
+2. 전용 프로필로 크롬을 연다 — 사람이 로그인하는 창이라 디버깅 포트를 열지 않는다
 
    ```bash
-   open -na "Google Chrome" --args --user-data-dir="$HOME/.blog-auto/chrome-profile" --no-first-run
+   uv run blog chrome login
    ```
 
 3. 이 창에서 네이버에 로그인한다 (로그인 상태 유지 선택). 구글 계정 동기화는 하지 않아도 된다
-4. 창을 닫았다가 같은 명령으로 다시 열어 로그인이 유지되는지 확인한다
+4. **⌘Q 로 크롬을 종료한다** — macOS 는 창을 닫아도 크롬이 남아 프로필을 잡고 있고(`[실측] 2026-11-17` 마지막 탭을 닫은 뒤에도 프로세스 · 프로필 잠금이 남음), 이 프로필의 크롬이 떠 있으면 임시저장 · PoC 가 크롬을 띄우지 않는다
+5. 같은 명령으로 다시 열어 로그인이 유지되는지 확인하고 다시 ⌘Q
 
 > 이 프로필에는 네이버 로그인 쿠키가 들어 있다. 저장소 안으로 옮기거나 다른 사람과 공유하지 않는다.
 > 다른 PC 로 옮길 때는 복사하지 말고 새 PC 에서 다시 로그인한다.

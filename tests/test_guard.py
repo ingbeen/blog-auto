@@ -1,0 +1,278 @@
+"""클릭 가드 — 발행 계열 · 무엇인지 모르는 것 · 1개가 아닌 것은 누르지 않고, 임시저장은 누른다.
+
+시스템 크롬을 헤드리스 · 임시 프로필로 띄워 가짜 HTML 에서 실제 `safe_click` 을 돌린다.
+가드가 무엇을 막는지는 Playwright 가 실제 DOM 에서 이름을 계산하는 방식에 달려 있어서다. 네트워크는 쓰지 않는다.
+"""
+
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Browser, Page, sync_playwright
+
+from blog_auto.config import PublisherConfig, load_settings
+from blog_auto.publisher.guard import PublishGuardError, safe_click, safe_click_text
+
+WriteConfig = Callable[[dict[str, str]], Path]
+
+# 누르면 data-id 가 window.clicked 에 쌓임
+CLICK_SCRIPT = "<script>window.clicked = [];</script>"
+
+
+def _button(data_id: str, inner: str, attrs: str = "") -> str:
+    return f'<button data-id="{data_id}" {attrs} onclick="window.clicked.push(this.dataset.id)">{inner}</button>'
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    with sync_playwright() as playwright:
+        launched = playwright.chromium.launch(channel="chrome", headless=True)
+        yield launched
+        launched.close()
+
+
+@pytest.fixture
+def page(browser: Browser) -> Iterator[Page]:
+    opened = browser.new_page()
+    yield opened
+    opened.close()
+
+
+@pytest.fixture
+def rules(write_config: WriteConfig, tmp_path: Path) -> PublisherConfig:
+    # 예시 설정의 기본값 그대로 — 기본 패턴을 약하게 고치면 여기서 걸림
+    return load_settings(write_config({}), tmp_path / ".env").publisher
+
+
+def _paragraph(data_id: str, text: str) -> str:
+    return f'<p data-id="{data_id}" onclick="window.clicked.push(this.dataset.id)">{text}</p>'
+
+
+def _show(page: Page, *elements: str) -> None:
+    page.set_content(CLICK_SCRIPT + "".join(elements))
+
+
+def _clicked(page: Page) -> list[str]:
+    return page.evaluate("window.clicked")
+
+
+@pytest.mark.parametrize("label", ["발행", "예약 발행", "공개 설정"])
+def test_publish_buttons_are_blocked(page: Page, rules: PublisherConfig, label: str) -> None:
+    """발행 계열 버튼은 누르지 않는다.
+
+    Given: 이름표가 발행 계열인 버튼 하나
+    When: 그 이름표로 safe_click 하면
+    Then: PublishGuardError, 아무것도 눌리지 않음
+    """
+    _show(page, _button("target", label))
+
+    with pytest.raises(PublishGuardError, match="금지 패턴"):
+        safe_click(page, label, rules)
+
+    assert _clicked(page) == []
+
+
+def test_delete_button_is_blocked(page: Page, rules: PublisherConfig) -> None:
+    """삭제는 되돌릴 수 없어 누르지 않는다 — 기존 글이 있는 블로그다 (D07).
+
+    Given: 「삭제」 버튼
+    When: safe_click 하면
+    Then: PublishGuardError, 눌리지 않음
+    """
+    _show(page, _button("delete", "삭제"))
+
+    with pytest.raises(PublishGuardError, match="금지 패턴"):
+        safe_click(page, "삭제", rules)
+
+    assert _clicked(page) == []
+
+
+def test_temp_save_is_clicked_once(page: Page, rules: PublisherConfig) -> None:
+    """임시저장은 허용 목록이라 누른다 — 같은 화면의 발행 버튼은 건드리지 않는다.
+
+    Given: 「임시저장」 · 「발행」 버튼
+    When: 「임시저장」으로 safe_click 하면
+    Then: 임시저장만 한 번 눌림
+    """
+    _show(page, _button("save", "임시저장"), _button("publish", "발행"))
+
+    safe_click(page, "임시저장", rules)
+
+    assert _clicked(page) == ["save"]
+
+
+def test_ordinary_button_is_clicked(page: Page, rules: PublisherConfig) -> None:
+    """금지 패턴에 안 걸리는 에디터 버튼은 누른다 — 가드가 모든 클릭을 막지는 않는다.
+
+    Given: 「인용구」 버튼
+    When: safe_click 하면
+    Then: 한 번 눌림
+    """
+    _show(page, _button("quote", "인용구"))
+
+    safe_click(page, "인용구", rules)
+
+    assert _clicked(page) == ["quote"]
+
+
+def test_duplicate_labels_are_blocked(page: Page, rules: PublisherConfig) -> None:
+    """같은 이름표가 2개면 어느 것도 누르지 않는다.
+
+    Given: 「임시저장」 버튼 2개
+    When: safe_click 하면
+    Then: PublishGuardError(2개), 아무것도 눌리지 않음
+    """
+    _show(page, _button("first", "임시저장"), _button("second", "임시저장"))
+
+    with pytest.raises(PublishGuardError, match="2개"):
+        safe_click(page, "임시저장", rules)
+
+    assert _clicked(page) == []
+
+
+def test_missing_label_is_blocked(page: Page, rules: PublisherConfig) -> None:
+    """이름표가 없으면 다른 것을 누르지 않고 멈춘다 (0개 경계).
+
+    Given: 「발행」 버튼만 있는 화면
+    When: 「임시저장」으로 safe_click 하면
+    Then: PublishGuardError(0개), 아무것도 눌리지 않음
+    """
+    _show(page, _button("publish", "발행"))
+
+    with pytest.raises(PublishGuardError, match="0개"):
+        safe_click(page, "임시저장", rules)
+
+    assert _clicked(page) == []
+
+
+def test_hidden_duplicate_is_not_counted(page: Page, rules: PublisherConfig) -> None:
+    """숨은 같은 이름표는 세지 않는다 — 사람도 누를 수 없는 요소다.
+
+    Given: 숨은 「임시저장」 하나와 보이는 「임시저장」 하나
+    When: safe_click 하면
+    Then: 보이는 것만 한 번 눌림
+    """
+    _show(page, _button("hidden", "임시저장", 'style="display:none"'), _button("visible", "임시저장"))
+
+    safe_click(page, "임시저장", rules)
+
+    assert _clicked(page) == ["visible"]
+
+
+def test_unreadable_button_is_blocked(page: Page, rules: PublisherConfig) -> None:
+    """이름이 이미지 alt 에서만 오면 무엇인지 읽지 못한 것으로 보고 막는다.
+
+    Given: 텍스트 · aria-label · title 없이 alt="임시저장" 이미지만 든 버튼
+    When: 「임시저장」으로 safe_click 하면
+    Then: PublishGuardError(읽지 못함), 눌리지 않음
+    """
+    _show(page, _button("icon", '<img alt="임시저장">'))
+
+    with pytest.raises(PublishGuardError, match="읽지 못했습니다"):
+        safe_click(page, "임시저장", rules)
+
+    assert _clicked(page) == []
+
+
+def test_forbidden_title_overrides_allowed_text(page: Page, rules: PublisherConfig) -> None:
+    """보이는 텍스트가 허용 목록이어도 title 이 발행 계열이면 막는다.
+
+    Given: 텍스트 「임시저장」, title 「발행」인 버튼
+    When: 「임시저장」으로 safe_click 하면
+    Then: PublishGuardError, 눌리지 않음
+    """
+    _show(page, _button("mixed", "임시저장", 'title="발행"'))
+
+    with pytest.raises(PublishGuardError, match="금지 패턴"):
+        safe_click(page, "임시저장", rules)
+
+    assert _clicked(page) == []
+
+
+def test_allowed_text_must_match_exactly(page: Page, rules: PublisherConfig) -> None:
+    """허용 목록은 정확히 같을 때만 통한다 — 「임시저장」이 들어 있다고 통과하지 않는다.
+
+    Given: 「발행 전 임시저장」 버튼
+    When: 그 이름표로 safe_click 하면
+    Then: PublishGuardError, 눌리지 않음
+    """
+    _show(page, _button("prefixed", "발행 전 임시저장"))
+
+    with pytest.raises(PublishGuardError, match="금지 패턴"):
+        safe_click(page, "발행 전 임시저장", rules)
+
+    assert _clicked(page) == []
+
+
+def test_allowed_text_passes_forbidden_pattern(page: Page, rules: PublisherConfig) -> None:
+    """금지 패턴에 걸려도 허용 목록과 정확히 같으면 누른다 — 허용 목록이 금지 패턴보다 앞선다.
+
+    Given: 금지 패턴이 「저장」으로 넓어진 규칙, 「임시저장」 버튼
+    When: 「임시저장」으로 safe_click 하면
+    Then: 한 번 눌림
+    """
+    widened = rules.model_copy(update={"forbidden_click_pattern": "저장"})
+    _show(page, _button("save", "임시저장"))
+
+    safe_click(page, "임시저장", widened)
+
+    assert _clicked(page) == ["save"]
+
+
+def test_text_area_is_clicked(page: Page, rules: PublisherConfig) -> None:
+    """버튼이 아닌 글 영역은 보이는 텍스트로 찾아 누른다 — 에디터 제목 · 본문에 커서를 둘 때.
+
+    Given: 「제목」 문단과 「발행」 버튼
+    When: 「제목」으로 safe_click_text 하면
+    Then: 문단만 한 번 눌림
+    """
+    _show(page, _paragraph("title", "제목"), _button("publish", "발행"))
+
+    safe_click_text(page, "제목", rules)
+
+    assert _clicked(page) == ["title"]
+
+
+def test_text_inside_button_is_blocked(page: Page, rules: PublisherConfig) -> None:
+    """버튼 안의 텍스트는 safe_click_text 로 누르지 않는다 — 버튼의 이름표 검사를 건너뛰는 길이 되므로.
+
+    Given: 「저장」 span 이 든 버튼
+    When: 「저장」으로 safe_click_text 하면
+    Then: PublishGuardError(버튼 안), 눌리지 않음
+    """
+    _show(page, _button("save", "<span>저장</span>"))
+
+    with pytest.raises(PublishGuardError, match="버튼 · 링크 안"):
+        safe_click_text(page, "저장", rules)
+
+    assert _clicked(page) == []
+
+
+def test_forbidden_text_area_is_blocked(page: Page, rules: PublisherConfig) -> None:
+    """글 영역이어도 금지 패턴에 걸리면 누르지 않는다.
+
+    Given: 「발행」 문단
+    When: safe_click_text 하면
+    Then: PublishGuardError, 눌리지 않음
+    """
+    _show(page, _paragraph("text", "발행"))
+
+    with pytest.raises(PublishGuardError, match="금지 패턴"):
+        safe_click_text(page, "발행", rules)
+
+    assert _clicked(page) == []
+
+
+def test_duplicate_text_is_blocked(page: Page, rules: PublisherConfig) -> None:
+    """같은 텍스트가 2곳이면 어느 것도 누르지 않는다.
+
+    Given: 「제목」 문단 2개
+    When: safe_click_text 하면
+    Then: PublishGuardError(2개), 눌리지 않음
+    """
+    _show(page, _paragraph("first", "제목"), _paragraph("second", "제목"))
+
+    with pytest.raises(PublishGuardError, match="2개"):
+        safe_click_text(page, "제목", rules)
+
+    assert _clicked(page) == []
