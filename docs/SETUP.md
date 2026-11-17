@@ -28,8 +28,10 @@ uv --version
 
 ```bash
 mkdir -p ~/.blog-auto/claude-home ~/.blog-auto/chrome-profile ~/.blog-auto/keys ~/Library/Logs/blog-auto
-chmod 700 ~/.blog-auto/keys
+chmod 700 ~/.blog-auto/keys ~/.blog-auto/claude-home ~/.blog-auto/chrome-profile
 ```
+
+키 파일, 파이프라인용 Claude 홈, 크롬 프로필(네이버 로그인 쿠키)은 본인만 열 수 있게 700 으로 둔다.
 
 ## 3. Claude 장기 토큰
 

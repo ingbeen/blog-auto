@@ -12,14 +12,14 @@
 
 1. **uv 프로젝트**
    - Python 3.12 고정(`.python-version`), 패키지 `src/blog_auto`, 진입점 `blog = "blog_auto.cli:app"`
-   - 의존성: `httpx`, `pydantic`, `typer`, `jinja2`, `playwright`, `holidays`, `matplotlib`
+   - 의존성: `httpx`, `pydantic`, `pydantic-settings`, `typer`, `jinja2`, `playwright`, `holidays`, `matplotlib`
    - 개발 의존성: `ruff`, `pyright`, `pytest`
    - **`playwright install` 은 실행하지 않는다** (시스템 크롬에 연결한다)
    - ruff(린트+포맷, 줄 길이 120), pyright(standard), pytest 설정을 `pyproject.toml` 에
 2. **폴더 구조**: DESIGN §3 대로. 모듈은 빈 `__init__.py` 정도만. `poc/`, `data/`, `runs/` 포함 (`.gitignore` 확인)
 3. **설정** (`config.py`)
    - `config/config.toml` 을 pydantic 모델로 로딩·검증. 필수값이 없으면 무엇이 없는지 출력하고 종료
-   - `.env` 로딩 (작은 의존성 하나 추가하거나 직접 파싱 — 선택 이유를 남긴다)
+   - `.env` 로딩은 `pydantic-settings` 로 (DESIGN §5, D16). 추가 이유를 커밋 메시지에 남긴다
    - `~` 경로 확장
 4. **과금 가드** (`agent/billing_guard.py`): 환경에 `ANTHROPIC_API_KEY` 가 **존재하면**(빈 값 포함) 예외. 테스트 포함
 5. **마스킹** (`common` 또는 적당한 곳): 토큰·키 형태 문자열과 `.env` 의 값들을 가리는 함수. 테스트 포함

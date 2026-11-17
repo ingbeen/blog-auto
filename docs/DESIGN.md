@@ -150,7 +150,9 @@ cwd: <repo>/agent
 - `config/config.toml` (git 제외, 예시는 `config/config.example.toml`) — 비밀이 아닌 값
 - `.env` (git 제외) — API 키, 텔레그램 토큰
 - Claude 토큰은 `.env` 가 아니라 **키 파일**에서 읽는다 (경로만 설정에)
-- `config.py` 가 pydantic 으로 검증한다. 필수값이 없으면 시작을 거부하고 무엇이 없는지 출력한다
+- `config.py` 가 **pydantic-settings** 로 `config.toml` 과 `.env` 를 읽어 검증한다 (D16). 필수값이 없으면 시작을 거부하고 무엇이 없는지 출력한다
+  - 읽는 출처와 순서는 `settings_customise_sources` 로 명시한다 — 기본 순서는 환경변수가 파일보다 앞서, 같은 이름의 환경변수가 설정을 조용히 덮어쓴다
+  - 비밀값은 `SecretStr` 로 받는다 (로그·`repr` 에 값이 찍히지 않게)
 - `daily_drafts = 0` 이면 자동 실행(`blog run --trigger schedule`)이 시작을 거부한다 (PoC 후 편수를 정해야 함)
 
 ## 6. 데이터
