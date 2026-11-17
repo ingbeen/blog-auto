@@ -1,0 +1,523 @@
+# 설계
+
+> 결정의 이유는 `DECISIONS.md` 에 있다. 이 문서는 «어떻게»만 다룬다.
+> `(PoC)` 표시는 PoC 결과로 확정할 자리다. 확정되면 표시를 지우고 내용을 고친다.
+
+## 1. 개요
+
+| 하는 일 | 하지 않는 일 |
+| --- | --- |
+| 트렌드 수집·점수화·저장 | 발행·공개 |
+| 주제 선정, 리서치, 글 작성 (`claude -p`) | 네이버 로그인, 캡차·보안 확인 처리 |
+| 검사 게이트, 이미지 생성, 글 조립 | 매매일지·퀀트 글 |
+| 전용 크롬으로 **임시저장** | 사진형 이미지 생성 |
+| 텔레그램 알림, 노출 모니터링, 편수 자동 감속 | 텔레그램으로 조종 |
+
+## 2. 전체 흐름
+
+```
+launchd 00:00 ─┐
+blog run ──────┴─▶ [사전 점검] ─▶ [모니터링] ─▶ [트렌드 수집] ─▶ [주제 선정]
+                                     │ 편수 감속          │            │ claude -p 1회
+                                     ▼                    ▼            ▼
+                                  (SQLite) ◀──────────────┘     글마다 반복:
+                                                                [리서치] claude -p
+                                                                [작성]   claude -p (+일러스트)
+                                                                [검사]   → 실패 시 1회 재작성
+                                                                [이미지 렌더] [조립]
+                                                                [임시저장] 전용 크롬 + CDP
+                                                                      │
+                                                         [텔레그램 요약 알림] ─▶ 사람: 검토·발행
+```
+
+수동 경로: `blog write --keyword ...` 는 수집·선정을 건너뛰고 리서치부터 시작한다.
+
+## 3. 저장소 구조
+
+```
+blog-auto/
+├── CLAUDE.md                 개발 세션 규칙
+├── pyproject.toml / uv.lock / .python-version
+├── config/
+│   └── config.example.toml   설정 예시 (실제 config.toml 은 git 제외)
+├── .env.example              비밀값 예시 (실제 .env 는 git 제외)
+├── src/blog_auto/
+│   ├── cli.py                `blog` 명령 (typer)
+│   ├── config.py             설정 로딩·검증 (pydantic)
+│   ├── models.py             공용 데이터 모델 (글 패키지 등) — JSON 스키마의 원천
+│   ├── db/                   SQLite 연결·스키마·백업·내보내기
+│   ├── agent/                `claude -p` 호출, 과금 가드, 실패 분류, 사용량 기록
+│   ├── collector/            네이버 검색광고·데이터랩·검색 API, ECOS, 점수화
+│   ├── writer/               선정·리서치·작성·일러스트 단계, 조립
+│   ├── gates/                검사 (값을 받아 사유를 돌려준다. 파일을 쓰지 않는다)
+│   ├── images/               표·차트·제목 카드·SVG → PNG
+│   ├── browser/              전용 크롬 실행·CDP 연결 (publisher·style 이 공유)
+│   ├── publisher/            에디터 입력·임시저장·클릭 가드
+│   ├── style/                스타일 추출·분석
+│   ├── notify/               텔레그램, 조용한 시간
+│   ├── monitor/              노출 확인, 편수 감속 계산
+│   └── run.py                전체 실행 오케스트레이션
+├── agent/                    ◀ 파이프라인 `claude -p` 의 작업 폴더 (cwd)
+│   ├── .claude/              파이프라인용으로 복사한 스킬·설정만 (인벤토리 결과)
+│   ├── prompts/              system / select / research / write / illustration
+│   └── rules/                금지 표현(toml), 주제 정책(md)
+├── style_packs/
+│   ├── _template/            새 스타일 팩 만드는 법
+│   ├── default/              기본 말투 + 글 구조 (smy375 추출 전에도 동작)
+│   └── <name>/               추출·다듬은 팩 (samples/ 는 git 제외)
+├── templates/                이미지용 HTML 템플릿 (표, 제목 카드)
+├── assets/fonts/             번들 폰트 (OFL)
+├── scripts/                  보조 스크립트
+├── poc/                      PoC 코드 (운영 코드와 분리. 결과물 poc/out/ 은 git 제외)
+├── tests/
+├── docs/
+├── data/                     (git 제외) blog.db, 백업
+└── runs/                     (git 제외) 실행 기록
+```
+
+저장소 밖:
+
+```
+~/.blog-auto/
+├── claude-home/              CLAUDE_CONFIG_DIR — 파이프라인 전용 Claude 홈
+├── chrome-profile/           블로그 전용 크롬 프로필 (네이버 로그인)
+├── keys/claude-oauth-token   `claude setup-token` 결과, 권한 600
+└── run.lock                  동시 실행 방지
+~/Library/Logs/blog-auto/     launchd 표준출력·에러
+~/Library/LaunchAgents/local.blog-auto.run.plist
+```
+
+## 4. 에이전트 실행과 격리
+
+### 4.1 호출
+
+모든 단계가 `agent.invoke()` 하나를 쓴다. 단계 이름을 모르는 계층으로 둔다.
+
+```text
+claude -p
+  --output-format json
+  --json-schema '<pydantic 모델에서 생성한 스키마>'
+  --model <설정의 전체 모델 ID>
+  --effort <설정값>
+  --session-id <미리 만든 UUID>
+  --tools "WebSearch,WebFetch"          # 리서치 단계만. 나머지 단계는 "" (도구 없음)
+  --allowedTools "WebSearch,WebFetch"   # 리서치 단계만
+  --strict-mcp-config
+  --permission-prompts none
+  --max-budget-usd <폭주 감지 상한>
+  --max-turns <상한>
+  --append-system-prompt-file prompts/system.md     # (PoC) append vs replace
+프롬프트: 표준 입력
+cwd: <repo>/agent
+```
+
+환경변수는 **화이트리스트만** 넘긴다:
+
+| 변수 | 값 |
+| --- | --- |
+| `PATH` | 최소 경로 (claude 실행 파일 위치 포함) |
+| `HOME` | 사용자 홈 |
+| `CLAUDE_CONFIG_DIR` | `~/.blog-auto/claude-home` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | 키 파일에서 실행 시점에 읽은 값 |
+| `DISABLE_AUTOUPDATER` | `1` (실행 중 업데이트 방지) |
+| `TZ` | `Asia/Seoul` |
+| `LANG` | `ko_KR.UTF-8` |
+
+시작 전 검사(`agent.billing_guard`): 현재 프로세스 환경에 `ANTHROPIC_API_KEY` 가 **존재하면**(빈 값이어도) 거부.
+
+### 4.2 응답 처리
+
+- `structured_output` 이 있으면 그것을, 없으면 `result` 에서 바깥 `{...}` 를 잘라 파싱한다 (코드펜스·군말 대비)
+- `is_error: true` 이면 종료 코드가 0 이어도 실패로 본다
+- 비용(`total_cost_usd`)과 `usage` 성분(`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`)을 **그대로** 기록한다. 합계만 남기지 않는다
+- 실패해도 stdout 에 응답이 있으면 쓴 비용을 기록한다
+- 원문은 실행 폴더에 항상 저장한다
+
+### 4.3 격리 검증 (PoC 에서 한 번, 이후 `blog doctor`)
+
+- `claude auth status` JSON 의 `configDirectory` 가 `~/.blog-auto/claude-home` 이고 `authMethod` 가 `oauth_token`
+- `--output-format stream-json --verbose` 로 한 번 실행해 첫 `system/init` 이벤트의 도구·MCP·플러그인 목록이 기대와 같은지
+
+### 4.4 전역 항목 복사
+
+인벤토리(`docs/GLOBAL_INVENTORY.md`, 00 단계에서 생성) 결정에 따라:
+- 개발용 → 저장소 `.claude/` (스킬·훅·설정), 규칙 → `CLAUDE.md` 에 녹인다
+- 파이프라인용 → `agent/.claude/`
+- 링크하지 않고 복사한다. 개발 세션에서는 전역과 중복 실행되지 않는지 확인한다
+
+## 5. 설정
+
+- `config/config.toml` (git 제외, 예시는 `config/config.example.toml`) — 비밀이 아닌 값
+- `.env` (git 제외) — API 키, 텔레그램 토큰
+- Claude 토큰은 `.env` 가 아니라 **키 파일**에서 읽는다 (경로만 설정에)
+- `config.py` 가 pydantic 으로 검증한다. 필수값이 없으면 시작을 거부하고 무엇이 없는지 출력한다
+- `daily_drafts = 0` 이면 자동 실행(`blog run --trigger schedule`)이 시작을 거부한다 (PoC 후 편수를 정해야 함)
+
+## 6. 데이터
+
+### 6.1 SQLite 스키마 (초안)
+
+위치: `data/blog.db`. WAL 모드. 시각은 KST ISO8601 문자열.
+
+```sql
+-- 후보 키워드
+CREATE TABLE keywords (
+    ID INTEGER PRIMARY KEY,
+    KEYWORD TEXT NOT NULL UNIQUE,
+    TOPIC TEXT NOT NULL,                       -- POLICY / ECONOMY / FINANCE
+    STATUS TEXT NOT NULL DEFAULT 'NEW',        -- NEW / USED / SKIPPED / EXCLUDED
+    STATUS_REASON TEXT,
+    FIRST_SEEN_AT TEXT NOT NULL,
+    UPDATED_AT TEXT NOT NULL
+);
+
+-- 날짜별 지표 스냅샷 (덧붙이기만 한다)
+CREATE TABLE keyword_snapshots (
+    ID INTEGER PRIMARY KEY,
+    KEYWORD_ID INTEGER NOT NULL REFERENCES keywords (ID),
+    COLLECTED_ON TEXT NOT NULL,                -- YYYY-MM-DD
+    SOURCE TEXT NOT NULL,                      -- SEARCHAD / DATALAB / SEARCH / NEWS
+    MONTHLY_PC INTEGER,
+    MONTHLY_MOBILE INTEGER,
+    COMP_IDX TEXT,
+    DOC_COUNT INTEGER,
+    TREND_RATIO REAL,
+    SCORE REAL,
+    RAW_JSON TEXT,
+    UNIQUE (KEYWORD_ID, COLLECTED_ON, SOURCE)
+);
+
+-- 실행 한 번
+CREATE TABLE runs (
+    ID INTEGER PRIMARY KEY,
+    RUN_KEY TEXT NOT NULL UNIQUE,              -- 실행 폴더 이름 (ASCII)
+    TRIGGER_TYPE TEXT NOT NULL,                -- SCHEDULE / MANUAL
+    STARTED_AT TEXT NOT NULL,
+    FINISHED_AT TEXT,                          -- NULL 이면 중단된 실행
+    EXIT_CODE INTEGER,
+    REQUESTED_COUNT INTEGER,
+    EFFECTIVE_COUNT INTEGER,                   -- 감속 반영 후
+    CLI_VERSION TEXT,
+    SUMMARY_JSON TEXT
+);
+
+-- 글 한 편
+CREATE TABLE posts (
+    ID INTEGER PRIMARY KEY,
+    RUN_ID INTEGER REFERENCES runs (ID),
+    KEYWORD_ID INTEGER REFERENCES keywords (ID),
+    FORMAT TEXT NOT NULL,                      -- policy / economy / finance
+    TITLE TEXT,
+    STATUS TEXT NOT NULL,                      -- RESEARCHED / DRAFTED / GATE_FAILED / SAVED / SAVE_FAILED / PUBLISHED / SKIPPED
+    STATUS_REASON TEXT,
+    POST_DIR TEXT NOT NULL,                    -- runs/ 기준 상대 경로
+    SAVED_AT TEXT,
+    PUBLISHED_URL TEXT,
+    PUBLISHED_AT TEXT,
+    CREATED_AT TEXT NOT NULL
+);
+
+-- 에이전트 호출 한 번
+CREATE TABLE agent_calls (
+    ID INTEGER PRIMARY KEY,
+    POST_ID INTEGER REFERENCES posts (ID),     -- 선정 단계는 NULL
+    RUN_ID INTEGER REFERENCES runs (ID),
+    STEP TEXT NOT NULL,                        -- SELECT / RESEARCH / WRITE / REWRITE / ILLUSTRATION
+    SESSION_ID TEXT NOT NULL UNIQUE,
+    MODEL TEXT,
+    EFFORT TEXT,
+    COST_USD REAL,
+    INPUT_TOKENS INTEGER,
+    OUTPUT_TOKENS INTEGER,
+    CACHE_CREATION_TOKENS INTEGER,
+    CACHE_READ_TOKENS INTEGER,
+    ELAPSED_SECONDS REAL,
+    FAILURE_KIND TEXT,                         -- NULL 이면 성공
+    CREATED_AT TEXT NOT NULL
+);
+
+-- 노출 확인
+CREATE TABLE exposure_checks (
+    ID INTEGER PRIMARY KEY,
+    POST_ID INTEGER NOT NULL REFERENCES posts (ID),
+    CHECKED_ON TEXT NOT NULL,
+    QUERY TEXT NOT NULL,
+    FOUND INTEGER NOT NULL,                    -- 0 / 1
+    RANK INTEGER,
+    UNIQUE (POST_ID, CHECKED_ON, QUERY)
+);
+
+CREATE INDEX idx_snapshots_collected_on ON keyword_snapshots (COLLECTED_ON);
+CREATE INDEX idx_posts_status ON posts (STATUS);
+```
+
+- 스키마 버전은 `PRAGMA user_version` 으로 관리하고, 올릴 때마다 마이그레이션 함수를 하나 추가한다
+- 백업: `VACUUM INTO` (실행 중에도 일관된 복사본). 텍스트 덤프: `iterdump()`
+- 누적 통계 테이블은 만들지 않는다. 필요하면 조회 시점에 계산한다
+
+### 6.2 실행 폴더
+
+```
+runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
+├── run.jsonl                         단계별 로그 (구조화)
+├── select.json                       선정 결과
+└── post-01-k123/                     post-<순번>-k<KEYWORD_ID>
+    ├── research.json
+    ├── draft.json                    작성 단계 원본 응답(파싱 결과)
+    ├── gate.json                     검사 결과 (사유 포함)
+    ├── post.json                     조립된 글 패키지 (임시저장 입력)
+    ├── preview.html                  사람이 보는 미리보기
+    ├── images/*.png
+    ├── raw/<step>-<session>.json     에이전트 원문
+    └── save/                         임시저장 스크린샷·로그
+```
+
+## 7. 모듈
+
+### 7.1 collector — 트렌드 수집
+
+1. **후보 만들기**
+   - 설정의 주제별 씨앗 키워드 → 검색광고 API 연관 키워드 (요청당 힌트 키워드 수 제한 확인)
+   - 네이버 뉴스 검색 API(주제별 질의, 최신순) → 제목에서 명사구 추출 → 후보
+2. **지표 붙이기**
+   - 검색광고 API: 월간 PC·모바일 검색수, 경쟁 정도. 값이 `"< 10"` 같은 문자열로 올 수 있으니 숫자로 정규화
+   - 검색 API(블로그): 전체 문서 수
+   - 데이터랩: 최근 추세 (호출 한도가 작으므로 상위 후보에만)
+3. **점수 (초기식, 운영하며 조정)**
+   - `volume = pc + mobile`, `ratio = volume / (doc_count + 1)`, `trend = 최근 7일 평균 / 이전 21일 평균`
+   - `score = log1p(volume) × min(ratio, RATIO_CAP) × max(trend, 1.0)`
+4. **제외**: 설정의 `exclude_terms` 에 걸리면 `EXCLUDED` + 사유. 애매한 것은 선정 단계의 AI 가 거른다
+5. API 키·호출 한도는 설정에. 각 API 서명·형식은 공식 문서 기준으로 구현하고, 클라이언트마다 녹화된 응답으로 테스트한다
+
+### 7.2 writer — 선정·리서치·작성
+
+| 단계 | 입력 | 출력 모델 | 도구 |
+| --- | --- | --- | --- |
+| 선정 (실행당 1회) | 상위 후보 N×3개(지표 포함), 최근 30일 글 제목, 편수, 주제 정책 | `SelectResult` | 없음 |
+| 리서치 (글마다) | 키워드, 각도, 형식, 오늘 날짜 | `Research` | WebSearch, WebFetch |
+| 작성 (글마다) | Research, 말투(tone), 글 구조(format), 스티커 감정 목록, 사용할 수 있는 차트 데이터, 규칙 | `PostDraft` | 없음 |
+| 재작성 (검사 실패 시 1회) | PostDraft + 검사 사유 | `PostDraft` | 없음 |
+| 일러스트 (선택) | 일러스트 요청 설명 | `Illustration`(SVG) | 없음 |
+
+- 프롬프트 파일은 `agent/prompts/*.md`, 변수는 jinja2 로 채운다 (각 파일 머리에 변수 목록)
+- 리서치와 작성은 **별도 세션**
+- 작성 단계는 웹 도구를 주지 않는다 — Research 에 없는 사실을 새로 들여오지 못하게
+
+### 7.3 gates — 검사
+
+게이트는 값을 받아 `None`(통과) 또는 사유 문자열 목록을 돌려준다. 예외를 올리지 않는다.
+
+| 검사 | 대상 | 실패 시 |
+| --- | --- | --- |
+| 스키마 | 모든 응답 | 재시도(other) |
+| 검색어 다양성 | Research: 서로 다른 검색어 3개 이상 | 리서치 재실행 1회 |
+| 출처 실재 | Research·PostDraft 의 모든 URL: HEAD → 404 등이면 GET 으로 재확인 | 해당 출처 제거 후 재작성 / 리서치 재실행 |
+| 공식 출처 | policy 형식: 공식 도메인(설정 목록) 출처 1개 이상 | 리서치 재실행 1회 |
+| 숫자·날짜 출처 | 숫자·%·금액·날짜가 든 문장 블록에 `source_ids` 가 있는지 | 재작성 |
+| 금지 표현 | `agent/rules/banned_phrases.toml` — 경험 꾸며내기·투자 권유는 1건이라도 실패, 상투어는 개수 상한 | 재작성 |
+| 고지문 | finance 형식에 고지 블록 | 재작성 |
+| 유사도 | 최근 내 글·참고 샘플과 문자 5-gram 자카드 유사도 상한 | 재작성 |
+| 길이 | 본문 글자 수 범위 | 재작성 |
+| SVG | 파싱 가능, `<script>`·외부 참조 없음, 크기 상한 | 그 이미지 생략 |
+
+### 7.4 images — 이미지
+
+| 종류 | 방법 |
+| --- | --- |
+| 표 이미지 | `templates/table.html` + 데이터 → 전용 크롬에서 렌더 → 스크린샷 PNG |
+| 제목 카드(썸네일) | `templates/title_card.html` → 같은 방식 |
+| 차트 | matplotlib + 번들 폰트 → PNG. 데이터는 수집 지표(데이터랩 추세)·ECOS 시계열·Research 의 수치만 |
+| 일러스트 | SVG → 같은 크롬에서 렌더 → PNG |
+
+폰트는 `assets/fonts/` 의 번들 폰트를 `@font-face` 로 지정한다 (시스템 폰트에 의존하지 않음).
+
+### 7.5 조립
+
+`PostDraft` + 렌더된 이미지 → `PostPackage`(`post.json`) + `preview.html`.
+`PostPackage` 는 임시저장 단계의 **유일한 입력**이다. 사람이 `post.json` 을 고친 뒤 `blog save` 로 다시 저장할 수도 있다.
+
+### 7.6 publisher — 임시저장
+
+**브라우저 (`browser/`)**
+- 크롬 실행: `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=~/.blog-auto/chrome-profile --remote-debugging-port=<설정> --no-first-run`
+  - 자동화 옵션(`--enable-automation` 등)을 붙이지 않는다. 위장 패치도 하지 않는다
+  - 디버깅 포트는 로컬에서만 열리고, **실행 중에만** 크롬을 띄웠다가 끝나면 닫는다 (포트가 열린 동안 같은 PC 의 다른 프로세스가 로그인된 브라우저를 조종할 수 있으므로)
+- 연결: `playwright.chromium.connect_over_cdp("http://127.0.0.1:<port>")`
+- `blog chrome login`: 같은 프로필로 크롬만 띄워 사람이 로그인하게 한다
+
+**임시저장 순서** (세부는 PoC)
+1. 로그인 상태 확인 — 로그인 화면·캡차·보안 확인이 보이면 `auth` 실패로 **전체 중단**
+2. 글쓰기 화면 진입 (PoC: URL, 이어쓰기 팝업 처리)
+3. 제목 입력
+4. 본문 입력 — 블록 순서대로 (PoC: HTML 붙여넣기 / 툴바 클릭 / 키보드 조합 중 요소별 방식)
+5. 이미지 업로드, 스티커 삽입 (PoC)
+6. 임시저장 클릭 → 저장 확인 (PoC: 확인 방법) → 스크린샷
+
+**클릭 가드**
+- 모든 클릭은 `safe_click()` 하나를 지난다
+- 클릭 대상의 텍스트·`aria-label`·`title` 을 읽어 설정의 금지 패턴(기본: `발행|공개|게시|등록`)에 걸리면 `PublishGuardError` — 단, 허용 목록(기본: `임시저장`)에 정확히 맞으면 통과
+- 읽지 못하면 **막는다**
+- 테스트: 가짜 HTML 의 「발행」「예약 발행」「공개 설정」 버튼 클릭이 막히는지, 「임시저장」은 통과하는지
+
+**속도와 상한**: 동작 사이 무작위 대기(설정 범위), 하루 임시저장 상한(설정).
+
+### 7.7 style — 스타일 추출·분석
+
+- `blog style extract --name <팩> (--blog-id <ID> --count <N> | --urls <파일>)`
+  - 전용 크롬으로 글을 열어 본문을 **블록 순서**대로 추출 (문단·소제목·인용·구분선·이미지·스티커(팩·번호)·표). 셀렉터는 PoC/09 단계에서 확정
+  - 결과: `style_packs/<팩>/samples/*.json` (+ 선택: 스크린샷). **git 제외**
+- `blog style analyze --name <팩>` → `profile.json`
+  - 종결어미 분포, 문장·문단 길이, ㅋㅋ·ㅎㅎ·ㅠㅠ·이모지 빈도(1,000자당), 줄바꿈 밀도, 스티커 위치(도입/중간/마무리)와 직전 문장
+- 사람 + Claude Code 가 `profile.json` 과 샘플을 보고 `tone.md`, `sticker_map.json` 을 작성 (09 단계 프롬프트)
+- 파이프라인이 읽는 것: `style_packs/<tone 팩>/tone.md`, `sticker_map.json`, `style_packs/<format 팩>/formats/<형식>.md`
+
+### 7.8 notify — 텔레그램
+
+- Bot API `sendMessage` 를 httpx 로 직접 호출
+- 조용한 시간이면 `disable_notification: true`
+  - 평일 00:00~08:00, 토·일·공휴일 00:00~10:00 (설정). 공휴일은 `holidays` 패키지(KR)
+- 메시지 종류: 실행 요약(저장한 글 제목, 건너뛴 글과 사유, 사용량), 긴급(auth·로그인 풀림·가드 발동), 모니터링 경고
+- 메시지 길이 상한을 넘으면 나눠 보낸다. 비밀값이 섞이지 않게 마스킹
+
+### 7.9 run · CLI · 스케줄
+
+**`blog run`**
+1. 사전 점검: 과금 가드, 키 파일(존재·권한 600), 설정, 동시 실행 잠금(`~/.blog-auto/run.lock`, `flock`)
+2. `runs` 에 시작 기록 (끝 기록이 없으면 중단된 실행으로 판단)
+3. 모니터링 → 실효 편수 계산
+4. 수집 → 선정 → 글마다 리서치·작성·검사·이미지·조립·임시저장
+5. 요약 알림, 끝 기록
+
+**CLI**
+
+| 명령 | 내용 |
+| --- | --- |
+| `blog run [--count N] [--no-save] [--trigger manual\|schedule]` | 전체 실행 |
+| `blog collect` | 수집만 |
+| `blog trends [--topic T] [--days D] [--status S] [--limit N]` | 쌓인 트렌드 조회 |
+| `blog write --keyword K [--format F] [--tone T] [--no-save]` | 지정 키워드로 글 생성 |
+| `blog write --pick N` | 수집된 후보 상위 N개로 생성 |
+| `blog save --post-dir PATH` | 글 패키지를 다시 임시저장 |
+| `blog chrome login` | 전용 프로필로 크롬 열기 (사람이 로그인) |
+| `blog style extract / analyze` | 7.7 |
+| `blog monitor` | 노출 확인만 |
+| `blog notify test` | 알림 시험 (조용한 시간 판정 포함) |
+| `blog schedule install / status / remove` | launchd 등록·확인·해제 |
+| `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 |
+| `blog doctor` | 환경 점검 (토큰 파일 권한, API 키 부재, 크롬 경로, 설정, Claude 인증·격리 상태) |
+
+**스케줄 (launchd)**
+- `blog schedule install` 이 설정의 시각으로 plist 를 생성·등록한다
+  - 실행: `/usr/bin/caffeinate -i <repo>/.venv/bin/blog run --trigger schedule`
+  - `EnvironmentVariables` 에 최소 `PATH`·`LANG`·`TZ` 만. **토큰은 plist 에 넣지 않는다** (실행 시 키 파일에서 읽음)
+  - 표준출력·에러: `~/Library/Logs/blog-auto/`
+- 해제는 `launchctl bootout` **과** `launchctl disable` 둘 다 (하나만 하면 재부팅 후 되살아나거나 반쯤 꺼진 상태가 됨)
+- 상태는 `launchctl print`(지금 로드됨)와 `print-disabled`(재부팅 후)로 따로 본다
+
+### 7.10 monitor — 노출 모니터링
+
+- 발행된 글 찾기: 블로그 RSS(PoC 로 주소 확인)를 읽어 `posts` 와 제목으로 맞춰 `PUBLISHED_URL/AT` 기록
+- 발행 후 `min_age_days`(기본 2)일 ~ `max_age_days`(기본 14)일인 글: 검색 API(블로그)로 제목·키워드 검색 → 내 글 링크가 상위 N 안에 있는지 → `exposure_checks`
+- **실효 편수 = 설정 편수 − 감속**: 최근 `window_days` 동안 확인 글이 `min_samples` 이상이고 누락 비율이 `missing_ratio` 이상이면 1편씩 감속 (최소 1). 저장하지 않고 매 실행 계산
+- 감속이 걸리거나 풀리면 알림
+
+## 8. 글 패키지 모델 (초안)
+
+```python
+class Source(BaseModel):
+    id: str                        # "s1"
+    url: HttpUrl
+    title: str
+    publisher: str
+    published_at: str | None       # 글이 말하는 시점과 발행일을 구분해 적는다
+    is_official: bool
+
+class Block(BaseModel):            # type 으로 구분하는 판별 유니온
+    type: Literal["heading", "paragraph", "quote", "divider", "list",
+                  "table", "image", "sticker", "disclaimer"]
+    # heading: text, level / paragraph: text, align, source_ids
+    # quote: text, source_ids / list: items, ordered
+    # table: headers, rows, caption, render("native"|"image"), source_ids
+    # image: kind("chart"|"table_image"|"title_card"|"illustration"), spec, alt, caption
+    # sticker: emotion  (sticker_map 의 키)
+    # disclaimer: text
+
+class PostDraft(BaseModel):        # 작성 단계 응답
+    title: str
+    title_candidates: list[str]    # 3개
+    tags: list[str]
+    summary: str                   # 텔레그램 요약용 2~3문장
+    blocks: list[Block]
+    sources: list[Source]
+    illustration_requests: list[str]
+
+class Fact(BaseModel):
+    claim: str
+    value: str | None
+    unit: str | None
+    as_of: str | None              # 정보의 기준일
+    source_ids: list[str]
+
+class Research(BaseModel):         # 리서치 단계 응답
+    queries: list[str]             # 실제로 쓴 검색어 전부
+    sources: list[Source]
+    facts: list[Fact]
+    reader_questions: list[str]
+    conflicts: list[str]
+    unverified: list[str]
+
+class SelectedTopic(BaseModel):
+    keyword: str
+    format: Literal["policy", "economy", "finance"]
+    angle: str                     # 독자 질문 하나
+    reason: str
+
+class SelectResult(BaseModel):     # 선정 단계 응답
+    selected: list[SelectedTopic]
+    rejected: list[dict[str, str]] # {keyword, reason}
+
+class Illustration(BaseModel):     # 일러스트 단계 응답
+    svg: str
+    alt: str
+
+class PostPackage(PostDraft):      # 조립 결과 (임시저장 입력)
+    keyword: str
+    format: str
+    tone: str
+    images: dict[str, str]         # 블록 id → PNG 상대경로
+    created_at: str
+```
+
+`--json-schema` 에 넘기는 스키마는 이 모델에서 생성한다. 스키마를 손으로 따로 쓰지 않는다.
+
+## 9. 실패 처리
+
+| 갈래 | 판별 (초기 패턴, 실측하며 추가) | 대응 |
+| --- | --- | --- |
+| `limit` | `hit your session limit`, `usage limit`, `weekly limit` | 남은 글 중단, 요약 알림. 재시도 안 함 |
+| `auth` | `invalid auth token`, `oauth token has expired`, 네이버 로그인 화면·캡차·보안 확인 감지 | **전체 중단** + 긴급 알림 |
+| `budget` | `error_max_budget_usd` | 그 글 실패. 재시도 안 함 (같은 결과) |
+| `quality` | 게이트 실패 | 재작성 1회 → 또 실패하면 그 글 건너뜀 |
+| `other` | 그 외 전부 (네트워크, 파싱, 타임아웃, 모르는 실패) | 설정 횟수까지 재시도 → 그 글 건너뜀 |
+
+- 모르는 실패는 `other` 로 떨어뜨리고 원문을 남긴다. 새 패턴은 실측 원문을 보고 추가한다
+- `PublishGuardError` 는 `auth` 와 같이 취급한다 (전체 중단 + 긴급 알림)
+
+## 10. 안전·보안
+
+- `CLAUDE.md` 의 절대 규칙 표가 기준이다
+- 로그·알림·실행 폴더에 토큰·API 키가 들어가지 않게 마스킹 함수 하나를 공용으로 쓴다. 테스트로 고정한다
+- `.gitignore`: `.env`, `config/config.toml`, `data/`, `runs/`, `style_packs/*/samples/`, `.venv/`
+
+## 11. PoC 로 정할 것
+
+| 항목 | 문서 위치 |
+| --- | --- |
+| 시스템 프롬프트 append vs replace | 4.1, D27 |
+| 에디터 요소별 입력 방식, 글쓰기 진입 URL, 임시저장 확인 방법 | 7.6, D63 |
+| 표: 에디터 표 vs 이미지 | 7.4, D45 |
+| 스티커 삽입 가능 여부와 방식 | 7.6, D63 |
+| ego lite 채택 여부 | D62 |
+| SVG 일러스트 품질 | 7.4, D41 |
+| 1편당 사용량 → 하루 편수 | D84 |
+| 블로그 RSS 주소 형식 | 7.10 |

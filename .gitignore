@@ -1,0 +1,27 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 비밀값·로컬 설정 — 커밋 금지
+.env
+config/config.toml
+
+# 데이터·실행 기록
+data/
+runs/
+poc/out/
+
+# 다른 블로그에서 추출한 샘플 — 로컬에만
+style_packs/*/samples/
+
+# Claude Code 개인 설정
+.claude/settings.local.json
+agent/.claude/settings.local.json
+
+# macOS
+.DS_Store
