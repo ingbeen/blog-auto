@@ -7,17 +7,24 @@ from pathlib import Path
 
 import pytest
 
-from blog_auto.config import load_settings
+from blog_auto.agent.billing_guard import BillingGuardError
+from blog_auto.agent.isolation import ProbeReport
+from blog_auto.config import Settings, load_settings
 from blog_auto.doctor import CheckResult, Status, run_checks
 
 WriteConfig = Callable[[dict[str, str]], Path]
 
 FAKE_VERSION = "9.9.9 (Claude Code)"
 EXAMPLE_CHROME_LINE = 'chrome_path = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"'
+ISOLATION = "Claude 인증·격리"
 
 
 def _fake_version(_: Path) -> str:
     return FAKE_VERSION
+
+
+def _isolated(_: Settings) -> ProbeReport:
+    return ProbeReport(problems=(), total_cost_usd=0.02)
 
 
 @dataclass(frozen=True)
@@ -39,12 +46,17 @@ class Machine:
     def key_file(self) -> Path:
         return self.blog_home / "keys" / "claude-oauth-token"
 
-    def check(self, read_version: Callable[[Path], str] = _fake_version) -> dict[str, CheckResult]:
+    def check(
+        self,
+        read_version: Callable[[Path], str] = _fake_version,
+        probe_isolation: Callable[[Settings], ProbeReport] = _isolated,
+    ) -> dict[str, CheckResult]:
         results = run_checks(
             environ=self.environ,
             load_settings=lambda: load_settings(self.config_file, self.env_file),
             env_file=self.env_file,
             read_version=read_version,
+            probe_isolation=probe_isolation,
         )
         return {result.name: result for result in results}
 
@@ -100,6 +112,7 @@ def test_prepared_machine_passes_every_check(machine: Machine) -> None:
         "키 파일": Status.OK,
         "크롬": Status.OK,
         "claude": Status.OK,
+        ISOLATION: Status.OK,
     }
     assert FAKE_VERSION in results["claude"].detail
 
@@ -226,7 +239,7 @@ def test_config_failure_skips_dependent_checks(machine: Machine) -> None:
 
     Given: config.toml 이 없는 환경
     When: 점검하면
-    Then: 설정은 실패, 폴더 · 키 · 크롬 · claude 는 건너뜀, API 키 · .env 는 정상
+    Then: 설정은 실패, 폴더 · 키 · 크롬 · claude · 인증 격리는 건너뜀, API 키 · .env 는 정상
     """
     machine.config_file.unlink()
 
@@ -240,6 +253,38 @@ def test_config_failure_skips_dependent_checks(machine: Machine) -> None:
         "키 파일",
         "크롬",
         "claude",
+        ISOLATION,
     }
     assert results["ANTHROPIC_API_KEY"].status is Status.OK
     assert results[".env 권한"].status is Status.OK
+
+
+def test_isolation_problems_fail_with_each_problem(machine: Machine) -> None:
+    """인증 · 격리 점검이 문제를 알리면 실패이고, 내용에 문제가 모두 실린다.
+
+    Given: 문제 2건을 돌려주는 점검
+    When: 점검하면
+    Then: 인증 격리 항목이 실패, 두 문제가 내용에 있다
+    """
+    problems = ("플러그인이 실렸습니다: ['telemetry']", "토큰이 거부됐습니다")
+
+    results = machine.check(probe_isolation=lambda _: ProbeReport(problems=problems, total_cost_usd=None))
+
+    assert results[ISOLATION].status is Status.FAIL
+    assert all(problem in results[ISOLATION].detail for problem in problems)
+
+
+def test_isolation_billing_guard_fails(machine: Machine) -> None:
+    """점검이 과금 가드에 막히면(API 키가 있음) 그 항목이 실패다 — doctor 가 죽지 않는다.
+
+    Given: BillingGuardError 를 내는 점검
+    When: 점검하면
+    Then: 인증 격리 항목이 실패
+    """
+
+    def guarded(_: Settings) -> ProbeReport:
+        raise BillingGuardError("ANTHROPIC_API_KEY 가 환경에 있습니다")
+
+    results = machine.check(probe_isolation=guarded)
+
+    assert results[ISOLATION].status is Status.FAIL

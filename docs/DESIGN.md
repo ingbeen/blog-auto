@@ -48,7 +48,7 @@ blog-auto/
 │   ├── masking.py            비밀값 마스킹 (§10)
 │   ├── models.py             공용 데이터 모델 (글 패키지 등) — JSON 스키마의 원천
 │   ├── db/                   SQLite 연결·스키마·백업·내보내기
-│   ├── agent/                `claude -p` 호출, 과금 가드, 실패 분류, 사용량 기록
+│   ├── agent/                `claude -p` 호출, 과금 가드, 실패 분류, 사용량 기록, 격리 점검
 │   ├── collector/            네이버 검색광고·데이터랩·검색 API, ECOS, 점수화
 │   ├── writer/               선정·리서치·작성·일러스트 단계, 조립
 │   ├── gates/                검사 (값을 받아 사유를 돌려준다. 파일을 쓰지 않는다)
@@ -69,7 +69,7 @@ blog-auto/
 │   └── <name>/               추출·다듬은 팩 (samples/ 는 git 제외)
 ├── templates/                이미지용 HTML 템플릿 (표, 제목 카드)
 ├── assets/fonts/             번들 폰트 (OFL)
-├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사)
+├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사, `save-claude-token.sh` — 키 파일에 토큰 저장)
 ├── poc/                      PoC 코드 (운영 코드와 분리. 결과물 poc/out/ 은 git 제외)
 ├── tests/
 ├── docs/
@@ -105,10 +105,11 @@ claude -p
   --tools "WebSearch,WebFetch"          # 리서치 단계만. 나머지 단계는 "" (도구 없음)
   --allowedTools "WebSearch,WebFetch"   # 리서치 단계만
   --strict-mcp-config
+  --setting-sources user,project        # local 제외 — 저장소 루트 .claude/settings.local.json 을 읽지 않게
   --permission-prompts none
   --max-budget-usd <폭주 감지 상한>
   --max-turns <상한>
-  --append-system-prompt-file prompts/system.md     # (PoC) append vs replace
+  --append-system-prompt-file prompts/system.md     # 덧붙임 (D27)
 프롬프트: 표준 입력
 cwd: <repo>/agent
 ```
@@ -124,6 +125,12 @@ cwd: <repo>/agent
 | `DISABLE_AUTOUPDATER` | `1` (실행 중 업데이트 방지) |
 | `TZ` | `Asia/Seoul` |
 | `LANG` | `ko_KR.UTF-8` |
+| `CLAUDE_CODE_DISABLE_CLAUDE_MDS` | `1` — 위쪽 폴더의 `CLAUDE.md`(전역 · 저장소)는 `CLAUDE_CONFIG_DIR` 격리와 무관하게 실린다 |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | `1` |
+| `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` | `1` — 저장소 git 상태 스냅숏이 실리지 않게 |
+| `DISABLE_TELEMETRY` | `1` |
+
+끄는 변수 4개와 `--setting-sources` 는 P1 실측(`docs/POC.md` P1)에서 새는 것을 보고 더했다.
 
 시작 전 검사(`agent.billing_guard`): 현재 프로세스 환경에 `ANTHROPIC_API_KEY` 가 **존재하면**(빈 값이어도) 거부.
 
@@ -132,13 +139,18 @@ cwd: <repo>/agent
 - `structured_output` 이 있으면 그것을, 없으면 `result` 에서 바깥 `{...}` 를 잘라 파싱한다 (코드펜스·군말 대비)
 - `is_error: true` 이면 종료 코드가 0 이어도 실패로 본다
 - 비용(`total_cost_usd`)과 `usage` 성분(`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`)을 **그대로** 기록한다. 합계만 남기지 않는다
+- 모델별 사용량 `modelUsage` 도 그대로 기록한다 — **사용량의 기준은 이것이다.** 최상위 `usage` 는 여러 턴의 합계가 아니고 예산 초과 응답에서는 0 이며, WebFetch 가 내부에서 쓰는 다른 모델의 양도 `modelUsage` 에만 있다 (근거 `docs/POC.md` P2 · P3)
 - 실패해도 stdout 에 응답이 있으면 쓴 비용을 기록한다
 - 원문은 실행 폴더에 항상 저장한다
 
-### 4.3 격리 검증 (PoC 에서 한 번, 이후 `blog doctor`)
+### 4.3 격리 검증 (`blog doctor` 의 「Claude 인증·격리」, `agent.isolation`)
 
-- `claude auth status` JSON 의 `configDirectory` 가 `~/.blog-auto/claude-home` 이고 `authMethod` 가 `oauth_token`
-- `--output-format stream-json --verbose` 로 한 번 실행해 첫 `system/init` 이벤트의 도구·MCP·플러그인 목록이 기대와 같은지
+- `claude auth status --json` 의 `configDirectory` 가 설정의 `config_dir` 이고 `authMethod` 가 `oauth_token`. 이 명령은 토큰이 맞는지 검사하지 않는다
+- `select` 단계 설정으로 짧은 호출을 `--output-format stream-json --verbose` 로 한 번 해서
+  - 첫 `system/init` 의 도구가 `StructuredOutput`(`--json-schema` 가 더함) + 단계 도구뿐이고, MCP · 플러그인 · `memory_paths` 가 없고, `cwd` 가 `agent/` 인지
+  - 응답이 정상인지 — 틀린 토큰에도 init 은 나오므로 응답까지 받는다. 401 이면 토큰 거부로 알린다
+- 사용량이 조금 든다. 사람이 부를 때만 돌고 `blog run` 사전 점검에는 넣지 않는다
+- `CLAUDE.md` · git 상태가 실리지 않는 것은 init 에 드러나지 않으므로 화이트리스트 단위 테스트로 고정한다 (근거 `docs/POC.md` P1)
 
 ### 4.4 전역 항목 복사
 
@@ -412,12 +424,13 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
 | `blog notify test` | 알림 시험 (조용한 시간 판정 포함) |
 | `blog schedule install / status / remove` | launchd 등록·확인·해제 |
 | `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 |
-| `blog doctor` | 환경 점검 — API 키 부재, 설정, `.env` 권한 600, 저장소 밖 폴더 권한 700, 키 파일(존재·비어 있지 않음·권한 600. 내용은 읽지 않는다), 크롬 경로, `claude` 실행 파일·버전. 하나라도 정상이 아니면 종료 코드 1. (PoC) Claude 인증·격리 상태 (§4.3) |
+| `blog doctor` | 환경 점검 — API 키 부재, 설정, `.env` 권한 600, 저장소 밖 폴더 권한 700, 키 파일(존재·비어 있지 않음·권한 600. 내용은 읽지 않는다), 크롬 경로, `claude` 실행 파일·버전. Claude 인증·격리 (§4.3 — 짧은 실제 호출 1번). 하나라도 정상이 아니면 종료 코드 1 |
 
 **스케줄 (launchd)**
 - `blog schedule install` 이 설정의 시각으로 plist 를 생성·등록한다
   - 실행: `/usr/bin/caffeinate -i <repo>/.venv/bin/blog run --trigger schedule`
   - `EnvironmentVariables` 에 최소 `PATH`·`LANG`·`TZ` 만. **토큰은 plist 에 넣지 않는다** (실행 시 키 파일에서 읽음)
+  - `PATH` 에는 claude 설치 폴더(`~/.local/bin`)가 있어야 한다 — 시스템 경로만이면 claude 를 찾지 못한다 (`docs/POC.md` P4)
   - 표준출력·에러: `~/Library/Logs/blog-auto/`
 - 해제는 `launchctl bootout` **과** `launchctl disable` 둘 다 (하나만 하면 재부팅 후 되살아나거나 반쯤 꺼진 상태가 됨)
 - 상태는 `launchctl print`(지금 로드됨)와 `print-disabled`(재부팅 후)로 따로 본다

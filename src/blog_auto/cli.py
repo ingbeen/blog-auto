@@ -9,6 +9,7 @@ from rich.table import Table
 from rich.text import Text
 
 from blog_auto import doctor as doctor_checks
+from blog_auto.agent.isolation import probe_isolation
 from blog_auto.config import DEFAULT_ENV_FILE, load_settings
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -34,6 +35,9 @@ def doctor() -> None:
         load_settings=load_settings,
         env_file=DEFAULT_ENV_FILE,
         read_version=partial(doctor_checks.read_claude_version, environ=os.environ),
+        probe_isolation=lambda settings: probe_isolation(
+            settings.agent, environ=os.environ, known_secrets=settings.secret_values()
+        ),
     )
     table = Table("점검", "결과", "내용")
     for result in results:

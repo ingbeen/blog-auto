@@ -9,8 +9,8 @@
 - **제안 조치**: `저장소 .claude/ 로 복사` / `agent/.claude/ 로 복사` / `고쳐서 복사` / `CLAUDE.md 에 규칙으로 반영` / `전역 유지 (복사 안 함)` / `버림` / `충돌 — CLAUDE.md 에 우선 규칙 명시`
   - `전역 유지 (복사 안 함)` 은 킥오프 목록에 없던 값이다 (2026-11-17 확정). 개발 세션에는 이 맥의 전역 설정이 이미 실리므로, 쓸모는 있어도 복사하지 않는 항목에 쓴다. 두 벌이 되면 한쪽이 낡고 훅은 두 번 돈다.
   - `버림` 은 전역에서 지운다는 뜻이 아니라 이 저장소로 옮기지 않는다는 뜻이다.
-- **파이프라인 쪽 전제**: D21 격리(`CLAUDE_CONFIG_DIR` 분리 · `--tools` · `--strict-mcp-config`)로 전역 `~/.claude` 항목은 파이프라인에 실리지 않는다. 그래서 파이프라인 관점에서는 「옮겨야 할 만큼 필요한가」만 본다. 격리가 실제로 그렇게 되는지는 02 단계 P1 이 확인한다.
-- **스케줄 실행을 방해하지 않는다** (2026-11-17 사용자 지시): 저장소로 옮기는 것은 00:00 launchd 실행의 `claude -p` 에 실리면 안 된다. 그래서 이 표는 훅을 저장소로 옮기자고 제안하지 않는다. 파이프라인(`cwd=agent/`)이 저장소 루트의 `.claude/settings.json` 을 읽는지는 아직 확인하지 않았다 — 02 단계 P1 에서 확인한다.
+- **파이프라인 쪽 전제**: D21 격리(`CLAUDE_CONFIG_DIR` 분리 · `--tools` · `--strict-mcp-config`)로 전역 `~/.claude` 항목은 파이프라인에 실리지 않는다. 그래서 파이프라인 관점에서는 「옮겨야 할 만큼 필요한가」만 본다. `[실측] 2026-11-17` P1: 도구 · MCP · 훅 · 플러그인 · 사용자 스킬은 D21 로 막혔고, 위쪽 폴더의 전역 · 저장소 `CLAUDE.md` · git 상태 · 자동 메모리는 새서 D28(끄는 환경변수)로 막았다 (`docs/POC.md` P1).
+- **스케줄 실행을 방해하지 않는다** (2026-11-17 사용자 지시): 저장소로 옮기는 것은 00:00 launchd 실행의 `claude -p` 에 실리면 안 된다. 그래서 이 표는 훅을 저장소로 옮기자고 제안하지 않는다. `[실측] 2026-11-17` P1: 파이프라인(`cwd=agent/`)은 저장소 루트의 `.claude/settings.json` 을 읽지 않지만 루트의 `.claude/settings.local.json` 은 읽는다 — `--setting-sources user,project` 로 막았다 (D28, 대조 실험은 `docs/POC.md` P1). 이 결과와 무관하게 훅은 옮기지 않는다.
 
 ## 조사 범위
 
@@ -33,7 +33,7 @@
 
 | 항목 | 종류 | 하는 일 (한 줄) | 이 프로젝트와의 관계 | 제안 조치 | 근거 | 결정 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `CLAUDE.md` 전체 (파이프라인 관점) | 규칙 | 대화형 개발 작업의 규율 | 불필요 | 버림 | 질문하고 멈추는 규율은 무인 JSON 응답(D23)과 맞지 않음. D21 격리로 실리지 않음. 단 **저장소 `CLAUDE.md` 는 이 격리로 막히지 않음** — 「Claude Code loads `CLAUDE.md` and `CLAUDE.local.md` from your current working directory and every directory above it」(code.claude.com/docs/en/memory). 02 단계에서 다룸 | 버림 |
+| `CLAUDE.md` 전체 (파이프라인 관점) | 규칙 | 대화형 개발 작업의 규율 | 불필요 | 버림 | 질문하고 멈추는 규율은 무인 JSON 응답(D23)과 맞지 않음. D21 격리만으로는 막히지 않음 — 「Claude Code loads `CLAUDE.md` and `CLAUDE.local.md` from your current working directory and every directory above it」(code.claude.com/docs/en/memory). `[실측] 2026-11-17` P1 에서 전역 · 저장소 `CLAUDE.md` 가 모두 실렸고 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` 로 막음 (D28) | 버림 |
 | 사고 절차 (+ 질문 형식 표준화) | 규칙 절 | 가정 명시, 모호하면 묻기, 질문 라운드·형식 | 개발 | 전역 유지 (복사 안 함) | 개발 세션에 이미 실림 | 전역 유지 |
 | 원본을 가공하지 않는다 (값·숫자·문장) | 규칙 절 | 조회 결과 마스킹·요약 금지, 숫자는 도구 출력 그대로, 인용과 내 말 구분 | 개발 | 전역 유지 (복사 안 함) | 파이프라인 쪽 같은 취지는 이미 `agent/prompts/system.md` 3·4·10항. DESIGN §10 의 로그·알림 마스킹은 비밀값 대상이라 이 절과 부딪히지 않음 | 전역 유지 |
 | 수술적 변경 (+ 기존 함수 재사용 전 검증) | 규칙 절 | 요청 밖 코드 수정 금지, 재사용 전 호출처 전수 확인 | 개발 | 전역 유지 (복사 안 함) | | 전역 유지 |
@@ -73,12 +73,12 @@
 
 | 항목 | 종류 | 하는 일 (한 줄) | 이 프로젝트와의 관계 | 제안 조치 | 근거 | 결정 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `web-research` | 스킬 | 웹 조사 규율 — 검색어 3회 이상 바꾸기, 반증 검색, 출처 독립성(복제는 1개로 셈), 1차 출처, 날짜, 「미검증」 구분 | 둘 다 | 고쳐서 복사 (→ `agent/prompts/research.md` 에 녹임) · 개발은 전역 유지 | 리서치 단계에 가장 필요한 규율. 다만 스킬 파일로 `agent/.claude/` 에 넣으면 동작하지 않을 가능성이 큼 — 스킬은 Skill 도구로 불리는데 리서치 단계 도구는 `WebSearch,WebFetch` 뿐 (D21. 추정 — P1 에서 `system/init` 으로 확인). `research.md` 에 이미 있음: 검색어 3개 이상, 공식 출처 우선, 블로그는 실마리만, 기준일, `conflicts`·`unverified`. 빠짐: ① 같은 보도자료를 받아쓴 기사들은 출처 1개로 셈 ② 기사가 인용한 원문(보도자료·공고)을 직접 엶 ③ 반대쪽 검색 — 정책 글에서는 「종료·변경·연기·마감」 검색. 버릴 것: Context7, 한·영 검색, 대화 보고 형식 | `research.md` 에 반영 — 01 단계 · 개발은 전역 유지 |
+| `web-research` | 스킬 | 웹 조사 규율 — 검색어 3회 이상 바꾸기, 반증 검색, 출처 독립성(복제는 1개로 셈), 1차 출처, 날짜, 「미검증」 구분 | 둘 다 | 고쳐서 복사 (→ `agent/prompts/research.md` 에 녹임) · 개발은 전역 유지 | 리서치 단계에 가장 필요한 규율. 다만 스킬 파일로 `agent/.claude/` 에 넣으면 동작하지 않을 가능성이 큼 — 스킬은 Skill 도구로 불리는데 리서치 단계 도구는 `WebSearch,WebFetch` 뿐 (D21. `[실측] 2026-11-17` P1 의 `system/init` 도구는 `StructuredOutput` · `WebFetch` · `WebSearch` 뿐 — Skill 도구 없음). `research.md` 에 이미 있음: 검색어 3개 이상, 공식 출처 우선, 블로그는 실마리만, 기준일, `conflicts`·`unverified`. 빠짐: ① 같은 보도자료를 받아쓴 기사들은 출처 1개로 셈 ② 기사가 인용한 원문(보도자료·공고)을 직접 엶 ③ 반대쪽 검색 — 정책 글에서는 「종료·변경·연기·마감」 검색. 버릴 것: Context7, 한·영 검색, 대화 보고 형식 | `research.md` 에 반영 — 01 단계 · 개발은 전역 유지 |
 | `grilling` | 스킬 | 계획 확정 전 라운드 인터뷰 | 개발 | 전역 유지 (복사 안 함) | | 전역 유지 |
 | `diagnosing-bugs` | 스킬 | 재현 절차부터 세우는 버그 진단 | 개발 | 전역 유지 (복사 안 함) | | 전역 유지 |
 | `impl-plan` (+ `review.md`, `template.md`) | 스킬 | `docs/plans/PLAN_*.md` 계획서 절차 · 코드 리뷰 | 충돌 | 충돌 — CLAUDE.md 에 우선 규칙 명시 | 1절 「계획서 선행」과 같은 결정. 채택하면 `docs/plans/` 가 생기고 계획서 훅 3개가 켜짐 (5절) | 같은 결정 — 이 저장소에서는 쓰지 않음 |
 | `writing-for-agents` | 스킬 | 에이전트가 읽는 문서(스킬 · `CLAUDE.md`) 쓰는 법 | 개발 | 전역 유지 (복사 안 함) | `CLAUDE.md`, `agent/prompts/*.md` 를 고칠 때(05·07·09 단계) 쓰임 | 전역 유지 |
-| `synced/` 의 `morning` (같은 스킬 5벌) | claude.ai 동기화 스킬 | 아침 브리핑 아티팩트 | 불필요 | 버림 | 이 프로젝트와 무관. 같은 구독 계정 토큰을 쓰는 파이프라인에도 동기화되는지는 P1 에서 확인 (8절) | 버림 |
+| `synced/` 의 `morning` (같은 스킬 5벌) | claude.ai 동기화 스킬 | 아침 브리핑 아티팩트 | 불필요 | 버림 | 이 프로젝트와 무관. `[실측] 2026-11-17` P1: 파이프라인에는 동기화되지 않음 — 사용자 스킬은 격리 폴더(`claude-home/skills`)만 읽고, init 의 스킬은 CLI 내장뿐 (8절) | 버림 |
 
 ## 4. 명령 · 에이전트 · 출력 스타일
 
@@ -141,7 +141,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 사용자 설치 플러그인 | 플러그인 | — | 불필요 | 버림 | `claude plugin list` 출력 「No plugins installed.」, `settings.json` 에 `enabledPlugins` 키 없음 | 버림 |
 | `claude-plugins-official` | 마켓플레이스 | 공식 플러그인 목록 | 불필요 | 버림 | 등록만 돼 있음 (`~/.claude/plugins/known_marketplaces.json`) | 버림 |
-| `easel`(MCP `chart`) · `anthropic-skills:*` 15개 · Claude Code 내장 스킬 | 세션 호스트 · claude.ai 계정이 넣는 것 | 차트 · 문서 파일 · 아티팩트 등 | 불필요 | 버림 | `~/.claude` 설정이 아니라 VS Code 확장 · claude.ai 계정 쪽에서 들어옴. 파이프라인은 같은 구독 계정 토큰을 쓰므로 격리 폴더에도 들어오는지 P1 에서 확인 (`system/init` 의 플러그인 · 스킬 · MCP 0). 막을 후보: `--strict-mcp-config`, `--disable-slash-commands`(help: 「Disable all skills」), `--safe-mode` — 미검증 | 버림 |
+| `easel`(MCP `chart`) · `anthropic-skills:*` 15개 · Claude Code 내장 스킬 | 세션 호스트 · claude.ai 계정이 넣는 것 | 차트 · 문서 파일 · 아티팩트 등 | 불필요 | 버림 | `~/.claude` 설정이 아니라 VS Code 확장 · claude.ai 계정 쪽에서 들어옴. `[실측] 2026-11-17` P1: 파이프라인에는 들어오지 않음 — MCP 0(`--strict-mcp-config`), 플러그인은 CLI 내장 `telemetry` 하나였고 `DISABLE_TELEMETRY=1` 뒤 0, 스킬은 CLI 내장 18개만 보이나 Skill 도구가 없어 쓸 수 없음 → `--disable-slash-commands` · `--safe-mode` 는 쓰지 않음 | 버림 |
 
 ## 9. MCP 서버
 

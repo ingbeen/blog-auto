@@ -10,6 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from blog_auto.agent.billing_guard import BillingGuardError, ensure_no_api_key
+from blog_auto.agent.isolation import ProbeReport
 from blog_auto.config import ConfigError, Settings
 
 PRIVATE_FILE_MODE = 0o600
@@ -39,6 +40,7 @@ def run_checks(
     load_settings: Callable[[], Settings],
     env_file: Path,
     read_version: Callable[[Path], str],
+    probe_isolation: Callable[[Settings], ProbeReport],
 ) -> list[CheckResult]:
     results = [
         CheckResult("ANTHROPIC_API_KEY", *_check_api_key(environ)),
@@ -51,6 +53,7 @@ def run_checks(
         ("키 파일", lambda s: _check_key_file(s.agent.token_file)),
         ("크롬", lambda s: _check_chrome(s.browser.chrome_path)),
         ("claude", lambda s: _check_claude(s.agent.claude_bin, environ, read_version)),
+        ("Claude 인증·격리", lambda s: _check_isolation(s, probe_isolation)),
     ]
     try:
         settings = load_settings()
@@ -75,6 +78,19 @@ def read_claude_version(executable: Path, environ: Mapping[str, str]) -> str:
         check=True,
     )
     return completed.stdout.strip()
+
+
+def _check_isolation(settings: Settings, probe_isolation: Callable[[Settings], ProbeReport]) -> Outcome:
+    try:
+        report = probe_isolation(settings)
+    except BillingGuardError as exc:
+        return Status.FAIL, str(exc)
+    if report.problems:
+        return Status.FAIL, "\n".join(report.problems)
+    return (
+        Status.OK,
+        f"짧은 호출 성공 · 도구 · MCP · 플러그인 · 메모리 · 작업 폴더 격리 정상 (비용 {report.total_cost_usd} USD)",
+    )
 
 
 def _check_api_key(environ: Mapping[str, str]) -> Outcome:

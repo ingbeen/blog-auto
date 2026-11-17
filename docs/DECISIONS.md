@@ -35,13 +35,14 @@
 | ID | 결정 | 이유 | 상태 |
 | --- | --- | --- | --- |
 | D20 | 글 작성은 **Claude 구독**의 `claude -p` 로 한다. `ANTHROPIC_API_KEY` 가 있으면 시작 거부 | 추가 과금 없음. API 키가 있으면 구독 대신 API 과금으로 넘어감 | 확정 |
-| D21 | 에이전트 격리: `CLAUDE_CONFIG_DIR=~/.blog-auto/claude-home` + 작업 폴더 `agent/` + 장기 토큰(`CLAUDE_CODE_OAUTH_TOKEN`) + **환경변수 화이트리스트** + 도구는 `WebSearch,WebFetch` 만 + `--strict-mcp-config` | 전역 CLAUDE.md·스킬·훅·플러그인·MCP 가 섞이지 않게. `--bare` 는 구독 로그인을 안 읽어서(API 키 필요) 못 씀 | 확정 (PoC 로 검증) |
+| D21 | 에이전트 격리: `CLAUDE_CONFIG_DIR=~/.blog-auto/claude-home` + 작업 폴더 `agent/` + 장기 토큰(`CLAUDE_CODE_OAUTH_TOKEN`) + **환경변수 화이트리스트** + 도구는 `WebSearch,WebFetch` 만 + `--strict-mcp-config` | 전역 CLAUDE.md·스킬·훅·플러그인·MCP 가 섞이지 않게. `--bare` 는 구독 로그인을 안 읽어서(API 키 필요) 못 씀 | 확정 (P1 검증 — 도구·MCP·훅은 막힘. CLAUDE.md·git 상태·local 설정은 새서 D28 로 보강) |
 | D22 | 전역 `~/.claude` 의 스킬·훅·규칙은 **인벤토리 후 필요한 것만 복사**. 개발용 → 저장소 `.claude/`, 파이프라인용 → `agent/.claude/`. 링크하지 않는다 | 무조건 배제하지 않되, 다른 PC 재현성과 의도치 않은 변경 방지 | 확정 |
 | D23 | 에이전트는 **JSON 만** 낸다(`--json-schema`). 글 조립·이미지 렌더·파일 쓰기는 코드가 한다 | 옮겨 적기 오류 방지, 검사 가능 | 확정 |
 | D24 | 프롬프트는 **표준 입력**으로 넘긴다 | 인자 길이 한도 회피 (research-lab 실측) | 확정 |
 | D25 | 모델 ID 는 별칭이 아니라 **전체 ID** 로 설정에 고정. 단계별로 모델·effort 를 설정 가능하게 | 별칭은 가리키는 모델이 바뀜 | 확정 |
 | D26 | `--max-budget-usd` 는 과금 방지가 아니라 **폭주 감지**용 | 구독에서도 단계를 끊음 (research-lab 실측) | 확정 |
-| D27 | 시스템 프롬프트를 **덧붙일지(append) 바꿀지(replace)** | 구독 인증에서 replace 가 정상 동작하는지·품질 차이 확인 필요 | PoC 후 결정 |
+| D27 | 시스템 프롬프트는 CLI 기본 프롬프트에 **덧붙인다(append)** (`--append-system-prompt-file`) | `[실측] 2026-11-17` P2(방식마다 2회): replace 도 구독 인증에서 정상이나, 평균 비용 차이(append 0.920 · replace 0.843 USD)가 같은 방식 안의 편차와 비슷하고, 검색어 · 출처 수는 append 가 조금 많았으며 replace 에서 출처 URL 잔재(`&amp=`)가 1건 나왔다. replace 는 기본 프롬프트의 도구 안내까지 빼므로 도구가 중요한 리서치 단계에 위험. 07 단계에서 실제 프롬프트로 표본을 늘리면 다시 본다 | 확정 |
+| D28 | D21 에 더해 화이트리스트 환경에 `CLAUDE_CODE_DISABLE_CLAUDE_MDS` · `CLAUDE_CODE_DISABLE_AUTO_MEMORY` · `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` · `DISABLE_TELEMETRY` 를 `1` 로 넣고, 인자에 `--setting-sources user,project` 를 넣는다 | `[실측] 2026-11-17` P1: `CLAUDE_CONFIG_DIR` 격리로도 위쪽 폴더의 전역 · 저장소 `CLAUDE.md` 와 저장소 git 상태가 실렸고(입력 캐시 36052 토큰 → 끈 뒤 7653), git 루트의 `.claude/settings.local.json` 이 적용됐다(대조 실험). 공식 문서의 끄는 변수라 화이트리스트 한 곳에서 막고 테스트로 고정한다. `claudeMdExcludes` · `--safe-mode` · `instructionFiles` 를 버린 이유는 `docs/POC.md` P1 | 확정 |
 
 ## 글 품질
 

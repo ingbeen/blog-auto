@@ -28,7 +28,7 @@ config_dir = "~/.blog-auto/claude-home"         # CLAUDE_CONFIG_DIR
 token_file = "~/.blog-auto/keys/claude-oauth-token"
 cwd = "agent"                                   # 저장소 기준
 system_prompt_file = "agent/prompts/system.md"
-system_prompt_mode = "append"                   # (PoC) append | replace
+system_prompt_mode = "append"                   # append | replace — append 로 확정 (D27)
 timeout_seconds = 1800
 
 # 모델은 전체 ID 로 적는다 (별칭 금지). 값은 (PoC) 사용량을 보고 조정
