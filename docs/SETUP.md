@@ -20,9 +20,10 @@
 ```bash
 brew install uv            # 또는 공식 설치 스크립트
 uv --version
+uv python install 3.12 --no-bin   # 이 저장소가 쓰는 Python (DECISIONS D18)
 ```
 
-전역에 남는 것은 uv 실행 파일 하나다. Python 은 uv 가 프로젝트별로 관리한다.
+전역에 남는 것은 uv 실행 파일과 uv 가 내려받은 Python(`uv python dir` 로 위치 확인)이다. `--no-bin` 이라 PATH 에는 `python3.12` 를 더하지 않는다 — 다른 프로젝트가 잡는 python 은 그대로다.
 
 ## 2. 저장소 밖 폴더
 

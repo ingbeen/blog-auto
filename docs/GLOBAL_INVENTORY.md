@@ -161,7 +161,7 @@
 | `docs/하네스_동작.md` | 참조 문서 | 규칙 로드 확인법 · 훅과 권한의 우선순위 · 서브에이전트가 받는 것 | 개발 | 전역 유지 (복사 안 함) | 02 단계 격리 판단에 씀 (§5 훅 우선순위, §6 서브에이전트) | 전역 유지 |
 | `docs/도구_함정.md` | 참조 문서 | 도구별 조용한 실패 | 개발 | 전역 유지 (복사 안 함) | 관련 절은 아래 두 행 | 전역 유지 |
 | `docs/도구_함정.md` §3 (한글 CSV 는 BOM, CSV 는 NULL 과 빈 문자열을 구분 못 함) | 참조 문서의 절 | Excel 에서 한글 CSV 가 깨지는 문제 | 개발 | CLAUDE.md 에 규칙으로 반영 | `blog db export --format csv` (DESIGN §7.9) 는 한글 키워드를 냄 → `utf-8-sig` 로 쓰고 NULL 표기를 정해야 함. CSV 훅은 Write/Edit 로 쓴 파일만 고치므로 프로그램 출력에는 걸리지 않음 | 반영 — 01 단계 |
-| `docs/도구_함정.md` §6 · §7 (`python3` 두 갈래, 다른 가상환경이 잡힘) | 참조 문서의 절 | 에이전트 셸에 다른 프로젝트의 가상환경이 남는 문제 | 개발 | 전역 유지 (복사 안 함) | `[실측] 2026-11-17` 이 세션의 `VIRTUAL_ENV` 가 `~/Workspace/verify-lab/.venv` 이고 `python3` 도 그쪽. uv 는 프로젝트 `.venv` 를 쓰고 경고만 낼 것으로 봄 (추정 — 01 단계 `uv sync` 에서 확인). launchd 실행에는 이 변수가 없음 | 전역 유지 |
+| `docs/도구_함정.md` §6 · §7 (`python3` 두 갈래, 다른 가상환경이 잡힘) | 참조 문서의 절 | 에이전트 셸에 다른 프로젝트의 가상환경이 남는 문제 | 개발 | 전역 유지 (복사 안 함) | `[실측] 2026-11-17` 이 세션의 `VIRTUAL_ENV` 가 `~/Workspace/verify-lab/.venv` 이고 `python3` 도 그쪽. `[실측] 2026-11-17` uv 0.13.8 은 「`VIRTUAL_ENV=…/verify-lab/.venv` does not match the project environment path `.venv` and will be ignored」 경고만 내고 프로젝트 `.venv` 를 썼다. launchd 실행에는 이 변수가 없음 | 전역 유지 |
 | `docs/실무_용어.md` | 참조 문서 | 실무 용어 대조표 | 개발 | 전역 유지 (복사 안 함) | | 전역 유지 |
 | `tools/playwright` | 도구 (전용 venv) | Chrome for Testing 으로 화면 검증 | 불필요 | 버림 | 이 저장소는 자체 `.venv` 의 playwright + 시스템 크롬 CDP (D60). 섞으면 P5 의 자동화 흔적 비교가 흐려짐 | 버림 |
 | `tools/maestro` · `tools/msg` · `tools/pptx` · `tools/xlsx` | 도구 | 모바일 화면 조작 · Outlook 메일 · 파워포인트 · 엑셀 | 불필요 | 버림 | | 버림 |

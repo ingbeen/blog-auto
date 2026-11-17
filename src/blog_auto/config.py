@@ -1,0 +1,316 @@
+"""설정 — `config/config.toml` 과 `.env` 를 한 모델로 읽어 검증한다 (DESIGN §5)."""
+
+import re
+import tomllib
+from datetime import time
+from pathlib import Path
+from typing import Annotated, Literal, Self
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveFloat,
+    PositiveInt,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import ErrorDetails
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG_FILE = REPO_ROOT / "config" / "config.toml"
+DEFAULT_ENV_FILE = REPO_ROOT / ".env"
+
+Topic = Literal["policy", "economy", "finance"]
+# `claude --help` (2.1.280) 의 --effort 선택지
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+UnitInterval = Annotated[float, Field(ge=0.0, le=1.0)]
+HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
+Port = Annotated[int, Field(ge=1, le=65535)]
+Weekday = Annotated[int, Field(ge=1, le=7)]
+
+
+def _resolve_repo_path(path: Path) -> Path:
+    expanded = path.expanduser()
+    return expanded if expanded.is_absolute() else REPO_ROOT / expanded
+
+
+# 상대 경로는 실행 위치가 아니라 저장소 루트 기준 — launchd · 수동 실행이 같은 폴더를 쓰게
+RepoPath = Annotated[Path, AfterValidator(_resolve_repo_path)]
+
+
+def _require_not_greater(low: float, high: float, low_name: str, high_name: str) -> None:
+    if low > high:
+        raise ValueError(f"{low_name}({low}) 값이 {high_name}({high}) 보다 큽니다")
+
+
+class _Section(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class PathsConfig(_Section):
+    data_dir: RepoPath
+    db_file: RepoPath
+    runs_dir: RepoPath
+    home_dir: RepoPath
+    log_dir: RepoPath
+
+
+class BlogConfig(_Section):
+    blog_id: str
+    rss_url: str
+
+
+class RunConfig(_Section):
+    daily_drafts: NonNegativeInt
+    schedule_time: time
+    max_rewrites: NonNegativeInt
+    other_max_retries: NonNegativeInt
+    backup_weekday: Weekday
+    candidate_multiplier: PositiveInt
+
+
+class StepConfig(_Section):
+    model: str
+    effort: Effort
+    tools: tuple[str, ...]
+    budget_usd: PositiveFloat
+    max_turns: PositiveInt
+
+    @field_validator("model")
+    @classmethod
+    def _reject_alias(cls, value: str) -> str:
+        # 별칭은 가리키는 모델이 바뀜 (D25)
+        if not value.startswith("claude-"):
+            raise ValueError("모델은 별칭이 아니라 전체 ID 로 적습니다 (예: claude-opus-5-5)")
+        return value
+
+
+class AgentStepsConfig(_Section):
+    select: StepConfig
+    research: StepConfig
+    write: StepConfig
+    rewrite: StepConfig
+    illustration: StepConfig
+
+
+class AgentConfig(_Section):
+    claude_bin: str
+    config_dir: RepoPath
+    token_file: RepoPath
+    cwd: RepoPath
+    system_prompt_file: RepoPath
+    system_prompt_mode: Literal["append", "replace"]
+    timeout_seconds: PositiveInt
+    steps: AgentStepsConfig
+
+
+class CollectorLimitsConfig(_Section):
+    searchad_per_day: NonNegativeInt
+    datalab_per_day: NonNegativeInt
+    search_per_day: NonNegativeInt
+    ecos_per_day: NonNegativeInt
+
+
+class EcosSeriesConfig(_Section):
+    id: str
+    name: str
+    stat_code: str
+    item_code: str
+    cycle: str
+
+
+class CollectorConfig(_Section):
+    topics: tuple[Topic, ...]
+    volume_per_doc_cap: PositiveFloat
+    datalab_top_n: PositiveInt
+    exclude_terms: tuple[str, ...]
+    seeds: dict[Topic, tuple[str, ...]]
+    news_queries: dict[Topic, tuple[str, ...]]
+    limits: CollectorLimitsConfig
+    ecos_series: tuple[EcosSeriesConfig, ...]
+
+
+class WriterConfig(_Section):
+    length_min: PositiveInt
+    length_max: PositiveInt
+    illustration_max: NonNegativeInt
+    official_domains: tuple[str, ...]
+
+    @model_validator(mode="after")
+    def _check_length_range(self) -> Self:
+        _require_not_greater(self.length_min, self.length_max, "length_min", "length_max")
+        return self
+
+
+class GatesConfig(_Section):
+    min_queries: PositiveInt
+    min_sources: PositiveInt
+    policy_min_official: NonNegativeInt
+    similarity_max: UnitInterval
+    similarity_recent_days: PositiveInt
+    url_timeout_seconds: PositiveFloat
+
+
+class StyleConfig(_Section):
+    tone: str
+    format_pack: str
+    sticker_missing: Literal["skip"]
+
+
+class ImagesConfig(_Section):
+    table_render: Literal["native", "image"]
+    font_dir: RepoPath
+    font_family: str
+    width: PositiveInt
+    height: PositiveInt
+    palette: tuple[HexColor, ...]
+
+
+class BrowserConfig(_Section):
+    chrome_path: RepoPath
+    profile_dir: RepoPath
+    debug_port: Port
+    delay_ms_min: NonNegativeInt
+    delay_ms_max: NonNegativeInt
+
+    @model_validator(mode="after")
+    def _check_delay_range(self) -> Self:
+        _require_not_greater(self.delay_ms_min, self.delay_ms_max, "delay_ms_min", "delay_ms_max")
+        return self
+
+
+class PublisherConfig(_Section):
+    daily_save_limit: NonNegativeInt
+    forbidden_click_pattern: str
+    allowed_click_texts: tuple[str, ...]
+
+    @field_validator("forbidden_click_pattern")
+    @classmethod
+    def _require_valid_regex(cls, value: str) -> str:
+        try:
+            re.compile(value)
+        except re.error as exc:
+            raise ValueError(f"정규식으로 읽을 수 없습니다 — {exc}") from exc
+        return value
+
+
+class NotifyConfig(_Section):
+    enabled: bool
+    weekday_quiet: tuple[time, time]
+    weekend_quiet: tuple[time, time]
+    holidays_country: str
+
+
+class MonitorConfig(_Section):
+    min_age_days: NonNegativeInt
+    max_age_days: PositiveInt
+    top_n: PositiveInt
+    window_days: PositiveInt
+    min_samples: PositiveInt
+    missing_ratio: UnitInterval
+
+    @model_validator(mode="after")
+    def _check_age_range(self) -> Self:
+        _require_not_greater(self.min_age_days, self.max_age_days, "min_age_days", "max_age_days")
+        return self
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        extra="forbid",
+        frozen=True,
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+    )
+
+    paths: PathsConfig
+    blog: BlogConfig
+    run: RunConfig
+    agent: AgentConfig
+    collector: CollectorConfig
+    writer: WriterConfig
+    gates: GatesConfig
+    style: StyleConfig
+    images: ImagesConfig
+    browser: BrowserConfig
+    publisher: PublisherConfig
+    notify: NotifyConfig
+    monitor: MonitorConfig
+
+    # .env 의 비밀값 — 비어 있으면 None. 쓰는 단계가 그때 있는지 확인함
+    naver_client_id: SecretStr | None = None
+    naver_client_secret: SecretStr | None = None
+    naver_ad_customer_id: SecretStr | None = None
+    naver_ad_api_key: SecretStr | None = None
+    naver_ad_secret_key: SecretStr | None = None
+    ecos_api_key: SecretStr | None = None
+    telegram_bot_token: SecretStr | None = None
+    telegram_chat_id: SecretStr | None = None
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # config.toml(init 인자로 받음) > .env. 환경변수는 읽지 않음 — 같은 이름 변수가 설정을 조용히 덮지 않게 (D17)
+        return (init_settings, dotenv_settings)
+
+    def secret_values(self) -> tuple[str, ...]:
+        values = (getattr(self, name) for name in type(self).model_fields)
+        return tuple(value.get_secret_value() for value in values if isinstance(value, SecretStr))
+
+
+class ConfigError(Exception):
+    """설정을 읽지 못함 — 메시지를 사용자에게 그대로 보여 준다."""
+
+
+def load_settings(config_file: Path = DEFAULT_CONFIG_FILE, env_file: Path = DEFAULT_ENV_FILE) -> Settings:
+    if not config_file.is_file():
+        raise ConfigError(
+            f"설정 파일이 없습니다: {config_file}\n"
+            "→ cp config/config.example.toml config/config.toml 로 만든 뒤 값을 채우세요"
+        )
+    try:
+        data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError(f"설정 파일을 읽지 못했습니다: {config_file}\n→ {exc}") from exc
+    try:
+        # _env_file 은 pydantic-settings 의 공식 인자 — pyright 는 모델 필드로 만든 __init__ 만 봄
+        return Settings(_env_file=env_file, **data)  # pyright: ignore[reportCallIssue]
+    except ValidationError as exc:
+        raise ConfigError(_describe_validation_error(exc)) from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f".env 를 읽지 못했습니다: {env_file}\n→ {exc}") from exc
+
+
+_PROBLEMS = {
+    "missing": "값이 없습니다",
+    "extra_forbidden": "알 수 없는 키입니다 — 오타이거나, .env 에 둘 수 없는 키입니다",
+}
+
+
+def _describe_validation_error(exc: ValidationError) -> str:
+    # 입력값은 싣지 않음 — .env 의 비밀값이 메시지로 새지 않게
+    errors = exc.errors(include_url=False, include_input=False)
+    lines = [f"설정 값 {len(errors)}건이 올바르지 않습니다 (config/config.toml · .env)"]
+    lines += [f"- {_describe_location(error)}: {_describe_problem(error)}" for error in errors]
+    lines.append("→ config/config.example.toml 과 비교해 고치세요")
+    return "\n".join(lines)
+
+
+def _describe_location(error: ErrorDetails) -> str:
+    return ".".join(str(part) for part in error["loc"]) or "설정 전체"
+
+
+def _describe_problem(error: ErrorDetails) -> str:
+    return _PROBLEMS.get(error["type"], f"값이 올바르지 않습니다 — {error['msg']}")

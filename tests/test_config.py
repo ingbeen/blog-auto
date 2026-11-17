@@ -1,0 +1,240 @@
+"""설정 로딩 — 예시 설정이 모델을 통과하고, 잘못된 값은 위치와 함께 거부한다 (DESIGN §5)."""
+
+from collections.abc import Callable
+from datetime import time
+from pathlib import Path
+
+import pytest
+
+from blog_auto.config import REPO_ROOT, ConfigError, load_settings
+
+WriteConfig = Callable[[dict[str, str]], Path]
+
+
+def test_example_config_loads_with_typed_values(write_config: WriteConfig, tmp_path: Path) -> None:
+    """예시 설정은 그대로 모델을 통과하고 값이 타입대로 읽힌다 — .env 가 없어도 된다.
+
+    Given: 고치지 않은 예시 설정, 없는 .env
+    When: 설정을 읽으면
+    Then: 시각 · 목록 · 실수 값이 모델 타입으로 읽힌다
+    """
+    config_file = write_config({})
+
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    assert settings.run.schedule_time == time(0, 0)
+    assert settings.notify.weekend_quiet == (time(0, 0), time(10, 0))
+    assert settings.agent.steps.research.tools == ("WebSearch", "WebFetch")
+    assert settings.collector.volume_per_doc_cap == pytest.approx(5.0)
+
+
+def test_relative_paths_resolve_from_repo_root(write_config: WriteConfig, tmp_path: Path) -> None:
+    """상대 경로는 실행 위치가 아니라 저장소 루트 기준이다.
+
+    Given: data_dir = "data", cwd = "agent" 인 예시 설정
+    When: 설정을 읽으면
+    Then: 저장소 루트 아래 경로가 된다
+    """
+    config_file = write_config({})
+
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    assert settings.paths.data_dir == REPO_ROOT / "data"
+    assert settings.agent.cwd == REPO_ROOT / "agent"
+
+
+def test_tilde_expands_to_home(write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`~` 는 홈 폴더로 펼친다.
+
+    Given: HOME 을 tmp 폴더로 바꾼 환경, config_dir = "~/.blog-auto/claude-home"
+    When: 설정을 읽으면
+    Then: 그 홈 아래 경로가 된다
+    """
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    config_file = write_config({})
+
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    assert settings.agent.config_dir == home / ".blog-auto" / "claude-home"
+
+
+def test_missing_config_file_tells_how_to_create(tmp_path: Path) -> None:
+    """설정 파일이 없으면 만드는 명령을 알려 준다.
+
+    Given: 없는 config.toml
+    When: 설정을 읽으면
+    Then: ConfigError 에 복사 명령이 들어 있다
+    """
+    missing = tmp_path / "config.toml"
+
+    with pytest.raises(ConfigError, match="cp config/config.example.toml config/config.toml"):
+        load_settings(missing, tmp_path / ".env")
+
+
+def test_toml_syntax_error_is_reported(tmp_path: Path) -> None:
+    """TOML 문법이 깨지면 읽지 못했다고 알린다.
+
+    Given: 닫히지 않은 표 머리
+    When: 설정을 읽으면
+    Then: ConfigError
+    """
+    config_file = tmp_path / "config.toml"
+    config_file.write_text("[paths\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="설정 파일을 읽지 못했습니다"):
+        load_settings(config_file, tmp_path / ".env")
+
+
+def test_missing_key_is_reported_with_location(write_config: WriteConfig, tmp_path: Path) -> None:
+    """필수 키가 빠지면 어느 키인지 알린다 — 설정 모델에는 기본값이 없다.
+
+    Given: [agent.steps.research] 에서 model 을 뺀 설정
+    When: 설정을 읽으면
+    Then: 메시지에 `agent.steps.research.model: 값이 없습니다`
+    """
+    config_file = write_config({'[agent.steps.research]\nmodel = "claude-opus-5-5"\n': "[agent.steps.research]\n"})
+
+    with pytest.raises(ConfigError, match=r"agent\.steps\.research\.model: 값이 없습니다"):
+        load_settings(config_file, tmp_path / ".env")
+
+
+def test_unknown_key_is_rejected(write_config: WriteConfig, tmp_path: Path) -> None:
+    """모르는 키(오타)는 거부한다.
+
+    Given: [browser] 에 debug_prot 오타 키를 더한 설정
+    When: 설정을 읽으면
+    Then: 메시지에 `browser.debug_prot: 알 수 없는 키`
+    """
+    config_file = write_config({"debug_port = 9222": "debug_port = 9222\ndebug_prot = 1"})
+
+    with pytest.raises(ConfigError, match=r"browser\.debug_prot: 알 수 없는 키"):
+        load_settings(config_file, tmp_path / ".env")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "location"),
+    [
+        ("backup_weekday = 7", "backup_weekday = 8", "run.backup_weekday"),
+        ('system_prompt_mode = "append"', 'system_prompt_mode = "merge"', "agent.system_prompt_mode"),
+        (
+            '[agent.steps.research]\nmodel = "claude-opus-5-5"',
+            '[agent.steps.research]\nmodel = "opus"',
+            "agent.steps.research.model",
+        ),
+        ('forbidden_click_pattern = "발행|공개|게시|등록"', 'forbidden_click_pattern = "발행("', "publisher"),
+        ("missing_ratio = 0.5", "missing_ratio = 1.5", "monitor.missing_ratio"),
+        ("length_min = 1500", "length_min = 4000", "writer"),
+        ("delay_ms_min = 400", "delay_ms_min = 2000", "browser"),
+    ],
+)
+def test_invalid_value_is_rejected_with_location(
+    write_config: WriteConfig, tmp_path: Path, old: str, new: str, location: str
+) -> None:
+    """범위 · 선택지 · 별칭 모델 ID · 깨진 정규식 · 최소 > 최대는 거부하고 위치를 알린다.
+
+    Given: 값 하나를 잘못 바꾼 설정
+    When: 설정을 읽으면
+    Then: ConfigError 메시지에 그 위치가 들어 있다
+    """
+    config_file = write_config({old: new})
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings(config_file, tmp_path / ".env")
+
+    assert f"- {location}" in str(excinfo.value)
+
+
+def test_env_file_values_are_loaded(write_config: WriteConfig, tmp_path: Path) -> None:
+    """`.env` 의 값을 읽는다.
+
+    Given: NAVER_CLIENT_SECRET 이 든 .env
+    When: 설정을 읽으면
+    Then: 그 값이 SecretStr 로 들어 있다
+    """
+    env_file = tmp_path / ".env"
+    env_file.write_text("NAVER_CLIENT_SECRET=abcdefgh1234\n", encoding="utf-8")
+
+    settings = load_settings(write_config({}), env_file)
+
+    assert settings.naver_client_secret is not None
+    assert settings.naver_client_secret.get_secret_value() == "abcdefgh1234"
+
+
+def test_secret_value_is_hidden_in_repr(write_config: WriteConfig, tmp_path: Path) -> None:
+    """비밀값은 repr 에 찍히지 않는다.
+
+    Given: NAVER_CLIENT_SECRET 이 든 .env
+    When: 설정 객체를 repr 하면
+    Then: 값이 보이지 않는다
+    """
+    env_file = tmp_path / ".env"
+    env_file.write_text("NAVER_CLIENT_SECRET=abcdefgh1234\n", encoding="utf-8")
+
+    settings = load_settings(write_config({}), env_file)
+
+    assert "abcdefgh1234" not in repr(settings)
+
+
+def test_empty_env_value_is_none(write_config: WriteConfig, tmp_path: Path) -> None:
+    """경계: `.env` 의 빈 값은 없는 것으로 본다.
+
+    Given: TELEGRAM_BOT_TOKEN= 만 있는 .env
+    When: 설정을 읽으면
+    Then: None
+    """
+    env_file = tmp_path / ".env"
+    env_file.write_text("TELEGRAM_BOT_TOKEN=\n", encoding="utf-8")
+
+    settings = load_settings(write_config({}), env_file)
+
+    assert settings.telegram_bot_token is None
+
+
+def test_process_environment_is_not_read(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """환경변수는 읽지 않는다 — 같은 이름 변수가 설정을 조용히 덮지 않게 (D17).
+
+    Given: 셸 환경에만 NAVER_CLIENT_SECRET 이 있고 .env 는 없음
+    When: 설정을 읽으면
+    Then: None
+    """
+    monkeypatch.setenv("NAVER_CLIENT_SECRET", "from-process-env")
+
+    settings = load_settings(write_config({}), tmp_path / ".env")
+
+    assert settings.naver_client_secret is None
+
+
+def test_unknown_env_key_is_rejected_without_echoing_value(write_config: WriteConfig, tmp_path: Path) -> None:
+    """`.env` 에 둘 수 없는 키(ANTHROPIC_API_KEY 등)는 거부하고, 메시지에 값을 싣지 않는다.
+
+    Given: ANTHROPIC_API_KEY 가 든 .env
+    When: 설정을 읽으면
+    Then: 메시지에 키 이름은 있고 값은 없다
+    """
+    env_file = tmp_path / ".env"
+    env_file.write_text("ANTHROPIC_API_KEY=sk-ant-api03-secret-value\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings(write_config({}), env_file)
+
+    message = str(excinfo.value)
+    assert "anthropic_api_key" in message.lower()
+    assert "secret-value" not in message
+
+
+def test_secret_values_lists_env_values(write_config: WriteConfig, tmp_path: Path) -> None:
+    """secret_values() 는 .env 에서 읽은 값을 모두 돌려준다 — 마스킹에 넘길 목록.
+
+    Given: 비밀값 두 개가 든 .env
+    When: secret_values() 를 부르면
+    Then: 두 값이 모두 있다
+    """
+    env_file = tmp_path / ".env"
+    env_file.write_text("ECOS_API_KEY=ecos-value-1234\nTELEGRAM_CHAT_ID=987654321\n", encoding="utf-8")
+
+    settings = load_settings(write_config({}), env_file)
+
+    assert set(settings.secret_values()) == {"ecos-value-1234", "987654321"}

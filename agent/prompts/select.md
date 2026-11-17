@@ -2,7 +2,7 @@
 변수:
   today              오늘 날짜 (YYYY-MM-DD, KST)
   count              고를 글 수
-  candidates_json    후보 목록 JSON — [{keyword, topic, monthly_volume, doc_count, trend_ratio, score}]
+  candidates_json    후보 목록 JSON — [{keyword, topic, monthly_volume, doc_count, trend_multiple, score}]
   recent_posts_json  최근 30일 글 — [{title, keyword, format, created_at}]
   topic_policy       agent/rules/topic_policy.md 내용
   formats            사용할 수 있는 형식 목록과 한 줄 설명

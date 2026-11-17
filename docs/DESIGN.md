@@ -44,6 +44,8 @@ blog-auto/
 ├── src/blog_auto/
 │   ├── cli.py                `blog` 명령 (typer)
 │   ├── config.py             설정 로딩·검증 (pydantic)
+│   ├── doctor.py             `blog doctor` 점검 (결과만 만들고 표는 cli 가 그린다)
+│   ├── masking.py            비밀값 마스킹 (§10)
 │   ├── models.py             공용 데이터 모델 (글 패키지 등) — JSON 스키마의 원천
 │   ├── db/                   SQLite 연결·스키마·백업·내보내기
 │   ├── agent/                `claude -p` 호출, 과금 가드, 실패 분류, 사용량 기록
@@ -67,7 +69,7 @@ blog-auto/
 │   └── <name>/               추출·다듬은 팩 (samples/ 는 git 제외)
 ├── templates/                이미지용 HTML 템플릿 (표, 제목 카드)
 ├── assets/fonts/             번들 폰트 (OFL)
-├── scripts/                  보조 스크립트
+├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사)
 ├── poc/                      PoC 코드 (운영 코드와 분리. 결과물 poc/out/ 은 git 제외)
 ├── tests/
 ├── docs/
@@ -150,9 +152,11 @@ cwd: <repo>/agent
 - `config/config.toml` (git 제외, 예시는 `config/config.example.toml`) — 비밀이 아닌 값
 - `.env` (git 제외) — API 키, 텔레그램 토큰
 - Claude 토큰은 `.env` 가 아니라 **키 파일**에서 읽는다 (경로만 설정에)
-- `config.py` 가 **pydantic-settings** 로 `config.toml` 과 `.env` 를 읽어 검증한다 (D16). 필수값이 없으면 시작을 거부하고 무엇이 없는지 출력한다
-  - 읽는 출처와 순서는 `settings_customise_sources` 로 명시한다 — 기본 순서는 환경변수가 파일보다 앞서, 같은 이름의 환경변수가 설정을 조용히 덮어쓴다
-  - 비밀값은 `SecretStr` 로 받는다 (로그·`repr` 에 값이 찍히지 않게)
+- `config.py` 가 **pydantic-settings** 로 `config.toml` 과 `.env` 를 한 모델로 읽어 검증한다 (D16). 잘못되면 시작을 거부하고 어디가 왜 틀렸는지(`agent.steps.research.model: 값이 없습니다` 꼴) 출력한다
+  - 읽는 출처는 `config.toml`(tomllib 로 읽어 init 인자로 넘김) > `.env` 둘뿐이다. **환경변수는 읽지 않는다** (D17) — `settings_customise_sources` 로 고정. 기본 순서는 환경변수가 파일보다 앞서, 같은 이름의 환경변수가 설정을 조용히 덮어쓴다
+  - 설정 칸에는 기본값이 없다 — `config.toml` 의 키는 모두 필수이고 모르는 키는 거부한다. `.env` 의 모르는 키(`ANTHROPIC_API_KEY`, Claude 토큰 등)도 거부한다. 예시 파일이 모델을 통과하는지는 테스트가 고정한다
+  - 상대 경로는 저장소 루트 기준, `~` 는 홈으로 펼친다
+  - 비밀값은 `SecretStr` 로 받는다 (로그·`repr` 에 값이 찍히지 않게). 빈 값은 없음(`None`)으로 보고, 그 값을 쓰는 단계가 있는지 확인한다. 오류 메시지에는 입력값을 싣지 않는다
 - `daily_drafts = 0` 이면 자동 실행(`blog run --trigger schedule`)이 시작을 거부한다 (PoC 후 편수를 정해야 함)
 
 ## 6. 데이터
@@ -183,7 +187,7 @@ CREATE TABLE keyword_snapshots (
     MONTHLY_MOBILE INTEGER,
     COMP_IDX TEXT,
     DOC_COUNT INTEGER,
-    TREND_RATIO REAL,
+    TREND_MULTIPLE REAL,
     SCORE REAL,
     RAW_JSON TEXT,
     UNIQUE (KEYWORD_ID, COLLECTED_ON, SOURCE)
@@ -286,8 +290,8 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
    - 검색 API(블로그): 전체 문서 수
    - 데이터랩: 최근 추세 (호출 한도가 작으므로 상위 후보에만)
 3. **점수 (초기식, 운영하며 조정)**
-   - `volume = pc + mobile`, `ratio = volume / (doc_count + 1)`, `trend = 최근 7일 평균 / 이전 21일 평균`
-   - `score = log1p(volume) × min(ratio, RATIO_CAP) × max(trend, 1.0)`
+   - `volume = pc + mobile`, `volume_per_doc = volume / (doc_count + 1)`, `trend_multiple = 최근 7일 평균 / 이전 21일 평균`
+   - `score = log1p(volume) × min(volume_per_doc, VOLUME_PER_DOC_CAP) × max(trend_multiple, 1.0)`
 4. **제외**: 설정의 `exclude_terms` 에 걸리면 `EXCLUDED` + 사유. 애매한 것은 선정 단계의 AI 가 거른다
 5. API 키·호출 한도는 설정에. 각 API 서명·형식은 공식 문서 기준으로 구현하고, 클라이언트마다 녹화된 응답으로 테스트한다
 
@@ -359,7 +363,9 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
 - 모든 클릭은 `safe_click()` 하나를 지난다
 - 클릭 대상의 텍스트·`aria-label`·`title` 을 읽어 설정의 금지 패턴(기본: `발행|공개|게시|등록`)에 걸리면 `PublishGuardError` — 단, 허용 목록(기본: `임시저장`)에 정확히 맞으면 통과
 - 읽지 못하면 **막는다**
-- 테스트: 가짜 HTML 의 「발행」「예약 발행」「공개 설정」 버튼 클릭이 막히는지, 「임시저장」은 통과하는지
+- 대상은 이름표(보이는 텍스트 · `aria-label`)로 찾고, 걸린 요소가 **정확히 1개**일 때만 누른다. 0개 · 2개 이상이면 누르지 않고 멈춘다
+- 임시저장은 누르기 «전»에 에디터의 제목 · 본문을 `PostPackage` 와 대조하고, 다르면 누르지 않는다 — 누른 뒤의 확인은 이미 저장된 뒤라 방어가 아니다
+- 테스트: 가짜 HTML 의 「발행」「예약 발행」「공개 설정」 버튼 클릭이 막히는지, 「임시저장」은 통과하는지, 같은 이름표가 2개인 화면에서 막히는지
 
 **속도와 상한**: 동작 사이 무작위 대기(설정 범위), 하루 임시저장 상한(설정).
 
@@ -406,7 +412,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
 | `blog notify test` | 알림 시험 (조용한 시간 판정 포함) |
 | `blog schedule install / status / remove` | launchd 등록·확인·해제 |
 | `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 |
-| `blog doctor` | 환경 점검 (토큰 파일 권한, API 키 부재, 크롬 경로, 설정, Claude 인증·격리 상태) |
+| `blog doctor` | 환경 점검 — API 키 부재, 설정, `.env` 권한 600, 저장소 밖 폴더 권한 700, 키 파일(존재·비어 있지 않음·권한 600. 내용은 읽지 않는다), 크롬 경로, `claude` 실행 파일·버전. 하나라도 정상이 아니면 종료 코드 1. (PoC) Claude 인증·격리 상태 (§4.3) |
 
 **스케줄 (launchd)**
 - `blog schedule install` 이 설정의 시각으로 plist 를 생성·등록한다
@@ -508,7 +514,7 @@ class PostPackage(PostDraft):      # 조립 결과 (임시저장 입력)
 ## 10. 안전·보안
 
 - `CLAUDE.md` 의 절대 규칙 표가 기준이다
-- 로그·알림·실행 폴더에 토큰·API 키가 들어가지 않게 마스킹 함수 하나를 공용으로 쓴다. 테스트로 고정한다
+- 로그·알림·실행 폴더에 토큰·API 키가 들어가지 않게 마스킹 함수 하나(`masking.py`)를 공용으로 쓴다. 테스트로 고정한다
 - `.gitignore`: `.env`, `config/config.toml`, `data/`, `runs/`, `style_packs/*/samples/`, `.venv/`
 
 ## 11. PoC 로 정할 것

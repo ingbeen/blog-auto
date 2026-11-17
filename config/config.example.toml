@@ -71,7 +71,7 @@ max_turns = 3
 # ---------------------------------------------------------------- 수집
 [collector]
 topics = ["policy", "economy", "finance"]
-ratio_cap = 5.0                                 # 점수식의 검색량/문서수 상한
+volume_per_doc_cap = 5.0                        # 점수식의 검색량/문서수 상한
 datalab_top_n = 30                              # 데이터랩은 상위 후보에만
 exclude_terms = [                               # 걸리면 EXCLUDED. 운영하며 조정
     "정당", "의원", "후보", "선거", "탄핵", "여당", "야당",

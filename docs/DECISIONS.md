@@ -19,13 +19,16 @@
 
 | ID | 결정 | 이유 | 상태 |
 | --- | --- | --- | --- |
-| D10 | Python 3.12 + **uv**. Poetry·pyenv·Docker 는 쓰지 않는다 | 프로젝트 단위 격리(.venv·Python 버전), 빠름, 명령이 단순. research-lab 의 관습은 폐기 | 확정 |
+| D10 | Python 3.12 + **uv**. Poetry·pyenv·Docker 는 쓰지 않는다 | 프로젝트 단위 격리(.venv·Python 버전), 빠름, 명령이 단순. research-lab 의 관습은 폐기. 3.12 의 보안 지원은 2028-10 까지(PEP 693) — 그 전에 올린다. 3.12 ~ 3.15 모두 의존성 휠이 있고 이 프로젝트는 기다리는 시간이 대부분이라 지금 올릴 이득이 없음 (2026-11-17) | 확정 |
 | D11 | ruff(린트+포맷) · pyright · pytest | black+isort 를 ruff 하나로 | 확정 |
 | D12 | **비공개** GitHub 저장소 | 발행 전 초안·추출 샘플·계정 관련 설정이 들어감 | 확정 |
 | D13 | 저장소 밖 `~/.blog-auto/` 에 크롬 프로필·Claude 전용 홈·키 파일 | 네이버 로그인 쿠키·토큰이 저장소에 들어가지 않게 | 확정 |
 | D14 | 저장소는 **SQLite** 파일 하나. DB 는 git 제외, `blog db backup/export` 로 백업·이전 | 조건으로 트렌드를 골라 쓰는 기능에 쿼리가 맞음. 서버 없음, 파일 복사로 이전 | 확정 |
 | D15 | 실행 폴더·파일 이름은 ASCII 만 | mac 압축 시 한글이 자모 분해(NFD)되어 리눅스 255바이트 제한 초과 (research-lab zip 에서 실측) | 확정 |
 | D16 | 설정은 **pydantic-settings** 로 `config.toml` 과 `.env` 를 한 모델로 읽는다. 읽는 출처와 순서를 명시한다 | pydantic 공식 프로젝트라 모델 검증·`SecretStr` 를 그대로 씀. `.env` 파싱을 직접 짜지 않음. 기본 순서는 환경변수가 파일보다 앞서, 같은 이름의 변수가 조용히 덮어씀 | 확정 |
+| D17 | 설정은 `config.toml` 과 `.env` 에서만 읽는다. **환경변수는 읽지 않는다** | 파일에 보이는 값이 실행되는 값이 됨. 셸과 launchd 의 환경이 달라도 같은 설정이 같게 돎 | 확정 |
+| D18 | Python 은 **uv 가 내려받은 것만** 쓴다 (`[tool.uv] python-preference = "only-managed"`). 설치는 `uv python install 3.12 --no-bin` | uv 기본값(`managed`)은 내려받기보다 시스템 Python 을 먼저 써서 PATH 의 pyenv · 다른 저장소 venv 의 3.12 가 잡힐 수 있음. `--no-bin` 없이 깔면 `~/.local/bin` 에 `python3.12` 가 생겨 다른 프로젝트가 잡는 python 이 바뀜 | 확정 |
+| D19 | pyright 는 `pyright[nodejs]` 로 들인다 | PyPI 의 pyright 는 node 로 npm 패키지를 돌리는 래퍼. 이 확장을 쓰면 Node 가 `.venv` 안의 휠이라 PC 의 node 설치와 무관 (`[실측] 2026-11-17` 디버그 로그 「Using nodejs_wheel package」) | 확정 |
 
 ## 에이전트 (`claude -p`)
 
@@ -107,3 +110,4 @@
 | D91 | 한 세션 = 한 단계. 결과는 문서에 남기고 다음 세션은 문서를 읽고 시작 | 대화 기억에 기대지 않음 | 확정 |
 | D92 | research-lab 은 레거시. 아이디어(호출 방식·실패 분류·URL 검사)만 참고하고 관습은 가져오지 않는다 | 사용자 결정 | 확정 |
 | D93 | 계획은 **대화로 제시**해 승인받는다. 단계 프롬프트가 계획의 틀이고, `/impl-plan` 계획서 파일(`docs/plans/`)은 쓰지 않는다 | 단계 프롬프트·ROADMAP·이 문서가 계획과 진행을 이미 담음. 계획서 파일을 두면 두 벌이 되고 전역 계획서 훅이 켜짐 | 확정 |
+| D94 | 의존성은 `pyproject.toml` 에 `>=검토한 버전`, 정확한 버전은 `uv.lock` 이 고정한다. 전체 검사가 `uv lock --check` 로 둘이 맞는지 본다 | uv 의 기본 방식. 잠금 파일이 정확한 버전을 고정하므로 `==` 를 두 곳에 적지 않음 | 확정 |
