@@ -126,6 +126,11 @@ def test_unknown_key_is_rejected(write_config: WriteConfig, tmp_path: Path) -> N
         ("missing_ratio = 0.5", "missing_ratio = 1.5", "monitor.missing_ratio"),
         ("length_min = 1500", "length_min = 4000", "writer"),
         ("delay_ms_min = 400", "delay_ms_min = 2000", "browser"),
+        ("search_per_day = 800", "search_per_day = 20000", "collector.limits"),
+        ("news_display = 100", "news_display = 101", "collector.news_display"),
+        ('stat_code = "722Y001"', 'stat_code = ""', "collector.ecos_series.0.stat_code"),
+        ('id = "cpi"', 'id = "usd_krw"', "collector.ecos_series"),
+        ("news_phrase_top_n = 20", "news_phrase_top_n = 50", "collector"),
     ],
 )
 def test_invalid_value_is_rejected_with_location(

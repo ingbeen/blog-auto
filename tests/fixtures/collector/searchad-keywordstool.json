@@ -1,0 +1,125 @@
+{
+  "keywordList": [
+    {
+      "relKeyword": "연말정산",
+      "monthlyPcQcCnt": 30300,
+      "monthlyMobileQcCnt": 21200,
+      "plAvgDepth": 10,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 1.3,
+      "monthlyAveMobileClkCnt": 35.8,
+      "monthlyAvePcCtr": 0.01,
+      "monthlyAveMobileCtr": 0.2
+    },
+    {
+      "relKeyword": "IRP세액공제",
+      "monthlyPcQcCnt": 1670,
+      "monthlyMobileQcCnt": 4250,
+      "plAvgDepth": 10,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 2.2,
+      "monthlyAveMobileClkCnt": 25.0,
+      "monthlyAvePcCtr": 0.15,
+      "monthlyAveMobileCtr": 0.66
+    },
+    {
+      "relKeyword": "보수총액신고",
+      "monthlyPcQcCnt": 550,
+      "monthlyMobileQcCnt": 160,
+      "plAvgDepth": 3,
+      "compIdx": "중간",
+      "monthlyAvePcClkCnt": 0.0,
+      "monthlyAveMobileClkCnt": 0.0,
+      "monthlyAvePcCtr": 0.0,
+      "monthlyAveMobileCtr": 0.0
+    },
+    {
+      "relKeyword": "연말정산대행",
+      "monthlyPcQcCnt": 190,
+      "monthlyMobileQcCnt": 60,
+      "plAvgDepth": 10,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 6.0,
+      "monthlyAveMobileClkCnt": 1.4,
+      "monthlyAvePcCtr": 3.36,
+      "monthlyAveMobileCtr": 2.42
+    },
+    {
+      "relKeyword": "소득공제용연금저축",
+      "monthlyPcQcCnt": 1550,
+      "monthlyMobileQcCnt": 4690,
+      "plAvgDepth": 10,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 16.3,
+      "monthlyAveMobileClkCnt": 99.2,
+      "monthlyAvePcCtr": 1.16,
+      "monthlyAveMobileCtr": 2.37
+    },
+    {
+      "relKeyword": "연말정산교육",
+      "monthlyPcQcCnt": 910,
+      "monthlyMobileQcCnt": 130,
+      "plAvgDepth": 10,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 8.5,
+      "monthlyAveMobileClkCnt": 2.2,
+      "monthlyAvePcCtr": 1.11,
+      "monthlyAveMobileCtr": 1.93
+    },
+    {
+      "relKeyword": "IRP",
+      "monthlyPcQcCnt": 5760,
+      "monthlyMobileQcCnt": 10600,
+      "plAvgDepth": 10,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 9.3,
+      "monthlyAveMobileClkCnt": 62.4,
+      "monthlyAvePcCtr": 0.18,
+      "monthlyAveMobileCtr": 0.63
+    },
+    {
+      "relKeyword": "IRP계좌개설",
+      "monthlyPcQcCnt": 3350,
+      "monthlyMobileQcCnt": 9550,
+      "plAvgDepth": 7,
+      "compIdx": "중간",
+      "monthlyAvePcClkCnt": 25.5,
+      "monthlyAveMobileClkCnt": 203.3,
+      "monthlyAvePcCtr": 0.84,
+      "monthlyAveMobileCtr": 2.32
+    },
+    {
+      "relKeyword": "연말정산온라인교육",
+      "monthlyPcQcCnt": 10,
+      "monthlyMobileQcCnt": "< 10",
+      "plAvgDepth": 7,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 0.1,
+      "monthlyAveMobileClkCnt": 0.0,
+      "monthlyAvePcCtr": 0.99,
+      "monthlyAveMobileCtr": 0.0
+    },
+    {
+      "relKeyword": "스타트업플랫폼",
+      "monthlyPcQcCnt": 10,
+      "monthlyMobileQcCnt": "< 10",
+      "plAvgDepth": 7,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 0.0,
+      "monthlyAveMobileClkCnt": 0.0,
+      "monthlyAvePcCtr": 0.0,
+      "monthlyAveMobileCtr": 0.0
+    },
+    {
+      "relKeyword": "연말정산양식",
+      "monthlyPcQcCnt": "< 10",
+      "monthlyMobileQcCnt": 10,
+      "plAvgDepth": 7,
+      "compIdx": "높음",
+      "monthlyAvePcClkCnt": 0.0,
+      "monthlyAveMobileClkCnt": 0.0,
+      "monthlyAvePcCtr": 0.0,
+      "monthlyAveMobileCtr": 0.0
+    }
+  ]
+}

@@ -10,7 +10,7 @@
 | 4 | 비공개 GitHub 저장소 | 01 | — |
 | 5 | 블로그 + 전용 크롬 프로필 로그인 | 03 | 블로그 ID → `config.toml` |
 | 6 | (선택) ego lite | 04 | — |
-| 7 | 네이버 개발자센터 앱 (검색, 데이터랩) | 06 | `.env` |
+| 7 | NAVER API HUB 앱 (검색, 데이터랩) | 06 | `.env` |
 | 8 | 네이버 검색광고 API 키 | 06 | `.env` |
 | 9 | 한국은행 ECOS 인증키 | 06 | `.env` |
 | 10 | 텔레그램 봇 토큰, chat id | 10 | `.env` |
@@ -90,13 +90,53 @@ claude auth status
 
 ## 7~9. 네이버·ECOS API
 
-| 서비스 | 필요한 값 | `.env` 키 |
-| --- | --- | --- |
-| 네이버 개발자센터 애플리케이션 (사용 API: 검색, 데이터랩 검색어트렌드) | Client ID, Client Secret | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
-| 네이버 검색광고 API | 고객 ID, 액세스 라이선스, 비밀키 | `NAVER_AD_CUSTOMER_ID`, `NAVER_AD_API_KEY`, `NAVER_AD_SECRET_KEY` |
-| 한국은행 경제통계(ECOS) Open API | 인증키 | `ECOS_API_KEY` |
+| 서비스 | 받는 곳 | 필요한 값 | `.env` 키 |
+| --- | --- | --- | --- |
+| 네이버 검색(블로그 · 뉴스), 데이터랩 검색어트렌드 | NAVER API HUB (네이버 클라우드 플랫폼) | Client ID, Client Secret | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
+| 네이버 검색광고 API | 네이버 광고 (searchad.naver.com) | 광고주 ID(CUSTOMER_ID), 액세스라이선스, 비밀키 | `NAVER_AD_CUSTOMER_ID`, `NAVER_AD_API_KEY`, `NAVER_AD_SECRET_KEY` |
+| 한국은행 경제통계(ECOS) Open API | ecos.bok.or.kr/api | 인증키 | `ECOS_API_KEY` |
 
-각 API 의 일일 호출 한도는 발급 화면이나 공식 문서에서 확인해 `config.toml` 의 `[collector.limits]` 에 적는다.
+- 값은 사람이 `.env` 에 넣는다. 채워졌는지는 값을 보지 않고 개수로 본다 — `grep -c '^NAVER_CLIENT_ID=.\+' .env`
+- 코드가 세는 호출 상한과 콘솔에 건 한도는 `config.toml` 의 `[collector.limits]` 와 그 주석에 있다 (D76)
+- 화면 메뉴 이름은 바뀐다. 아래는 `2026-11-18` 에 실제로 발급하며 본 화면 기준이다
+
+### 7. 네이버 검색 · 데이터랩 — NAVER API HUB
+
+개발자센터(developers.naver.com)에서는 2026-07-31 부터 검색 · 검색어 트렌드 API 를 새로 신청할 수 없고, 개발자센터 키는 API HUB 에서 쓰지 못한다 (D74, 개발자센터 공지 `https://developers.naver.com/notice/article/32530`).
+
+1. 네이버 클라우드 플랫폼에 가입하고 결제수단을 등록한다 (개인 고객은 신용카드 자동납부만 된다)
+2. 알림 받을 사람을 등록한다: Menu → All Services → Management & Governance → Notification Recipient → 「대상자 추가」
+3. 이용 신청: Menu → All Services → Application Services → NAVER API HUB → Subscription → 「서비스 이용 신청」 → 약관을 읽고 체크 → 「확인」
+4. Application 등록: Application → 「Application 등록」 → API 선택(NAVER 검색의 **블로그 · 뉴스**, Data Lab 의 **검색어트렌드**만) → 이름(영문 · 숫자 · `-`, 20자 이내. 예: `blog-auto`) → 「완료」
+5. **키를 쓰기 전에 한도를 건다** — Application 목록의 「한도 및 알림」
+   - 단위는 호출 건수다. NAVER 검색은 블로그 · 뉴스 합산으로 월별 · 일별, Data Lab 은 월별만 있다
+   - 알림 비율을 체크하고, 「통보대상 설정」 탭에 2번의 대상자를 넣는다
+   - 값은 `[collector.limits]` 보다 크게 둔다. 코드가 먼저 멈추고 콘솔 한도는 그 뒤를 막는다 — 콘솔 한도는 「설정이 적용되는 동안 수초 내에 한도를 초과하여 호출할 수 있습니다」라 정확한 상한이 아니다
+   - 창을 다시 열어 값이 남았는지, 「한도 변경 이력」에 기록이 생겼는지 본다
+6. 「인증 정보」 → Client ID · Client Secret 을 `.env` 에 넣는다
+
+- 요금: 「한시적으로 무료로 제공되며, 유료 전환 시 사전에 별도 공지로 안내될 예정」(NAVER API HUB 개요). 월 한도에 닿으면 호출이 차단된다
+- 계정 인증키(Access Key)는 만들지 않는다 — API HUB 는 Application 의 Client ID · Secret 만 쓴다
+- 검색 API 약관은 2026-09-07 개정으로 결과 저장 · AI 입력을 금지한다. 이 저장소가 그래도 쓰는 이유는 D75
+
+### 8. 네이버 검색광고 API
+
+1. searchad.naver.com 에 로그인하고 광고 계정을 만든다 — 사업자 등록이 없으면 「개인 광고주」. 광고 계정 이름은 상호 · 브랜드로 쓰고 개인정보(본명 · 아이디)는 넣지 않는다
+2. 광고 시스템 → 「SA API 사용 관리」(공식 가이드의 「도구 > API 사용 관리」) → 「네이버 검색광고 API 서비스 신청」
+3. 광고주 ID · 액세스라이선스 · 비밀키를 `.env` 에 넣는다
+
+- 비즈머니를 충전하거나 캠페인을 만들지 않는다. 키워드 도구는 조회만 하고 비즈머니 없이 응답한다 `[실측] 2026-11-18`. 새 계정의 「비즈머니 잔액이 부족하여 광고가 일시 중지되었습니다」 배너는 돌고 있는 광고가 없어 상관없다
+- 공개된 일 한도는 없고 속도 제한(429)만 있다 — 키워드 도구는 「다른 오퍼레이션 대비 호출 속도는 1/5~1/6 수준으로 제한」 (검색광고 API 공지 2020-12-18)
+
+### 9. 한국은행 ECOS
+
+1. `https://ecos.bok.or.kr/api/` → 「인증키 신청」 → 이용자 구분 「일반 이용자(만 14세 이상)」 → 본인인증 → 신청
+2. 발급된 인증키를 `.env` 에 넣는다
+
+- 가입 때 고르는 계정 유형(영리 · 비영리)은 바꿀 수 없다 (ECOS Q&A 답변 2026-11-09). 약관은 어느 쪽이든 「이용자는 통계정보를 상업적으로 이용할 수 있습니다」(제5조)이고, 쓸 때 ECOS 출처를 밝혀야 한다(제7조②)
+- 인증키 이용기간은 「인증키를 발급한 날부터 2년」이고 만료 전에 연장 신청한다
+- 공개된 일 한도는 찾지 못했다. 「3분 내 300회 이상 호출 시 호출건수 초과로 사용이 30분간 제한」 (ECOS Q&A 답변 2026-11-16)
+- 통계 코드는 ECOS 의 「개발가이드 → 통계코드검색」이나 `StatisticItemList` API 로 찾는다. 쓰는 코드는 `config.toml` 의 `[[collector.ecos_series]]`
 
 ## 10. 텔레그램
 

@@ -1,0 +1,15 @@
+{
+  "keywordList": [
+    {
+      "relKeyword": "기준금리",
+      "monthlyPcQcCnt": "< 10",
+      "monthlyMobileQcCnt": "< 10",
+      "plAvgDepth": 0,
+      "compIdx": "낮음",
+      "monthlyAvePcClkCnt": 0.0,
+      "monthlyAveMobileClkCnt": 0.0,
+      "monthlyAvePcCtr": 0.0,
+      "monthlyAveMobileCtr": 0.0
+    }
+  ]
+}

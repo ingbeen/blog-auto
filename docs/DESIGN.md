@@ -160,6 +160,22 @@ cwd: <repo>/agent
 - 파이프라인용 → `agent/.claude/`
 - 링크하지 않고 복사한다. 개발 세션에서는 전역과 중복 실행되지 않는지 확인한다
 
+### 4.5 AI 를 쓰는 자리 — 기계적 1차 + AI 검토 (D95)
+
+- 순서: 규칙 · 지표로 **기계적 1차** → AI 가 뜻으로 **검토 · 고름** → 스크립트가 AI 응답을 **다시 검사**한다
+- AI 응답은 스크립트가 바로 쓰는 모양으로 받는다 — pydantic 모델에서 만든 JSON 스키마, 입력에 붙인 id 로 돌려받기, 사유는 열거형 코드 + 짧은 설명
+- 스크립트 검사: id 집합(모르는 id 는 버리고 · 두 곳에 있으면 쓰지 않는 쪽 · 빠진 id 는 판정 없음), 원문 근거(뉴스 키워드는 제목에 있는 글자로만), 개수 상한
+- 검토 · 고르기 단계가 실패하면(사용 한도 · 스키마 불일치 등) 기계적 결과로 진행하고 경고를 남긴다 — AI 하나 때문에 수집을 멈추지 않는다. 판단 자체가 AI 인 단계(선정 · 작성)는 그 단계의 실패 처리(§9)를 따른다
+- 호출마다 `agent_calls` 한 행과 실행 폴더의 원문(`raw/agent/`)을 남기고, 판정은 이력 테이블에 쌓는다
+
+| 단계 | AI 를 쓰는 곳 | 상태 |
+| --- | --- | --- |
+| 06 수집 | 뉴스 키워드 고르기, 후보 키워드 검토 (§7.1) | 구현 |
+| 07 글 작성 | 선정 · 리서치 · 작성 · 검증 · 일러스트 (§7.2). 기계 검사(§7.3) 뒤 AI 검증(D36), 걸린 문장은 재작성 단계가 고침 | 설계됨 |
+| 09 스타일 | 추출 · 수치 분석은 기계, `tone.md` 작성은 사람 + 개발 세션의 Claude (§7.7) | 설계됨 |
+| 11 노출 모니터링 | 노출 확인은 기계. 누락된 글의 제목 · 키워드 패턴을 AI 가 분석할지는 11 계획에서 정한다 | 후보 |
+| 08 임시저장 | 쓰지 않는다 — 누를 요소는 이름표 · 개수로만 찾고 클릭 가드를 거친다 (§7.6) | 쓰지 않음 |
+
 ## 5. 설정
 
 - `config/config.toml` (git 제외, 예시는 `config/config.example.toml`) — 비밀이 아닌 값
@@ -174,53 +190,33 @@ cwd: <repo>/agent
 
 ## 6. 데이터
 
-### 6.1 SQLite 스키마 (초안)
+### 6.1 SQLite 스키마
 
-위치: `data/blog.db`. WAL 모드. 시각은 KST ISO8601 문자열.
+위치: `data/blog.db`. WAL 모드. 시각은 KST ISO8601 문자열. 만든 테이블의 정본은 `src/blog_auto/db/schema.py` 다 — 스키마를 바꿀 때는 기존 마이그레이션을 고치지 않고 하나를 덧붙인다(`PRAGMA user_version` = 적용된 마이그레이션 수).
+
+| 테이블 | 담는 것 | 만든 단계 |
+| --- | --- | --- |
+| `runs` | 실행 한 번 — `COMMAND`(RUN · COLLECT …) · 시작 / 끝 · 종료 코드 · 요약 JSON. 끝 시각이 없으면 중단된 실행 | 06 |
+| `keywords` | 후보 키워드 — 주제 · 상태(NEW · USED · SKIPPED · EXCLUDED) · 사유. 수집은 USED · SKIPPED 를 바꾸지 않고, 주제는 처음 본 값을 두되 AI 검토가 재분류하면 그 값 | 06 |
+| `keyword_snapshots` | 키워드 · 날짜당 한 행의 지표 (아래) | 06 |
+| `api_calls` | 외부 API 호출 한 번 — 결과 · 소요 시간 · 원문 경로. 호출 상한을 이 기록으로 센다 (D76) | 06 |
+| `indicators` | 차트용 지표 시계열(ECOS) — 시리즈 · 기간 · 값 · 단위. 같은 기간은 덮어쓴다 | 06 |
+| `agent_calls` | 에이전트 호출 한 번 — 단계 · 모델 · 비용 · 토큰(`modelUsage` 합, §4.2) · 실패 갈래 · 원문 경로. `POST_ID` 는 `posts` 가 생기기 전이라 외래 키가 없다 | 06 |
+| `keyword_reviews` | AI 후보 검토 판정 이력 — 덧붙이기만 하고, 유효 기간 안의 마지막 판정은 다시 묻지 않고 쓴다 (D95) | 06 |
+
+`keyword_snapshots` 칸의 뜻:
+- `ORIGIN`: SEED(시드 키워드의 연관 키워드) / NEWS(뉴스 키워드)
+- `MONTHLY_PC` · `MONTHLY_MOBILE`: 월간 검색수. NULL = 검색광고가 `'< 10'` 으로 줌 — 점수에서만 0 으로 본다 (D77)
+- `COMP_IDX`: 경쟁 정도 원문(높음 · 중간 · 낮음)
+- `DOC_COUNT`: 블로그 문서 수. NULL = 조회하지 않음(제외 · 호출 상한)
+- `TREND_MULTIPLE`: 검색량 증가율의 배수 값. 사람에게는 `+24%` 로 보인다. NULL = 재지 않음
+- `RAW_JSON`: 검색광고 행 · 데이터랩 일별 비율 · 블로그 total · AI 판정
+- 같은 날 다시 수집하면 **그 날 결과를 통째로 바꾼다** — 이번 실행이 쓰지 않은 그 날 행은 지운다. 한 행도 못 쓴 실행은 지우지 않는다. 지운 행의 원문은 실행 폴더에 있다 (D77)
+
+아직 만들지 않은 테이블 (초안):
 
 ```sql
--- 후보 키워드
-CREATE TABLE keywords (
-    ID INTEGER PRIMARY KEY,
-    KEYWORD TEXT NOT NULL UNIQUE,
-    TOPIC TEXT NOT NULL,                       -- POLICY / ECONOMY / FINANCE
-    STATUS TEXT NOT NULL DEFAULT 'NEW',        -- NEW / USED / SKIPPED / EXCLUDED
-    STATUS_REASON TEXT,
-    FIRST_SEEN_AT TEXT NOT NULL,
-    UPDATED_AT TEXT NOT NULL
-);
-
--- 날짜별 지표 스냅샷 (덧붙이기만 한다)
-CREATE TABLE keyword_snapshots (
-    ID INTEGER PRIMARY KEY,
-    KEYWORD_ID INTEGER NOT NULL REFERENCES keywords (ID),
-    COLLECTED_ON TEXT NOT NULL,                -- YYYY-MM-DD
-    SOURCE TEXT NOT NULL,                      -- SEARCHAD / DATALAB / SEARCH / NEWS
-    MONTHLY_PC INTEGER,
-    MONTHLY_MOBILE INTEGER,
-    COMP_IDX TEXT,
-    DOC_COUNT INTEGER,
-    TREND_MULTIPLE REAL,
-    SCORE REAL,
-    RAW_JSON TEXT,
-    UNIQUE (KEYWORD_ID, COLLECTED_ON, SOURCE)
-);
-
--- 실행 한 번
-CREATE TABLE runs (
-    ID INTEGER PRIMARY KEY,
-    RUN_KEY TEXT NOT NULL UNIQUE,              -- 실행 폴더 이름 (ASCII)
-    TRIGGER_TYPE TEXT NOT NULL,                -- SCHEDULE / MANUAL
-    STARTED_AT TEXT NOT NULL,
-    FINISHED_AT TEXT,                          -- NULL 이면 중단된 실행
-    EXIT_CODE INTEGER,
-    REQUESTED_COUNT INTEGER,
-    EFFECTIVE_COUNT INTEGER,                   -- 감속 반영 후
-    CLI_VERSION TEXT,
-    SUMMARY_JSON TEXT
-);
-
--- 글 한 편
+-- 글 한 편 (07)
 CREATE TABLE posts (
     ID INTEGER PRIMARY KEY,
     RUN_ID INTEGER REFERENCES runs (ID),
@@ -235,27 +231,9 @@ CREATE TABLE posts (
     PUBLISHED_AT TEXT,
     CREATED_AT TEXT NOT NULL
 );
+CREATE INDEX idx_posts_status ON posts (STATUS);
 
--- 에이전트 호출 한 번
-CREATE TABLE agent_calls (
-    ID INTEGER PRIMARY KEY,
-    POST_ID INTEGER REFERENCES posts (ID),     -- 선정 단계는 NULL
-    RUN_ID INTEGER REFERENCES runs (ID),
-    STEP TEXT NOT NULL,                        -- SELECT / RESEARCH / WRITE / REWRITE / ILLUSTRATION
-    SESSION_ID TEXT NOT NULL UNIQUE,
-    MODEL TEXT,
-    EFFORT TEXT,
-    COST_USD REAL,
-    INPUT_TOKENS INTEGER,
-    OUTPUT_TOKENS INTEGER,
-    CACHE_CREATION_TOKENS INTEGER,
-    CACHE_READ_TOKENS INTEGER,
-    ELAPSED_SECONDS REAL,
-    FAILURE_KIND TEXT,                         -- NULL 이면 성공
-    CREATED_AT TEXT NOT NULL
-);
-
--- 노출 확인
+-- 노출 확인 (11)
 CREATE TABLE exposure_checks (
     ID INTEGER PRIMARY KEY,
     POST_ID INTEGER NOT NULL REFERENCES posts (ID),
@@ -265,21 +243,19 @@ CREATE TABLE exposure_checks (
     RANK INTEGER,
     UNIQUE (POST_ID, CHECKED_ON, QUERY)
 );
-
-CREATE INDEX idx_snapshots_collected_on ON keyword_snapshots (COLLECTED_ON);
-CREATE INDEX idx_posts_status ON posts (STATUS);
 ```
 
-- 스키마 버전은 `PRAGMA user_version` 으로 관리하고, 올릴 때마다 마이그레이션 함수를 하나 추가한다
-- 백업: `VACUUM INTO` (실행 중에도 일관된 복사본). 텍스트 덤프: `iterdump()`
+- 백업: `VACUUM INTO` (실행 중에도 일관된 복사본, `blog db backup`). 텍스트 덤프: `iterdump()`
 - 누적 통계 테이블은 만들지 않는다. 필요하면 조회 시점에 계산한다
 
 ### 6.2 실행 폴더
 
 ```
-runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
-├── run.jsonl                         단계별 로그 (구조화)
-├── select.json                       선정 결과
+runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · blog collect 모두
+├── run.jsonl                         단계 로그 (한 줄 JSON, 비밀값 가림)
+├── raw/api/0001-searchad.json.gz     외부 API 호출 원문 — 요청(키 뺌) · 응답 본문 그대로, 비밀값 가림 (D78)
+├── raw/agent/<step>-<session>.json   에이전트 원문 (수집의 AI 단계 · 선정 등)
+├── select.json                       선정 결과 (07)
 └── post-01-k123/                     post-<순번>-k<KEYWORD_ID>
     ├── research.json
     ├── draft.json                    작성 단계 원본 응답(파싱 결과)
@@ -291,22 +267,32 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
     └── save/                         임시저장 스크린샷·로그
 ```
 
+- 원문 보관 기간은 정하지 않는다 (D78). `runs/` 는 `blog db backup` 에 들어가지 않는다
+
 ## 7. 모듈
 
 ### 7.1 collector — 트렌드 수집
 
-1. **후보 만들기**
-   - 설정의 주제별 씨앗 키워드 → 검색광고 API 연관 키워드 (요청당 힌트 키워드 수 제한 확인)
-   - 네이버 뉴스 검색 API(주제별 질의, 최신순) → 제목에서 명사구 추출 → 후보
-2. **지표 붙이기**
-   - 검색광고 API: 월간 PC·모바일 검색수, 경쟁 정도. 값이 `"< 10"` 같은 문자열로 올 수 있으니 숫자로 정규화
-   - 검색 API(블로그): 전체 문서 수
-   - 데이터랩: 최근 추세 (호출 한도가 작으므로 상위 후보에만)
-3. **점수 (초기식, 운영하며 조정)**
-   - `volume = pc + mobile`, `volume_per_doc = volume / (doc_count + 1)`, `trend_multiple = 최근 7일 평균 / 이전 21일 평균`
-   - `score = log1p(volume) × min(volume_per_doc, VOLUME_PER_DOC_CAP) × max(trend_multiple, 1.0)`
-4. **제외**: 설정의 `exclude_terms` 에 걸리면 `EXCLUDED` + 사유. 애매한 것은 선정 단계의 AI 가 거른다
-5. API 키·호출 한도는 설정에. 각 API 서명·형식은 공식 문서 기준으로 구현하고, 클라이언트마다 녹화된 응답으로 테스트한다
+`blog collect` 한 번의 흐름(`collector/pipeline.py`). 기계적으로 1차를 하고 AI 가 검토한다 (§4.5).
+
+1. **후보 모으기**
+   - 주제별 시드 키워드 → 검색광고 키워드 도구 → 연관 키워드. 힌트는 공백을 빼고 요청당 5개
+   - 뉴스 검색(주제별 질의, 최신순 `news_display` 건) → kiwi 로 뉴스 키워드 후보(빈도순 `news_phrase_pool` 개) → **AI 가 주제당 `news_phrase_top_n` 개를 고름** → 제목에 없는 글자로 만든 키워드는 버림 → 검색광고에서 그 키워드 **자신의 행만** 후보로 (연관 키워드까지 넣으면 뉴스 후보가 수천 개로 는다)
+2. **제외 키워드 (1차 거름)**: `exclude_terms` 를 양쪽 공백을 빼고 포함 비교
+3. **AI 후보 검토**: 주제마다 월간 검색수 상위 `review_top_n` 개의 키워드 글자 · 주제만 넘겨 `keep` / `reject`(사유 코드) / 주제 재분류를 받는다. 판정은 `keyword_reviews` 에 쌓고 `review_valid_days` 동안 다시 묻지 않는다. AI 가 돌았으면 통과한 후보만 아래 호출 자리를 쓴다
+4. **검색량 증가율 (데이터랩)**: 통과 후보 중 뉴스 키워드 먼저, 나머지는 월간 검색수 순으로 `datalab_top_n` 개. 월간 검색수가 비슷한 것끼리 5개씩 요청한다 — 한 요청 안에서 가장 큰 값이 100 이라 큰 키워드와 묶인 작은 키워드는 0 근처로 눌린다. 어제까지 `trend_recent_days + trend_base_days` 일을 받고, 창은 응답의 마지막 날짜에 맞춘다(어제 데이터가 아직 없을 때)
+5. **블로그 문서 수**: 주제마다 「월간 검색수 × max(증가율 배수, 1)」 순으로 `doc_count_top_n` 개 — 크기가 중간이어도 빠르게 오르는 키워드가 자리를 받는다 (D79). 그 선 위에서 제외된 후보는 사유와 함께 EXCLUDED 로 남긴다
+6. **점수 (초기식, 운영하며 조정)**
+   - `volume = PC + 모바일 월간 검색수`, `trend = 최근 평균 / 앞 기간 평균` (상한 `trend_multiple_cap`, 앞이 0 이고 최근만 있으면 상한, 둘 다 0 이면 없음)
+   - `score = log1p(volume) × min(volume / (doc_count + 1), volume_per_doc_cap) × max(trend, 1)`
+7. **ECOS 지표**: `[[collector.ecos_series]]` 마다 `lookback` 개 기간 → `indicators`
+8. **실패**: API 인증 실패는 전체 중단. API 하나가 상한(코드 상한 · 429 · ECOS `ERROR-602`)에 닿으면 그 API 만 멈추고 나머지는 계속한다. AI 단계 실패는 기계적 결과로 진행하고 경고
+
+- 호출은 모두 `collector/http.py` 를 거친다 — 호출 전 상한 확인(D76), 시도마다 `api_calls` 한 행과 원문(D78), 정한 갈래만 1번 재시도, 비밀값 가림. API · AI 호출은 트랜잭션 밖에서만 한다(기록이 되돌려지면 상한을 덜 셈)
+- 응답 · 요청이 공식 문서와 다른 점 (`[실측] 2026-11-18`, 코드에서 처리)
+  - 검색광고: 힌트에 공백이 있으면 HTTP 400(code 11001). 월간 검색수는 대부분 정수이고 10 미만만 `'< 10'`(문서는 모두 문자열 `"<10"`). `compIdx` 는 한글(문서는 low · mid · high). 일부 큰 키워드(「기준금리」 · 「경제성장률」)는 `'< 10'` 한 행만 와 후보가 되지 못한다 — 광고 제한 키워드로 추정
+  - ECOS: 오류도 HTTP 200 본문의 `RESULT.CODE`(`INFO-100` · `INFO-200` …)로 온다
+  - 데이터랩: 그룹당 키워드 수가 API 문서는 20, 이용 가이드는 5 — 그룹당 1개만 써서 영향이 없다
 
 ### 7.2 writer — 선정·리서치·작성
 

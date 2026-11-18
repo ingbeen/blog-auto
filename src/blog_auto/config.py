@@ -11,6 +11,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    NonNegativeFloat,
     NonNegativeInt,
     PositiveFloat,
     PositiveInt,
@@ -33,6 +34,11 @@ UnitInterval = Annotated[float, Field(ge=0.0, le=1.0)]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Port = Annotated[int, Field(ge=1, le=65535)]
 Weekday = Annotated[int, Field(ge=1, le=7)]
+NonEmptyStr = Annotated[str, Field(min_length=1)]
+# 네이버 검색 API 의 display 허용 범위
+NewsDisplay = Annotated[int, Field(ge=1, le=100)]
+# ECOS 주기 중 lookback 으로 시작 시점을 계산할 수 있는 것 (년 · 분기 · 월 · 일)
+EcosCycle = Literal["A", "Q", "M", "D"]
 
 
 def _resolve_repo_path(path: Path) -> Path:
@@ -97,6 +103,8 @@ class AgentStepsConfig(_Section):
     write: StepConfig
     rewrite: StepConfig
     illustration: StepConfig
+    news_keywords: StepConfig
+    keyword_review: StepConfig
 
 
 class AgentConfig(_Section):
@@ -111,29 +119,66 @@ class AgentConfig(_Section):
 
 
 class CollectorLimitsConfig(_Section):
-    searchad_per_day: NonNegativeInt
-    datalab_per_day: NonNegativeInt
     search_per_day: NonNegativeInt
+    search_per_month: NonNegativeInt
+    datalab_per_day: NonNegativeInt
+    datalab_per_month: NonNegativeInt
+    searchad_per_day: NonNegativeInt
+    searchad_interval_seconds: NonNegativeFloat
+    searchad_retry_wait_seconds: NonNegativeFloat
     ecos_per_day: NonNegativeInt
+
+    @model_validator(mode="after")
+    def _check_day_within_month(self) -> Self:
+        _require_not_greater(self.search_per_day, self.search_per_month, "search_per_day", "search_per_month")
+        _require_not_greater(self.datalab_per_day, self.datalab_per_month, "datalab_per_day", "datalab_per_month")
+        return self
 
 
 class EcosSeriesConfig(_Section):
-    id: str
-    name: str
-    stat_code: str
-    item_code: str
-    cycle: str
+    id: NonEmptyStr
+    name: NonEmptyStr
+    stat_code: NonEmptyStr
+    item_code: NonEmptyStr
+    cycle: EcosCycle
+    lookback: PositiveInt
 
 
 class CollectorConfig(_Section):
     topics: tuple[Topic, ...]
     volume_per_doc_cap: PositiveFloat
     datalab_top_n: PositiveInt
+    doc_count_top_n: PositiveInt
+    news_display: NewsDisplay
+    news_phrase_pool: PositiveInt
+    news_phrase_top_n: PositiveInt
+    review_top_n: PositiveInt
+    review_valid_days: PositiveInt
+    trend_recent_days: PositiveInt
+    trend_base_days: PositiveInt
+    trend_multiple_cap: Annotated[float, Field(ge=1.0)]
+    request_timeout_seconds: PositiveFloat
     exclude_terms: tuple[str, ...]
     seeds: dict[Topic, tuple[str, ...]]
     news_queries: dict[Topic, tuple[str, ...]]
     limits: CollectorLimitsConfig
     ecos_series: tuple[EcosSeriesConfig, ...]
+
+    @model_validator(mode="after")
+    def _check_news_pool(self) -> Self:
+        # AI 는 보여 준 후보(pool) 안팎에서 고르지만, 고를 수보다 적게 보여 주면 kiwi 결과만으로도 못 채움
+        _require_not_greater(self.news_phrase_top_n, self.news_phrase_pool, "news_phrase_top_n", "news_phrase_pool")
+        return self
+
+    @field_validator("ecos_series")
+    @classmethod
+    def _require_unique_series_ids(cls, value: tuple[EcosSeriesConfig, ...]) -> tuple[EcosSeriesConfig, ...]:
+        # id 가 indicators 테이블의 키 — 겹치면 두 지표가 한 칸을 덮어씀
+        ids = [series.id for series in value]
+        duplicates = sorted({series_id for series_id in ids if ids.count(series_id) > 1})
+        if duplicates:
+            raise ValueError(f"id 가 겹칩니다: {', '.join(duplicates)}")
+        return value
 
 
 class WriterConfig(_Section):

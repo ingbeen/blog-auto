@@ -1,0 +1,131 @@
+"""스키마 마이그레이션 — `PRAGMA user_version` 이 적용된 마이그레이션 수다 (DESIGN §6.1).
+
+스키마를 바꿀 때는 기존 함수를 고치지 않고 함수를 하나 덧붙인다 — 이미 만든 DB 는 고친 함수를 다시 돌지 않는다.
+"""
+
+import sqlite3
+from collections.abc import Callable
+
+_V1_STATEMENTS = (
+    """
+    CREATE TABLE runs (
+        ID INTEGER PRIMARY KEY,
+        RUN_KEY TEXT NOT NULL UNIQUE,
+        COMMAND TEXT NOT NULL,
+        TRIGGER_TYPE TEXT NOT NULL,
+        STARTED_AT TEXT NOT NULL,
+        FINISHED_AT TEXT,
+        EXIT_CODE INTEGER,
+        REQUESTED_COUNT INTEGER,
+        EFFECTIVE_COUNT INTEGER,
+        CLI_VERSION TEXT,
+        SUMMARY_JSON TEXT
+    )
+    """,
+    """
+    CREATE TABLE keywords (
+        ID INTEGER PRIMARY KEY,
+        KEYWORD TEXT NOT NULL UNIQUE,
+        TOPIC TEXT NOT NULL,
+        STATUS TEXT NOT NULL DEFAULT 'NEW',
+        STATUS_REASON TEXT,
+        FIRST_SEEN_AT TEXT NOT NULL,
+        UPDATED_AT TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE keyword_snapshots (
+        ID INTEGER PRIMARY KEY,
+        KEYWORD_ID INTEGER NOT NULL REFERENCES keywords (ID),
+        COLLECTED_ON TEXT NOT NULL,
+        ORIGIN TEXT NOT NULL,
+        MONTHLY_PC INTEGER,
+        MONTHLY_MOBILE INTEGER,
+        COMP_IDX TEXT,
+        DOC_COUNT INTEGER,
+        TREND_MULTIPLE REAL,
+        SCORE REAL,
+        RAW_JSON TEXT,
+        UNIQUE (KEYWORD_ID, COLLECTED_ON)
+    )
+    """,
+    """
+    CREATE TABLE api_calls (
+        ID INTEGER PRIMARY KEY,
+        RUN_ID INTEGER REFERENCES runs (ID),
+        API TEXT NOT NULL,
+        ENDPOINT TEXT NOT NULL,
+        CALLED_AT TEXT NOT NULL,
+        ELAPSED_MS INTEGER,
+        HTTP_STATUS INTEGER,
+        RESULT TEXT NOT NULL,
+        RAW_PATH TEXT
+    )
+    """,
+    """
+    CREATE TABLE indicators (
+        SERIES_ID TEXT NOT NULL,
+        PERIOD TEXT NOT NULL,
+        VALUE REAL NOT NULL,
+        UNIT TEXT,
+        UPDATED_AT TEXT NOT NULL,
+        PRIMARY KEY (SERIES_ID, PERIOD)
+    )
+    """,
+    "CREATE INDEX idx_snapshots_collected_on ON keyword_snapshots (COLLECTED_ON)",
+    "CREATE INDEX idx_api_calls_api_called_at ON api_calls (API, CALLED_AT)",
+)
+
+
+_V2_STATEMENTS = (
+    # POST_ID 는 posts(07 단계)가 생기기 전이라 외래 키를 걸지 않음
+    """
+    CREATE TABLE agent_calls (
+        ID INTEGER PRIMARY KEY,
+        POST_ID INTEGER,
+        RUN_ID INTEGER REFERENCES runs (ID),
+        STEP TEXT NOT NULL,
+        SESSION_ID TEXT NOT NULL UNIQUE,
+        MODEL TEXT,
+        EFFORT TEXT,
+        COST_USD REAL,
+        INPUT_TOKENS INTEGER,
+        OUTPUT_TOKENS INTEGER,
+        CACHE_CREATION_TOKENS INTEGER,
+        CACHE_READ_TOKENS INTEGER,
+        ELAPSED_SECONDS REAL,
+        FAILURE_KIND TEXT,
+        RAW_PATH TEXT,
+        CREATED_AT TEXT NOT NULL
+    )
+    """,
+    # AI 검토 판정 이력 — 덧붙이기만 하고, 유효 기간 안의 마지막 판정을 다시 쓴다 (D95)
+    """
+    CREATE TABLE keyword_reviews (
+        ID INTEGER PRIMARY KEY,
+        KEYWORD TEXT NOT NULL,
+        TOPIC TEXT NOT NULL,
+        VERDICT TEXT NOT NULL,
+        REASON TEXT,
+        NOTE TEXT,
+        RUN_ID INTEGER REFERENCES runs (ID),
+        SESSION_ID TEXT,
+        REVIEWED_AT TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX idx_keyword_reviews_keyword ON keyword_reviews (KEYWORD, REVIEWED_AT)",
+)
+
+
+def _migrate_to_v1(connection: sqlite3.Connection) -> None:
+    for statement in _V1_STATEMENTS:
+        connection.execute(statement)
+
+
+def _migrate_to_v2(connection: sqlite3.Connection) -> None:
+    for statement in _V2_STATEMENTS:
+        connection.execute(statement)
+
+
+MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (_migrate_to_v1, _migrate_to_v2)
+SCHEMA_VERSION = len(MIGRATIONS)

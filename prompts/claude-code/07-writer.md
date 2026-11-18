@@ -2,7 +2,23 @@
 
 ## 먼저 읽을 것
 
-`CLAUDE.md`, `docs/DESIGN.md` §6.2·§7.2~§7.5·§8·§9, `agent/prompts/*.md`, `agent/rules/*`, `style_packs/default/`, `docs/POC.md` P2·P10·P11 결과
+`CLAUDE.md`, `docs/DESIGN.md` §4.5·§6.1·§6.2·§7.2~§7.5·§8·§9, `agent/prompts/*.md`, `agent/rules/*`, `style_packs/default/`, `docs/POC.md` P2·P10·P11 결과, `docs/DECISIONS.md` D74 ~ D79 · D95
+
+## 06 에서 넘어온 것
+
+- **AI 를 쓰는 방식(D95, DESIGN §4.5)**: 기계적 1차 → AI 검토 · 고르기 → 스크립트가 응답을 다시 검사. 응답은 JSON 스키마 · 입력 id · 열거형 코드로 받는다. 선정 단계도 이 방식으로 짠다 (후보에 id 를 붙여 id 로 돌려받기)
+- **이미 있는 부품** — 쓰기 전에 「기존 함수 재사용 전 검증」(호출처 · 관용)을 거친다
+  - `agent/prompts.py` 의 `render_prompt` · `topic_policy` (StrictUndefined) — 운영 코드의 프롬프트 렌더러
+  - `collector/ai.py` 의 `ClaudeKeywordAgent._call` — `invoke` 호출 + `agent_calls` 한 행(토큰은 `modelUsage` 합, §4.2) + 실행 폴더 원문. 07 의 단계들이 같은 기록을 쓰도록 공통 위치로 옮길지 판단한다
+  - `runlog.RunLog`(단계 로그 · 원문), `fileio.write_text_atomic` — `agent/invoke.py` 의 `_write_text_atomic` 과 같은 일을 해 두 벌이다. 기록 계층을 만질 때 합칠지 제안한다
+  - DB: `agent_calls` 는 v2 로 이미 있다. `posts` 는 **v3 마이그레이션으로 덧붙인다** (기존 마이그레이션은 고치지 않는다, `db/schema.py`)
+- **선정 입력**: `db/keywords.py` 의 `query_trends`(키워드마다 최근 스냅샷, 점수순, 상태 NEW). 후보는 06 의 AI 검토를 통과한 것
+- **차트 데이터**: ECOS 지표는 `indicators` 테이블(기준금리 · 원/달러 · CPI), 데이터랩 일별 비율은 `keyword_snapshots.RAW_JSON` 의 `datalab_daily`. ECOS 를 쓰면 출처를 밝힌다(약관 제7조②, `docs/SETUP.md` §9)
+- **미뤄 둔 판단 (사용자 결정 2026-11-18)**: 경제 후보가 시드 키워드 「환율」의 연관 키워드로 쏠린다(첫 수집 상위 15개가 모두 환율 계열). 며칠 수집이 쌓이면 상위권이 매일 같은 키워드로 채워지는지 측정해, 시드 키워드별 연관 키워드 상한 같은 조정을 할지 나에게 묻는다. 선정 프롬프트는 같은 지표 · 비슷한 키워드를 한꺼번에 고르지 않게 한다
+- **사용량 기록**: 06 의 AI 두 단계(`news_keywords` · `keyword_review`)는 USD · 토큰만 남긴다. 07 에서 stream-json 으로 한도 사용률을 기록할 때 이 두 단계에도 붙일지 정한다
+- **06 에서 확인하지 못한 것** (가짜 응답으로만 시험): 실제 429 · 월 상한 도달 · 자정 실행 때 데이터랩 「어제 데이터 없음」 · AI 단계 실패 — 10 단계 예약 실행에서 본다
+- **용어**: 시드 키워드 · 연관 키워드 · 월간 검색수 · 경쟁 정도 · 블로그 문서 수 · 제외 키워드 · 뉴스 키워드 · 검색량 증가율(표시 `+24%`)
+- 05 테스트 임시저장 글은 지우지 않기로 했다 (사용자 결정 2026-11-18) — 블로그 임시저장 목록에 남아 있다
 
 ## 목표
 
