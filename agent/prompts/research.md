@@ -3,7 +3,7 @@
   today             오늘 날짜 (YYYY-MM-DD, KST)
   keyword           키워드
   format            policy / economy / finance
-  angle             선정 단계의 각도 (독자 질문)
+  search_intent     선정 단계의 검색 의도 (독자의 검색 질문 하나)
   official_domains  공식 출처로 인정하는 도메인 목록
 출력: Research
 #}
@@ -13,7 +13,7 @@
 
 - 키워드: {{ keyword }}
 - 형식: {{ format }}
-- 각도(독자 질문): {{ angle }}
+- 검색 의도(독자의 검색 질문): {{ search_intent }}
 
 ## 방법
 

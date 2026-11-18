@@ -1,28 +1,37 @@
 {#
 변수:
   today             오늘 날짜
-  keyword, format, angle
+  keyword, format, search_intent
   research_json     리서치 결과 (Research)
   tone_md           style_packs/<tone>/tone.md 내용
   format_md         style_packs/<format_pack>/formats/<format>.md 내용
+  variation         이번 글의 구성 변주 — formats/variations.toml 에서 축마다 하나씩 코드가 고른 것 ("- 축: 선택" 줄)
   sticker_emotions  쓸 수 있는 스티커 감정 키 목록 (비어 있으면 스티커를 쓰지 않는다)
   chart_data_json   쓸 수 있는 차트 데이터 [{series_id, title, unit, points}]
   table_render      "native" 또는 "image"
+  illustration_max  일러스트 최대 개수
   banned_md         agent/rules/banned_phrases.toml 을 사람이 읽기 좋게 펼친 목록
   length_min, length_max   본문 글자 수 범위
   rewrite_feedback  (재작성일 때만) 검사 실패 사유 목록
+  previous_draft_json  (재작성일 때만) 고칠 앞 초안 (PostDraft)
 출력: PostDraft
 #}
 # 글 작성
 
 오늘은 {{ today }} 이다. 아래 리서치 결과**만** 사용해 블로그 글을 블록 단위 JSON 으로 쓴다.
 
-- 키워드: {{ keyword }} / 형식: {{ format }} / 각도: {{ angle }}
+- 키워드: {{ keyword }} / 형식: {{ format }} / 검색 의도: {{ search_intent }}
 
 {% if rewrite_feedback %}
 ## 재작성 — 아래 사유를 모두 해결한다. 사유와 관계없는 부분은 바꾸지 않는다
 
 {{ rewrite_feedback }}
+
+고칠 앞 초안:
+
+```json
+{{ previous_draft_json }}
+```
 {% endif %}
 
 ## 사실 규칙
@@ -32,30 +41,54 @@
 - `conflicts` 가 있으면 공식·최신 쪽을 쓰고, 필요하면 "기관 안내 기준"이라고 밝힌다
 - `unverified` 의 내용은 단정하지 않는다
 - 글 안에 기준일을 한 번 이상 밝힌다 (예: "2026년 11월 기준")
+- **출처 목록·링크는 본문에 넣지 않는다.** `source_ids` 와 `sources` 는 검사용이다. 독자에게는 숫자의 근거가 되는 기관을 문장 안에서 자연스럽게 밝힌다 (예: "국세청 안내에 따르면") — 문장마다 붙이지는 않는다
 
 ## 구조 — 형식 문서를 따른다
 
 {{ format_md }}
 
+### 이번 글의 구성 변주 — 형식 문서의 순서·모양보다 이것이 앞선다
+
+{{ variation }}
+
 ## 말투 — 말투 문서를 따른다
 
 {{ tone_md }}
+
+## 사람이 쓴 글처럼
+
+같은 틀로 찍어 낸 글처럼 보이지 않게 쓴다. 아래는 자동으로 만든 글에서 자주 보이는 모양이라 피한다.
+
+- 소제목을 모두 같은 꼴로 만들기 (전부 「~나요?」, 전부 「~ 정리」)
+- 모든 절을 같은 순서로 쓰기 (설명 → 목록 → 한 줄 정리)
+- 절마다 요약 문장으로 끝내기, 글 끝에서 앞 내용을 그대로 되풀이하기
+- 길이가 고른 문단만 이어 쓰기 — 짧은 문단과 긴 문단을 섞는다. 한 문장짜리 문단도 괜찮다
+- 문장으로 풀 수 있는 것을 목록으로 쪼개기 — 목록은 절차·조건처럼 정말 나열일 때만
+- 같은 연결어·같은 문장 시작을 되풀이하기
+- 틀에 박힌 첫 문장 ("오늘은 ~에 대해 알아보겠습니다", "~ 총정리!")
+
+1인칭 경험은 지어내지 않는다 (시스템 규칙). 사람다움은 경험담이 아니라 문장의 리듬, 독자의 상황을 짚는 말, 헷갈리는 지점을 먼저 짚어 주는 데서 낸다.
 
 ## 블록 사용법
 
 | 블록 | 쓰는 법 |
 | --- | --- |
-| `heading` | 소제목. 독자 질문형이 좋다 |
-| `paragraph` | 2~4문장. 줄바꿈은 `\n`. 필요하면 `align: "center"` |
+| `heading` | 소제목 |
+| `paragraph` | 문단. `\n` 은 새 문단이 된다. 필요하면 `align: "center"` |
 | `list` | 절차·조건 나열 |
 | `table` | 비교·요약. `render` 는 `"{{ table_render }}"` |
-| `quote` | 공식 안내 문구를 짧게 인용할 때만 (출처 필수, 한 문장 이내) |
-| `divider` | 큰 단락 사이 |
-| `image` | `kind: "chart"` 는 아래 차트 데이터의 `series_id` 만 사용. 제목 카드는 프로그램이 자동으로 만든다 |
+| `quote` | 공식 안내 문구를 짧게 인용할 때만 (`source_ids` 필수, 한 문장 이내). 앞뒤 문장에서 어느 기관의 안내인지 밝힌다 |
+| `divider` | 큰 흐름이 바뀌는 곳 |
+| `image` | `kind: "chart"` 는 아래 차트 데이터가 있을 때만 — `spec` 에 `series_id`. `kind: "illustration"` 은 그림이 이해를 크게 돕는 자리에만, 최대 {{ illustration_max }}개 — `spec` 에 그릴 내용 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지). 제목 카드는 프로그램이 넣는다 |
 | `sticker` | `emotion` 은 {{ sticker_emotions }} 중에서만. 비어 있으면 쓰지 않는다 |
 | `disclaimer` | finance 형식은 마지막에 필수 |
 
-일러스트가 글 이해에 도움이 되면 `illustration_requests` 에 **최대 1개** 설명을 적는다 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지).
+블록을 놓는 순서 — 에디터로 옮길 때 필요하다:
+
+- 첫 블록은 `paragraph`
+- `table` · `list` · `quote` 바로 다음은 `paragraph` — 표·목록 뒤에는 읽는 법이나 눈여겨볼 점을 한두 문장으로 덧붙인다
+- `divider` 는 `paragraph` 바로 뒤에, 그리고 `paragraph` 나 `heading` 바로 앞에만
+- `image` · `sticker` 는 `paragraph` 바로 뒤에만
 
 ## 쓸 수 있는 차트 데이터
 
@@ -69,8 +102,8 @@
 
 ## 그 밖에
 
-- 본문 길이: {{ length_min }}~{{ length_max }}자 (표·이미지 제외)
-- `title`: 키워드를 자연스럽게 포함. `title_candidates` 는 다른 각도로 3개
+- 본문 길이: {{ length_min }}~{{ length_max }}자 (표·이미지 제외) — 구성 변주의 길이 지시는 이 범위 안에서 따른다
+- `title`: 키워드를 자연스럽게 포함. `title_candidates` 는 다른 관점으로 3개
 - `tags`: 5~10개
 - `summary`: 사람이 알림에서 읽을 2~3문장 요약
 

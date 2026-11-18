@@ -61,7 +61,7 @@ blog-auto/
 │   └── run.py                전체 실행 오케스트레이션
 ├── agent/                    ◀ 파이프라인 `claude -p` 의 작업 폴더 (cwd)
 │   ├── .claude/              파이프라인용으로 복사한 스킬·설정만 (인벤토리 결과)
-│   ├── prompts/              system / select / research / write / illustration
+│   ├── prompts/              system / select / research / write / factcheck / illustration
 │   └── rules/                금지 표현(toml), 주제 정책(md)
 ├── style_packs/
 │   ├── _template/            새 스타일 팩 만드는 법
@@ -142,6 +142,7 @@ cwd: <repo>/agent
 - 모델별 사용량 `modelUsage` 도 그대로 기록한다 — **사용량의 기준은 이것이다.** 최상위 `usage` 는 여러 턴의 합계가 아니고 예산 초과 응답에서는 0 이며, WebFetch 가 내부에서 쓰는 다른 모델의 양도 `modelUsage` 에만 있다 (근거 `docs/POC.md` P2 · P3)
 - 실패해도 stdout 에 응답이 있으면 쓴 비용을 기록한다
 - 원문은 실행 폴더에 항상 저장한다
+- **한도 사용률**(5시간 · 7일)은 `--output-format stream-json` 의 `rate_limit_event` 에만 있다(`json` 출력에는 없음) — 07 에서 호출을 stream-json 으로 받아 함께 기록한다. 값은 호출 도중에 와서 그 호출이 쓴 양이 다 들어가지 않는다 — 호출별 사용량은 다음에 읽은 값과의 차이로 본다 (근거 `docs/POC.md` P11)
 
 ### 4.3 격리 검증 (`blog doctor` 의 「Claude 인증·격리」, `agent.isolation`)
 
@@ -169,7 +170,7 @@ cwd: <repo>/agent
   - 설정 칸에는 기본값이 없다 — `config.toml` 의 키는 모두 필수이고 모르는 키는 거부한다. `.env` 의 모르는 키(`ANTHROPIC_API_KEY`, Claude 토큰 등)도 거부한다. 예시 파일이 모델을 통과하는지는 테스트가 고정한다
   - 상대 경로는 저장소 루트 기준, `~` 는 홈으로 펼친다
   - 비밀값은 `SecretStr` 로 받는다 (로그·`repr` 에 값이 찍히지 않게). 빈 값은 없음(`None`)으로 보고, 그 값을 쓰는 단계가 있는지 확인한다. 오류 메시지에는 입력값을 싣지 않는다
-- `daily_drafts = 0` 이면 자동 실행(`blog run --trigger schedule`)이 시작을 거부한다 (PoC 후 편수를 정해야 함)
+- `daily_drafts = 0` 이면 자동 실행(`blog run --trigger schedule`)이 시작을 거부한다 (하루 편수는 D84)
 
 ## 6. 데이터
 
@@ -312,14 +313,19 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
 | 단계 | 입력 | 출력 모델 | 도구 |
 | --- | --- | --- | --- |
 | 선정 (실행당 1회) | 상위 후보 N×3개(지표 포함), 최근 30일 글 제목, 편수, 주제 정책 | `SelectResult` | 없음 |
-| 리서치 (글마다) | 키워드, 각도, 형식, 오늘 날짜 | `Research` | WebSearch, WebFetch |
-| 작성 (글마다) | Research, 말투(tone), 글 구조(format), 스티커 감정 목록, 사용할 수 있는 차트 데이터, 규칙 | `PostDraft` | 없음 |
-| 재작성 (검사 실패 시 1회) | PostDraft + 검사 사유 | `PostDraft` | 없음 |
-| 일러스트 (선택) | 일러스트 요청 설명 | `Illustration`(SVG) | 없음 |
+| 리서치 (글마다) | 키워드, 검색 의도, 형식, 오늘 날짜 | `Research` | WebSearch, WebFetch |
+| 작성 (글마다) | Research, 말투(tone), 글 구조(format), 구성 변주(D34), 스티커 감정 목록, 사용할 수 있는 차트 데이터, 규칙 | `PostDraft` | 없음 |
+| 검증 (글마다, D36) | Research + PostDraft(블록마다 번호) + 주제 정책 | `FactCheck` (`findings` · `verdict`) | 없음 |
+| 재작성 (검사 · 검증 실패 시 1회) | PostDraft + 검사 사유 · 검증의 `must_fix` | `PostDraft` | 없음 |
+| 일러스트 (선택) | 작성 단계가 넣은 일러스트 블록의 그릴 내용(`spec`) | `Illustration`(SVG) | 없음 |
 
 - 프롬프트 파일은 `agent/prompts/*.md`, 변수는 jinja2 로 채운다 (각 파일 머리에 변수 목록)
 - 리서치와 작성은 **별도 세션**
 - 작성 단계는 웹 도구를 주지 않는다 — Research 에 없는 사실을 새로 들여오지 못하게
+- 구성 변주: `style_packs/<format 팩>/formats/variations.toml` 의 축마다 선택지 하나를 무작위로 골라 작성 프롬프트에 넣고 `PostPackage.variation` 에 남긴다 (D34). 재작성은 같은 변주를 쓴다
+- 출처 목록 · 링크는 본문 블록에 넣지 않는다. `source_ids` 와 `sources` 는 검사용이다 (D35)
+- 검증은 작성과 **다른 세션**이고 근거는 리서치뿐이다(모델이 따로 아는 사실은 쓰지 않음). `must_fix` 는 재작성으로, `should_fix` 는 알림 · 미리보기에 띄워 사람이 본다. 프롬프트 `agent/prompts/factcheck.md` (D36)
+- 가독성(D37): 문단은 짧게, 줄바꿈 사이 한 줄이 길지 않게 쓴다 — 작성 프롬프트 · 길이 검사. 문단 사이 빈 줄은 모델이 아니라 조립 · 임시저장이 넣는다
 
 ### 7.3 gates — 검사
 
@@ -330,8 +336,9 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
 | 스키마 | 모든 응답 | 재시도(other) |
 | 검색어 다양성 | Research: 서로 다른 검색어 3개 이상 | 리서치 재실행 1회 |
 | 출처 실재 | Research·PostDraft 의 모든 URL: HEAD → 404 등이면 GET 으로 재확인 | 해당 출처 제거 후 재작성 / 리서치 재실행 |
-| 공식 출처 | policy 형식: 공식 도메인(설정 목록) 출처 1개 이상 | 리서치 재실행 1회 |
+| 공식 출처 | policy 형식: 공식 도메인(설정 목록) 출처 1개 이상. 도메인은 경계로 비교한다(`korea.kr` 이 `gokorea.kr` 에 걸리지 않게 — P11) | 리서치 재실행 1회 |
 | 숫자·날짜 출처 | 숫자·%·금액·날짜가 든 문장 블록에 `source_ids` 가 있는지 | 재작성 |
+| 숫자·날짜 대조 (D36) | 글(제목 · 소제목 · 표 포함)의 숫자 · 날짜가 Research `facts` 에 있는지 — LLM 검증이 「0원」 같은 지어낸 숫자를 놓쳤다(P11) | 재작성 |
 | 금지 표현 | `agent/rules/banned_phrases.toml` — 경험 꾸며내기·투자 권유는 1건이라도 실패, 상투어는 개수 상한 | 재작성 |
 | 고지문 | finance 형식에 고지 블록 | 재작성 |
 | 유사도 | 최근 내 글·참고 샘플과 문자 5-gram 자카드 유사도 상한 | 재작성 |
@@ -342,12 +349,14 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
 
 | 종류 | 방법 |
 | --- | --- |
-| 표 이미지 | `render="image"` 인 표 블록만 — 기본은 에디터 표(D45). `templates/table.html` + 데이터 → 전용 크롬에서 렌더 → 스크린샷 PNG |
-| 제목 카드(썸네일) | `templates/title_card.html` → 같은 방식 |
+| 표 이미지 | `render="image"` 인 표 블록만 — 기본은 에디터 표(D45). `templates/table.html` + 데이터 → 헤드리스 크롬에서 렌더 → `#canvas` 요소 스크린샷 PNG |
+| 제목 카드(썸네일) | `templates/title_card.html` → 같은 방식. 1080×1080, 글자는 가운데 16:9 띠 안 (D47). 제목 글자 크기는 제목 길이로 정하고, 글자 요소(`data-fit`)가 카드 밖으로 넘치면 알린다 |
 | 차트 | matplotlib + 번들 폰트 → PNG. 데이터는 수집 지표(데이터랩 추세)·ECOS 시계열·Research 의 수치만 |
-| 일러스트 | SVG → 같은 크롬에서 렌더 → PNG |
+| 일러스트 | SVG 검사(§7.3) → 통과한 트리를 다시 직렬화 → 같은 크롬에서 렌더 → PNG. 일러스트가 다른 글꼴을 적어도 번들 폰트로 그린다 |
 
-폰트는 `assets/fonts/` 의 번들 폰트를 `@font-face` 로 지정한다 (시스템 폰트에 의존하지 않음).
+렌더하는 크롬 (D46): 시스템 크롬을 **헤드리스 · 임시 프로필**로 띄운다 — 로그인한 전용 프로필을 쓰지 않는다. 페이지의 네트워크 요청은 모두 막는다.
+
+폰트는 `assets/fonts/` 의 번들 폰트를 `@font-face` 의 data URL 로 넣는다 (시스템 폰트에 의존하지 않음. 네트워크를 막은 `set_content` 페이지는 `file://` 글꼴을 읽지 못한다). 렌더 뒤 굵기마다 `FontFace` 가 `loaded` 인지 확인한다 — 못 읽으면 조용히 기본 글꼴로 그려지기 때문.
 
 ### 7.5 조립
 
@@ -375,7 +384,8 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
    - 툴바 — 소제목(「문단 서식 변경」 → 「소제목」)
    - 단축키 — 가운데 정렬 뒤 새 문단을 Ctrl+⌥+L 로 왼쪽으로. 정렬은 다음 문단으로 이어지고 붙여넣기로는 안 되돌아간다. 단축키는 에디터 도움말 「스마트에디터 단축키」에 있는 것만 쓴다
    - 포커스를 잃지 않는다 — 패널을 닫으면 포커스가 빠지고 다시 누른 자리에 커서가 간다. 키 입력 전에는 포커스가 버튼 · 링크가 아닌지 본다
-5. 이미지: 파일을 담은 합성 `paste` 이벤트(업로드되고 첫 이미지가 「대표」). 스티커: 「스티커 추가」 → 팩 ID → `<팩>-<순번>`
+   - 문단 사이 빈 줄(D37)은 여기서 넣는다 — 넣는 모양은 08 에서 시험하고, 에디터의 모바일 · PC 미리보기로 확인한다
+5. 이미지: 파일을 담은 합성 `paste` 이벤트(업로드되고 첫 이미지가 「대표」 — 제목 카드를 본문 맨 앞에 넣는다, P11). 일러스트는 그 이미지의 「AI 활용 설정」 토글을 켠다(D41) — 토글에 이름표가 없어 가드를 넓혀야 한다(08). 스티커: 「스티커 추가」 → 팩 ID → `<팩>-<순번>`
 6. 누르기 전 대조(아래 「클릭 가드」) → 「저장」 → 저장 확인: 「임시저장된 글 보기, N개」의 N 이 1 늘고, 목록에 `<제목> <날짜 시각>` 항목이 생긴다. 가장 강한 확인은 새 탭에서 그 항목을 불러와 같은 대조를 다시 하는 것 → 스크린샷
 
 **클릭 가드**
@@ -397,7 +407,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII)
 - `blog style analyze --name <팩>` → `profile.json`
   - 종결어미 분포, 문장·문단 길이, ㅋㅋ·ㅎㅎ·ㅠㅠ·이모지 빈도(1,000자당), 줄바꿈 밀도, 스티커 위치(도입/중간/마무리)와 직전 문장
 - 사람 + Claude Code 가 `profile.json` 과 샘플을 보고 `tone.md`, `sticker_map.json` 을 작성 (09 단계 프롬프트)
-- 파이프라인이 읽는 것: `style_packs/<tone 팩>/tone.md`, `sticker_map.json`, `style_packs/<format 팩>/formats/<형식>.md`
+- 파이프라인이 읽는 것: `style_packs/<tone 팩>/tone.md`, `sticker_map.json`, `style_packs/<format 팩>/formats/<형식>.md`, `style_packs/<format 팩>/formats/variations.toml`
 
 ### 7.8 notify — 텔레그램
 
@@ -461,13 +471,17 @@ class Source(BaseModel):
     published_at: str | None       # 글이 말하는 시점과 발행일을 구분해 적는다
     is_official: bool
 
-class Block(BaseModel):            # type 으로 구분하는 판별 유니온
+class Block(BaseModel):            # type(Literal) 로 구분하는 유니온 — 일반 유니온(anyOf)으로 둔다.
+                                   # Field(discriminator=) 는 스키마에 discriminator 키워드를 넣어
+                                   # CLI 가 「--json-schema is not a valid JSON Schema: strict mode:
+                                   # unknown keyword」로 거부한다 ([실측] 2026-11-18, docs/POC.md P11)
     type: Literal["heading", "paragraph", "quote", "divider", "list",
                   "table", "image", "sticker", "disclaimer"]
     # heading: text, level / paragraph: text, align, source_ids
     # quote: text, source_ids / list: items, ordered
     # table: headers, rows, caption, render("native"|"image"), source_ids
-    # image: kind("chart"|"table_image"|"title_card"|"illustration"), spec, alt, caption
+    # image: kind("chart"|"illustration"), spec(chart 는 series_id, illustration 은 그릴 내용), alt, caption
+    #        제목 카드 · 표 이미지는 작성 단계가 아니라 조립이 만든다
     # sticker: emotion  (sticker_map 의 키)
     # disclaimer: text
 
@@ -477,8 +491,7 @@ class PostDraft(BaseModel):        # 작성 단계 응답
     tags: list[str]
     summary: str                   # 텔레그램 요약용 2~3문장
     blocks: list[Block]
-    sources: list[Source]
-    illustration_requests: list[str]
+    sources: list[Source]          # 검사용 — 본문에 보이지 않는다 (D35)
 
 class Fact(BaseModel):
     claim: str
@@ -498,7 +511,7 @@ class Research(BaseModel):         # 리서치 단계 응답
 class SelectedTopic(BaseModel):
     keyword: str
     format: Literal["policy", "economy", "finance"]
-    angle: str                     # 독자 질문 하나
+    search_intent: str             # 검색 의도 — 독자의 검색 질문 하나 (D33)
     reason: str
 
 class SelectResult(BaseModel):     # 선정 단계 응답
@@ -509,10 +522,24 @@ class Illustration(BaseModel):     # 일러스트 단계 응답
     svg: str
     alt: str
 
+class Finding(BaseModel):          # 검증이 찾은 문제 하나
+    block_index: int               # 제목 · 요약 · 태그면 -1
+    quote: str                     # 글에서 그대로 옮긴 문제 부분
+    kind: Literal["unsupported", "mismatch", "overclaim", "wrong_source", "policy", "misleading"]
+    severity: Literal["must_fix", "should_fix"]
+    reason: str
+    fix: str
+
+class FactCheck(BaseModel):        # 검증 단계 응답 (D36)
+    findings: list[Finding]
+    verdict: Literal["pass", "fail"]
+
 class PostPackage(PostDraft):      # 조립 결과 (임시저장 입력)
     keyword: str
     format: str
+    search_intent: str
     tone: str
+    variation: dict[str, str]      # 고른 구성 변주 — 축 이름 → 선택 (D34)
     images: dict[str, str]         # 블록 id → PNG 상대경로
     created_at: str
 ```
@@ -543,6 +570,4 @@ class PostPackage(PostDraft):      # 조립 결과 (임시저장 입력)
 | 항목 | 문서 위치 |
 | --- | --- |
 | ego lite 채택 여부 | D62 |
-| SVG 일러스트 품질 | 7.4, D41 |
-| 1편당 사용량 → 하루 편수 | D84 |
 | 블로그 RSS 주소 형식 | 7.10 |
