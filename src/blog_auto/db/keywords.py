@@ -8,8 +8,10 @@ from typing import Any
 
 STATUS_NEW = "NEW"
 STATUS_EXCLUDED = "EXCLUDED"
+STATUS_USED = "USED"
+STATUS_SKIPPED = "SKIPPED"
 # 선정 · 사람이 정한 상태 — 수집이 덮어쓰지 않는다
-STATUSES_KEPT_BY_COLLECT = frozenset({"USED", "SKIPPED"})
+STATUSES_KEPT_BY_COLLECT = frozenset({STATUS_USED, STATUS_SKIPPED})
 
 
 def save_keyword(
@@ -42,6 +44,33 @@ def save_keyword(
         if reassign_topic:
             connection.execute("UPDATE keywords SET TOPIC = ? WHERE ID = ?", (topic, keyword_id))
     return keyword_id
+
+
+def find_keyword_id(connection: sqlite3.Connection, keyword: str) -> int | None:
+    row = connection.execute("SELECT ID FROM keywords WHERE KEYWORD = ?", (keyword,)).fetchone()
+    return None if row is None else int(row["ID"])
+
+
+def ensure_keyword(connection: sqlite3.Connection, *, keyword: str, topic: str, now: str) -> int:
+    """사람이 지정한 키워드(`blog write --keyword`)를 없으면 넣는다 — 있으면 상태 · 주제를 건드리지 않는다."""
+    connection.execute(
+        "INSERT INTO keywords (KEYWORD, TOPIC, STATUS, FIRST_SEEN_AT, UPDATED_AT) VALUES (?, ?, ?, ?, ?)"
+        " ON CONFLICT (KEYWORD) DO NOTHING",
+        (keyword, topic, STATUS_NEW, now, now),
+    )
+    keyword_id = find_keyword_id(connection, keyword)
+    if keyword_id is None:
+        raise RuntimeError(f"내부 불변조건 위반: keywords 에 넣은 키워드를 찾지 못함 ({keyword})")
+    return keyword_id
+
+
+def set_keyword_status(
+    connection: sqlite3.Connection, keyword_id: int, *, status: str, reason: str | None, now: str
+) -> None:
+    connection.execute(
+        "UPDATE keywords SET STATUS = ?, STATUS_REASON = ?, UPDATED_AT = ? WHERE ID = ?",
+        (status, reason, now, keyword_id),
+    )
 
 
 @dataclass(frozen=True)
@@ -100,6 +129,7 @@ def prune_day(connection: sqlite3.Connection, collected_on: str, keep_keyword_id
 
 @dataclass(frozen=True)
 class TrendRow:
+    keyword_id: int
     keyword: str
     topic: str
     status: str
@@ -115,7 +145,13 @@ class TrendRow:
 
 
 def query_trends(
-    connection: sqlite3.Connection, *, since: str, topic: str | None, status: str | None, limit: int
+    connection: sqlite3.Connection,
+    *,
+    since: str,
+    topic: str | None,
+    status: str | None,
+    limit: int,
+    keyword: str | None = None,
 ) -> list[TrendRow]:
     """`since`(YYYY-MM-DD) 이후 키워드마다 가장 최근 스냅샷을 점수 높은 순으로. 점수가 없는 행은 뒤로."""
     rows = connection.execute(
@@ -124,19 +160,21 @@ def query_trends(
             SELECT KEYWORD_ID, MAX(COLLECTED_ON) AS COLLECTED_ON
             FROM keyword_snapshots WHERE COLLECTED_ON >= :since GROUP BY KEYWORD_ID
         )
-        SELECT k.KEYWORD, k.TOPIC, k.STATUS, k.STATUS_REASON, s.COLLECTED_ON, s.ORIGIN, s.MONTHLY_PC,
+        SELECT k.ID, k.KEYWORD, k.TOPIC, k.STATUS, k.STATUS_REASON, s.COLLECTED_ON, s.ORIGIN, s.MONTHLY_PC,
                s.MONTHLY_MOBILE, s.COMP_IDX, s.DOC_COUNT, s.TREND_MULTIPLE, s.SCORE
         FROM latest
         JOIN keyword_snapshots s ON s.KEYWORD_ID = latest.KEYWORD_ID AND s.COLLECTED_ON = latest.COLLECTED_ON
         JOIN keywords k ON k.ID = s.KEYWORD_ID
         WHERE (:topic IS NULL OR k.TOPIC = :topic) AND (:status IS NULL OR k.STATUS = :status)
+          AND (:keyword IS NULL OR k.KEYWORD = :keyword)
         ORDER BY s.SCORE IS NULL, s.SCORE DESC, k.KEYWORD
         LIMIT :limit
         """,
-        {"since": since, "topic": topic, "status": status, "limit": limit},
+        {"since": since, "topic": topic, "status": status, "limit": limit, "keyword": keyword},
     ).fetchall()
     return [
         TrendRow(
+            keyword_id=row["ID"],
             keyword=row["KEYWORD"],
             topic=row["TOPIC"],
             status=row["STATUS"],

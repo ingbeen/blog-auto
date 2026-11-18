@@ -1,0 +1,297 @@
+"""`blog write` 한 번 — 실행 기록 · 선정 · 글마다 흐름을 엮는다 (DESIGN §7.2 · §7.9).
+
+`--keyword` 도 선정 단계를 그 키워드 하나로 돌려 형식 · 검색 의도를 정한다 — 주제 정책도 그때 본다
+(사용자 결정 2026-11-18).
+"""
+
+import json
+import os
+import random
+import sqlite3
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from blog_auto.agent.calls import AgentCaller, AgentStepError
+from blog_auto.agent.prompts import render_prompt, topic_policy
+from blog_auto.clock import iso, now_kst
+from blog_auto.config import Settings, Topic
+from blog_auto.db.connection import connect
+from blog_auto.db.keywords import ensure_keyword
+from blog_auto.db.posts import STATUS_DRAFTED, recent_posts
+from blog_auto.db.runs import AgentCallUsage, finish_run, run_agent_calls, start_run
+from blog_auto.fileio import write_text_atomic
+from blog_auto.gates.banned import load_banned_rules
+from blog_auto.gates.sources import UrlChecker
+from blog_auto.masking import mask_secrets
+from blog_auto.models import SelectResult
+from blog_auto.runlog import RunLog, new_run_key
+from blog_auto.writer.assemble import ChromePainter, Painter
+from blog_auto.writer.caller import StepCaller, call_with_retry
+from blog_auto.writer.drafting import chart_series_info, load_style
+from blog_auto.writer.post import STOP_KINDS, PostOutcome, WriteRun, write_post
+from blog_auto.writer.recent import load_recent
+from blog_auto.writer.select import (
+    STEP_SELECT,
+    Candidate,
+    Pick,
+    accept_selection,
+    candidate_pool,
+    manual_candidate,
+    select_variables,
+)
+
+COMMAND_WRITE = "WRITE"
+# 출처 확인 요청에 붙이는 이름 — 개인 정보 없이
+LINK_CHECK_AGENT = "blog-auto-linkcheck/0.1"
+# (연결, 실행 ID, 실행 폴더) → 단계 호출. 테스트는 가짜를 넘긴다
+CallerFactory = Callable[[sqlite3.Connection, int, RunLog], StepCaller]
+# (설정, 연결) → 이미지를 그리는 쪽. 테스트는 가짜를 넘긴다
+PainterFactory = Callable[[Settings, sqlite3.Connection], Painter]
+
+
+@dataclass(frozen=True)
+class WriteRequest:
+    keyword: str | None  # 있으면 그 키워드 하나, 없으면 수집된 후보에서 pick 편
+    pick: int
+    fmt: Topic | None
+    tone: str | None
+
+
+@dataclass
+class WriteOutcome:
+    run_key: str
+    run_dir: Path
+    exit_code: int = 1
+    posts: list[PostOutcome] = field(default_factory=list)
+    select_problems: list[str] = field(default_factory=list)
+    not_started: list[str] = field(default_factory=list)  # 한도 · 인증으로 멈춰 쓰지 못한 키워드
+    usage: list[AgentCallUsage] = field(default_factory=list)
+    error: str | None = None
+
+
+def run_write(
+    settings: Settings,
+    request: WriteRequest,
+    *,
+    trigger_type: str,
+    caller_factory: CallerFactory | None = None,
+    painter_factory: PainterFactory | None = None,
+    transport: httpx.BaseTransport | None = None,
+    now: Callable[[], datetime] = now_kst,
+    rng: random.Random | None = None,
+) -> WriteOutcome:
+    if request.keyword is None and request.pick < 1:
+        raise ValueError(f"--pick 은 1 이상이어야 합니다 (받은 값: {request.pick})")
+    secrets = settings.secret_values()
+    make_caller = caller_factory or _claude_caller(settings)
+    connection = connect(settings.paths.db_file)
+    try:
+        started = now()
+        run_key = new_run_key(started)
+        run_log = RunLog(settings.paths.runs_dir, run_key, known_secrets=secrets, now=now)
+        run_id = start_run(
+            connection,
+            run_key=run_key,
+            command=COMMAND_WRITE,
+            trigger_type=trigger_type,
+            started_at=iso(started),
+        )
+        outcome = WriteOutcome(run_key=run_key, run_dir=run_log.run_dir)
+        run_log.event("write", "start", request=asdict(request), trigger_type=trigger_type)
+        try:
+            painter = (painter_factory or ChromePainter)(settings, connection)
+            try:
+                _write(
+                    settings, request, connection, run_id, run_log, make_caller, painter, transport, now, rng, outcome
+                )
+            finally:
+                painter.close()
+        except AgentStepError as exc:
+            outcome.error = mask_secrets(f"선정 단계 실패({exc.kind}) — {exc}", secrets)
+        except BaseException as exc:
+            outcome.error = mask_secrets(f"{type(exc).__name__}: {exc}", secrets)
+            run_log.event("write", "crashed", error=outcome.error)
+            raise
+        finally:
+            outcome.usage = run_agent_calls(connection, run_id)
+            drafted = sum(post.status == STATUS_DRAFTED for post in outcome.posts)
+            outcome.exit_code = 0 if outcome.error is None and drafted == len(outcome.posts) > 0 else 1
+            summary = {
+                "posts": [_post_summary(post, settings.paths.runs_dir) for post in outcome.posts],
+                "select_problems": outcome.select_problems,
+                "not_started": outcome.not_started,
+                "error": outcome.error,
+            }
+            finish_run(connection, run_id, finished_at=iso(now()), exit_code=outcome.exit_code, summary=summary)
+            run_log.event("write", "finish", exit_code=outcome.exit_code, error=outcome.error)
+        return outcome
+    finally:
+        connection.close()
+
+
+def _write(
+    settings: Settings,
+    request: WriteRequest,
+    connection: sqlite3.Connection,
+    run_id: int,
+    run_log: RunLog,
+    make_caller: CallerFactory,
+    painter: Painter,
+    transport: httpx.BaseTransport | None,
+    now: Callable[[], datetime],
+    rng: random.Random | None,
+    outcome: WriteOutcome,
+) -> None:
+    caller = make_caller(connection, run_id, run_log)
+    try:
+        style = load_style(tone=request.tone or settings.style.tone, format_pack=settings.style.format_pack)
+        rules = load_banned_rules()
+    except ValueError as exc:
+        # 스타일 팩 · 금지 표현 파일 문제 — 무엇이 잘못됐는지 그대로 보여 줌
+        outcome.error = str(exc)
+        return
+    policy = topic_policy()
+    moment = now()
+    today = moment.date()
+    picks = _select(settings, request, connection, run_log, caller, policy, moment, outcome)
+    if not picks:
+        return
+    recent = recent_posts(connection, since=iso(moment - timedelta(days=settings.gates.similarity_recent_days)))
+    texts, problems = load_recent(settings.paths.runs_dir, recent)
+    for problem in problems:
+        run_log.event("write", "recent_unreadable", problem=problem)
+    with httpx.Client(
+        follow_redirects=True,
+        timeout=settings.gates.url_timeout_seconds,
+        headers={"User-Agent": LINK_CHECK_AGENT},
+        transport=transport,
+    ) as client:
+        run = WriteRun(
+            settings=settings,
+            connection=connection,
+            run_id=run_id,
+            run_log=run_log,
+            caller=caller,
+            url_checker=UrlChecker(client),
+            today=today,
+            now=now,
+            rng=rng or random.Random(),
+            style=style,
+            rules=rules,
+            charts=chart_series_info(connection, settings.collector.ecos_series),
+            recent=texts,
+            topic_policy=policy,
+            painter=painter,
+        )
+        for number, pick in enumerate(picks, start=1):
+            keyword_id = pick.candidate.keyword_id or ensure_keyword(
+                connection, keyword=pick.candidate.keyword, topic=pick.format.upper(), now=iso(now())
+            )
+            post = write_post(run, pick, keyword_id, number)
+            outcome.posts.append(post)
+            if post.failure in STOP_KINDS:
+                outcome.not_started = [later.candidate.keyword for later in picks[number:]]
+                outcome.error = f"{post.failure} 실패로 남은 글을 멈췄습니다 — {post.reason}"
+                return
+
+
+def _select(
+    settings: Settings,
+    request: WriteRequest,
+    connection: sqlite3.Connection,
+    run_log: RunLog,
+    caller: StepCaller,
+    policy: str,
+    moment: datetime,
+    outcome: WriteOutcome,
+) -> list[Pick]:
+    today = moment.date()
+    if request.keyword is not None:
+        candidates: list[Candidate] = [manual_candidate(connection, request.keyword.strip(), request.fmt)]
+        count = 1
+    else:
+        candidates = candidate_pool(
+            connection,
+            topics=settings.collector.topics,
+            per_topic=request.pick * settings.run.candidate_multiplier,
+            today=today,
+            days=settings.writer.select_candidate_days,
+        )
+        count = request.pick
+    if not candidates:
+        days = settings.writer.select_candidate_days
+        outcome.error = f"최근 {days}일 수집에 NEW 후보가 없습니다 → blog collect 로 먼저 수집하세요"
+        return []
+    recent = recent_posts(connection, since=iso(moment - timedelta(days=settings.writer.select_recent_days)))
+    prompt = render_prompt(
+        "select.md",
+        **select_variables(
+            candidates, count=count, today=today, recent=recent, topic_policy=policy, fixed_format=request.fmt
+        ),
+    )
+    result, session_id = call_with_retry(
+        caller,
+        STEP_SELECT,
+        settings.agent.steps.select,
+        prompt,
+        SelectResult,
+        raw_dir=run_log.run_dir / "raw" / "agent",
+        post_id=None,
+        max_retries=settings.run.other_max_retries,
+        log=run_log,
+    )
+    picks, problems = accept_selection(result, candidates, count=count, fixed_format=request.fmt)
+    outcome.select_problems = problems
+    _save_json(
+        run_log.run_dir / "select.json",
+        {
+            "session_id": session_id,
+            "candidates": [asdict(candidate) for candidate in candidates],
+            "result": result.model_dump(mode="json"),
+            "picks": [asdict(pick) for pick in picks],
+            "problems": problems,
+        },
+    )
+    run_log.event("write", "selected", picks=[pick.candidate.keyword for pick in picks], problems=problems)
+    if not picks:
+        rejected = "; ".join(f"{entry.id} {entry.reason} — {entry.note}" for entry in result.rejected)
+        outcome.error = f"선정 단계가 고른 글이 없습니다 — {rejected or '사유 없음'}"
+    return picks
+
+
+def _claude_caller(settings: Settings) -> CallerFactory:
+    def build(connection: sqlite3.Connection, run_id: int, run_log: RunLog) -> StepCaller:
+        return AgentCaller(
+            agent=settings.agent,
+            connection=connection,
+            run_id=run_id,
+            runs_dir=run_log.runs_dir,
+            environ=os.environ,
+            known_secrets=settings.secret_values(),
+            now=now_kst,
+        )
+
+    return build
+
+
+def _post_summary(post: PostOutcome, runs_dir: Path) -> dict[str, Any]:
+    return {
+        "post_id": post.post_id,
+        "keyword": post.keyword,
+        "format": post.format,
+        "status": post.status,
+        "reason": post.reason,
+        "title": post.title,
+        "rewrites": post.rewrites,
+        "post_dir": post.post_dir.relative_to(runs_dir).as_posix(),
+        "should_fix": list(post.should_fix),
+    }
+
+
+def _save_json(path: Path, value: Any) -> None:
+    write_text_atomic(path, json.dumps(value, ensure_ascii=False, indent=2, default=str) + "\n")

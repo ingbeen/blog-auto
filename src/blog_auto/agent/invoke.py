@@ -1,22 +1,21 @@
 """`claude -p` 호출 계층 (DESIGN §4.1 · §4.2) — 단계 이름을 모르고, 단계별 값은 부르는 쪽이 넘긴다."""
 
 import json
-import os
 import shutil
 import subprocess
-import tempfile
 import time
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ValidationError
 
 from blog_auto.agent.billing_guard import ensure_no_api_key
 from blog_auto.agent.failures import FailureKind, classify_agent_failure
 from blog_auto.config import AgentConfig, StepConfig
+from blog_auto.fileio import write_text_atomic
 from blog_auto.masking import mask_secrets
 
 # claude 가 부르는 시스템 명령(git 등)만 — 사용자 셸의 PATH 를 물려주지 않음
@@ -44,6 +43,17 @@ class AgentRequest:
 
 
 @dataclass(frozen=True)
+class RateLimit:
+    """호출 도중 마지막으로 받은 계정 전체 한도 사용률 (0 ~ 1).
+
+    호출 도중에 와서 그 호출이 쓴 양은 다음 호출의 값에 드러난다 (P11 실측). None = 값을 읽지 못함.
+    """
+
+    five_hour_utilization: float | None
+    seven_day_utilization: float | None
+
+
+@dataclass(frozen=True)
 class AgentResult[T: BaseModel]:
     session_id: uuid.UUID
     output: T | None
@@ -53,6 +63,7 @@ class AgentResult[T: BaseModel]:
     usage: Mapping[str, Any]
     # 모델별 사용량 — 예산 초과 응답은 usage 가 0 이고 실제 양은 여기에만 있음 (P3 실측)
     model_usage: Mapping[str, Any]
+    rate_limit: RateLimit | None
     raw_path: Path
 
 
@@ -77,10 +88,11 @@ class ParsedResponse:
     total_cost_usd: float | None
     usage: Mapping[str, Any]
     model_usage: Mapping[str, Any]
+    rate_limit: RateLimit | None
 
 
 _NO_RESPONSE = ParsedResponse(
-    envelope=None, payload=None, is_error=False, total_cost_usd=None, usage={}, model_usage={}
+    envelope=None, payload=None, is_error=False, total_cost_usd=None, usage={}, model_usage={}, rate_limit=None
 )
 
 
@@ -91,14 +103,16 @@ def build_args(
     claude_path: Path,
     schema: Mapping[str, Any],
     session_id: uuid.UUID,
-    output_format: Literal["json", "stream-json"] = "json",
 ) -> list[str]:
     tools = ",".join(step.tools)
     args = [
         str(claude_path),
         "-p",
+        # 한도 사용률(rate_limit_event)은 stream-json 에만 옴 — json 출력에는 없음 (P11 실측)
         "--output-format",
-        output_format,
+        "stream-json",
+        # -p 에서 stream-json 은 --verbose 없이 거부됨 (CLI 오류 실측)
+        "--verbose",
         "--json-schema",
         json.dumps(schema, ensure_ascii=False),
         "--model",
@@ -125,9 +139,6 @@ def build_args(
     if step.tools:
         # 묻지 않고 쓰게 허용 — --permission-prompts none 이라 허용 목록 밖의 도구는 거부됨
         args += ["--allowedTools", tools]
-    if output_format == "stream-json":
-        # -p 에서 stream-json 은 --verbose 없이 거부됨 (CLI 오류 실측)
-        args.append("--verbose")
     return args
 
 
@@ -184,9 +195,10 @@ def build_env(*, claude_path: Path, home: Path, config_dir: Path, token: str) ->
 
 
 def parse_response(stdout: str) -> ParsedResponse:
+    rate_limit = _find_rate_limit(stdout)
     envelope = _find_envelope(stdout)
     if envelope is None:
-        return _NO_RESPONSE
+        return replace(_NO_RESPONSE, rate_limit=rate_limit)
     cost = envelope.get("total_cost_usd")
     usage = envelope.get("usage")
     model_usage = envelope.get("modelUsage")
@@ -197,6 +209,7 @@ def parse_response(stdout: str) -> ParsedResponse:
         total_cost_usd=float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
         usage=usage if isinstance(usage, dict) else {},
         model_usage=model_usage if isinstance(model_usage, dict) else {},
+        rate_limit=rate_limit,
     )
 
 
@@ -243,6 +256,7 @@ def invoke[T: BaseModel](
         total_cost_usd=attempt.parsed.total_cost_usd,
         usage=attempt.parsed.usage,
         model_usage=attempt.parsed.model_usage,
+        rate_limit=attempt.parsed.rate_limit,
         raw_path=request.raw_path,
     )
 
@@ -320,6 +334,33 @@ def _find_envelope(stdout: str) -> dict[str, Any] | None:
     return None
 
 
+def _find_rate_limit(stdout: str) -> RateLimit | None:
+    info: Mapping[str, Any] | None = None
+    for line in stdout.splitlines():
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(message, dict) and message.get("type") == "rate_limit_event":
+            candidate = message.get("rate_limit_info")
+            if isinstance(candidate, dict):
+                info = candidate
+    if info is None:
+        return None
+    windows = info.get("unifiedWindows")
+    windows = windows if isinstance(windows, dict) else {}
+    return RateLimit(
+        five_hour_utilization=_utilization(windows, "five_hour"),
+        seven_day_utilization=_utilization(windows, "seven_day"),
+    )
+
+
+def _utilization(windows: Mapping[str, Any], name: str) -> float | None:
+    window = windows.get(name)
+    value = window.get("utilization") if isinstance(window, dict) else None
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
 def _find_payload(envelope: Mapping[str, Any]) -> dict[str, Any] | None:
     structured = envelope.get("structured_output")
     if isinstance(structured, dict):
@@ -377,21 +418,7 @@ def _write_raw_record(request: AgentRequest, attempt: _Attempt[Any], secrets: Se
         "failure": attempt.failure,
         "detail": mask(attempt.detail),
     }
-    _write_text_atomic(request.raw_path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
-
-
-def _write_text_atomic(path: Path, text: str) -> None:
-    # 임시 파일 → rename — 반쯤 쓴 파일이 완성본 자리에 남지 않게
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    temp_path = Path(temp_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        temp_path.replace(path)
-    except BaseException:
-        temp_path.unlink(missing_ok=True)
-        raise
+    write_text_atomic(request.raw_path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
 
 
 def _decode(output: bytes | str | None) -> str:

@@ -30,7 +30,7 @@ blog run ──────┴─▶ [사전 점검] ─▶ [모니터링] ─�
                                                          [텔레그램 요약 알림] ─▶ 사람: 검토·발행
 ```
 
-수동 경로: `blog write --keyword ...` 는 수집·선정을 건너뛰고 리서치부터 시작한다.
+수동 경로: `blog write --keyword ...` 는 수집을 건너뛰고, 선정 단계를 그 키워드 하나로 돌려 형식 · 검색 의도를 정한 뒤(주제 정책도 이때 본다, D99) 리서치부터 한다. `blog write --pick N` 은 수집된 후보에서 선정 단계가 N편을 고른다.
 
 ## 3. 저장소 구조
 
@@ -97,7 +97,7 @@ blog-auto/
 
 ```text
 claude -p
-  --output-format json
+  --output-format stream-json --verbose  # 한도 사용률이 stream-json 에만 옴 (§4.2). -p 의 stream-json 은 --verbose 필수
   --json-schema '<pydantic 모델에서 생성한 스키마>'
   --model <설정의 전체 모델 ID>
   --effort <설정값>
@@ -142,7 +142,8 @@ cwd: <repo>/agent
 - 모델별 사용량 `modelUsage` 도 그대로 기록한다 — **사용량의 기준은 이것이다.** 최상위 `usage` 는 여러 턴의 합계가 아니고 예산 초과 응답에서는 0 이며, WebFetch 가 내부에서 쓰는 다른 모델의 양도 `modelUsage` 에만 있다 (근거 `docs/POC.md` P2 · P3)
 - 실패해도 stdout 에 응답이 있으면 쓴 비용을 기록한다
 - 원문은 실행 폴더에 항상 저장한다
-- **한도 사용률**(5시간 · 7일)은 `--output-format stream-json` 의 `rate_limit_event` 에만 있다(`json` 출력에는 없음) — 07 에서 호출을 stream-json 으로 받아 함께 기록한다. 값은 호출 도중에 와서 그 호출이 쓴 양이 다 들어가지 않는다 — 호출별 사용량은 다음에 읽은 값과의 차이로 본다 (근거 `docs/POC.md` P11)
+- **한도 사용률**(5시간 · 7일)은 `--output-format stream-json` 의 `rate_limit_event` 에만 있다(`json` 출력에는 없음) — 그래서 모든 호출을 stream-json 으로 받고, 마지막 이벤트의 `unifiedWindows.five_hour` · `seven_day` 의 `utilization`(0 ~ 1)을 `agent_calls` 에 남긴다. 읽지 못한 값은 NULL. 값은 호출 도중에 와서 그 호출이 쓴 양이 다 들어가지 않는다 — 호출별 사용량은 다음에 읽은 값과의 차이로 본다 (근거 `docs/POC.md` P11)
+- 단계 호출 기록(`agent_calls` 한 행 · 원문 · 토큰 합계)은 `agent/calls.py` 의 `AgentCaller` 하나가 맡는다 — 수집(06)과 글 작성(07)이 같은 기록을 쓴다. 원문 폴더는 부르는 쪽이 정하고(수집 `raw/agent/`, 글 `post-NN-k<ID>/raw/`), `runs/` 밖이면 부르기 전에 거부한다
 
 ### 4.3 격리 검증 (`blog doctor` 의 「Claude 인증·격리」, `agent.isolation`)
 
@@ -171,7 +172,7 @@ cwd: <repo>/agent
 | 단계 | AI 를 쓰는 곳 | 상태 |
 | --- | --- | --- |
 | 06 수집 | 뉴스 키워드 고르기, 후보 키워드 검토 (§7.1) | 구현 |
-| 07 글 작성 | 선정 · 리서치 · 작성 · 검증 · 일러스트 (§7.2). 기계 검사(§7.3) 뒤 AI 검증(D36), 걸린 문장은 재작성 단계가 고침 | 설계됨 |
+| 07 글 작성 | 선정 · 리서치 · 작성 · 검증 · 일러스트 (§7.2). 기계 검사(§7.3)와 AI 검증(D36)을 함께 돌려 걸린 것을 재작성 단계가 고침. 숫자 대조에 걸린 숫자는 AI 검증이 id 로 판정하고 스크립트는 관용 표현 · 글 구성만 통과로 받음 (D38) | 구현 |
 | 09 스타일 | 추출 · 수치 분석은 기계, `tone.md` 작성은 사람 + 개발 세션의 Claude (§7.7) | 설계됨 |
 | 11 노출 모니터링 | 노출 확인은 기계. 누락된 글의 제목 · 키워드 패턴을 AI 가 분석할지는 11 계획에서 정한다 | 후보 |
 | 08 임시저장 | 쓰지 않는다 — 누를 요소는 이름표 · 개수로만 찾고 클릭 가드를 거친다 (§7.6) | 쓰지 않음 |
@@ -201,8 +202,9 @@ cwd: <repo>/agent
 | `keyword_snapshots` | 키워드 · 날짜당 한 행의 지표 (아래) | 06 |
 | `api_calls` | 외부 API 호출 한 번 — 결과 · 소요 시간 · 원문 경로. 호출 상한을 이 기록으로 센다 (D76) | 06 |
 | `indicators` | 차트용 지표 시계열(ECOS) — 시리즈 · 기간 · 값 · 단위. 같은 기간은 덮어쓴다 | 06 |
-| `agent_calls` | 에이전트 호출 한 번 — 단계 · 모델 · 비용 · 토큰(`modelUsage` 합, §4.2) · 실패 갈래 · 원문 경로. `POST_ID` 는 `posts` 가 생기기 전이라 외래 키가 없다 | 06 |
+| `agent_calls` | 에이전트 호출 한 번 — 단계 · 모델 · 비용 · 토큰(`modelUsage` 합, §4.2) · 한도 사용률(`FIVE_HOUR_UTILIZATION` · `SEVEN_DAY_UTILIZATION`, 0 ~ 1, 07 에서 더함) · 실패 갈래 · 원문 경로. `POST_ID` 는 `posts` 보다 먼저 만든 칸이라 외래 키가 없다 | 06 |
 | `keyword_reviews` | AI 후보 검토 판정 이력 — 덧붙이기만 하고, 유효 기간 안의 마지막 판정은 다시 묻지 않고 쓴다 (D95) | 06 |
+| `posts` | 글 한 편 — 실행 · 키워드(외래 키) · 형식 · 검색 의도 · 제목 · 상태와 사유 · 글 폴더(`runs/` 기준) · 저장 / 발행 시각. 상태는 STARTED → RESEARCHED → DRAFTED(패키지 완성) / GATE_FAILED(검사 실패) / SKIPPED(호출 · 이미지 실패), 08 · 11 이 SAVED 등을 더한다. STARTED · RESEARCHED 로 남으면 중단된 글 | 07 |
 
 `keyword_snapshots` 칸의 뜻:
 - `ORIGIN`: SEED(시드 키워드의 연관 키워드) / NEWS(뉴스 키워드)
@@ -216,23 +218,6 @@ cwd: <repo>/agent
 아직 만들지 않은 테이블 (초안):
 
 ```sql
--- 글 한 편 (07)
-CREATE TABLE posts (
-    ID INTEGER PRIMARY KEY,
-    RUN_ID INTEGER REFERENCES runs (ID),
-    KEYWORD_ID INTEGER REFERENCES keywords (ID),
-    FORMAT TEXT NOT NULL,                      -- policy / economy / finance
-    TITLE TEXT,
-    STATUS TEXT NOT NULL,                      -- RESEARCHED / DRAFTED / GATE_FAILED / SAVED / SAVE_FAILED / PUBLISHED / SKIPPED
-    STATUS_REASON TEXT,
-    POST_DIR TEXT NOT NULL,                    -- runs/ 기준 상대 경로
-    SAVED_AT TEXT,
-    PUBLISHED_URL TEXT,
-    PUBLISHED_AT TEXT,
-    CREATED_AT TEXT NOT NULL
-);
-CREATE INDEX idx_posts_status ON posts (STATUS);
-
 -- 노출 확인 (11)
 CREATE TABLE exposure_checks (
     ID INTEGER PRIMARY KEY,
@@ -245,26 +230,28 @@ CREATE TABLE exposure_checks (
 );
 ```
 
-- 백업: `VACUUM INTO` (실행 중에도 일관된 복사본, `blog db backup`). 텍스트 덤프: `iterdump()`
+- 백업: `VACUUM INTO` (실행 중에도 일관된 복사본, `blog db backup`). 백업 · 내보내기는 **마이그레이션 없이** 연다 — 스키마를 올리기 전의 사본을 뜰 수 있게(`[실측] 2026-11-18` 백업이 먼저 v3 으로 올렸음). 텍스트 덤프: `iterdump()`
 - 누적 통계 테이블은 만들지 않는다. 필요하면 조회 시점에 계산한다
 
 ### 6.2 실행 폴더
 
 ```
-runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · blog collect 모두
+runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · blog collect · blog write 모두
 ├── run.jsonl                         단계 로그 (한 줄 JSON, 비밀값 가림)
 ├── raw/api/0001-searchad.json.gz     외부 API 호출 원문 — 요청(키 뺌) · 응답 본문 그대로, 비밀값 가림 (D78)
-├── raw/agent/<step>-<session>.json   에이전트 원문 (수집의 AI 단계 · 선정 등)
-├── select.json                       선정 결과 (07)
+├── raw/agent/<step>-<session>.json   에이전트 원문 (수집의 AI 단계 · 선정)
+├── select.json                       선정 — 후보(id) · 응답 · 받아들인 것 · 응답 문제 (07)
 └── post-01-k123/                     post-<순번>-k<KEYWORD_ID>
-    ├── research.json
-    ├── draft.json                    작성 단계 원본 응답(파싱 결과)
-    ├── gate.json                     검사 결과 (사유 포함)
+    ├── research.json                 열리지 않는 출처를 뺀 리서치 (작성 · 검증의 근거)
+    ├── draft.json                    작성 단계 응답(파싱 결과)
+    ├── draft-rewrite-1.json          재작성 응답 (있으면)
+    ├── gate.json                     구성 변주 · 리서치 시도(URL 확인 · 뺀 출처) · 검사 회차(실패 · should_fix · AI 가 넘긴 숫자 · 검증 응답) · 뺀 블록 · 실패 사유
     ├── post.json                     조립된 글 패키지 (임시저장 입력)
     ├── preview.html                  사람이 보는 미리보기
-    ├── images/*.png
+    ├── images/*.png                  제목 카드 · 차트 · 이미지 표 · 일러스트
+    ├── images/block-N-illustration.svg  일러스트 원문 — 검사에 걸린 것도 남김 (D41)
     ├── raw/<step>-<session>.json     에이전트 원문
-    └── save/                         임시저장 스크린샷·로그
+    └── save/                         임시저장 스크린샷·로그 (08)
 ```
 
 - 원문 보관 기간은 정하지 않는다 (D78). `runs/` 는 `blog db backup` 에 들어가지 않는다
@@ -296,57 +283,68 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · blog colle
 
 ### 7.2 writer — 선정·리서치·작성
 
+`blog write` 한 번(`writer/command.py`)과 글 한 편(`writer/post.py`)의 흐름. 단계 호출은 모두 `AgentCaller`(§4.2)를 지나고, 테스트는 호출 · 그리는 쪽을 가짜로 바꾼다.
+
 | 단계 | 입력 | 출력 모델 | 도구 |
 | --- | --- | --- | --- |
-| 선정 (실행당 1회) | 상위 후보 N×3개(지표 포함), 최근 30일 글 제목, 편수, 주제 정책 | `SelectResult` | 없음 |
-| 리서치 (글마다) | 키워드, 검색 의도, 형식, 오늘 날짜 | `Research` | WebSearch, WebFetch |
-| 작성 (글마다) | Research, 말투(tone), 글 구조(format), 구성 변주(D34), 스티커 감정 목록, 사용할 수 있는 차트 데이터, 규칙 | `PostDraft` | 없음 |
-| 검증 (글마다, D36) | Research + PostDraft(블록마다 번호) + 주제 정책 | `FactCheck` (`findings` · `verdict`) | 없음 |
-| 재작성 (검사 · 검증 실패 시 1회) | PostDraft + 검사 사유 · 검증의 `must_fix` | `PostDraft` | 없음 |
-| 일러스트 (선택) | 작성 단계가 넣은 일러스트 블록의 그릴 내용(`spec`) | `Illustration`(SVG) | 없음 |
+| 선정 (실행당 1회) | 후보(id 붙임) — 주제마다 점수 상위 「편수 × `candidate_multiplier`」개(D97) 또는 `--keyword` 하나(D99), 최근 `select_recent_days` 일 내 글, 편수, 주제 정책 | `SelectResult` (id · 형식 · 검색 의도 / 제외 id · 사유 코드) | 없음 |
+| 리서치 (글마다) | 키워드, 검색 의도, 형식, 오늘 날짜, (다시 할 때) 검사에 걸린 사유 | `Research` | WebSearch, WebFetch |
+| 작성 (글마다) | Research, 말투(tone), 글 구조(format), 구성 변주(D34), 최근 내 글의 제목 · 소제목 · 첫 문장, 스티커 감정 목록, 차트 데이터 목록(값 없이), 규칙 | `PostDraft` | 없음 |
+| 검증 (회차마다, D36) | Research + PostDraft(블록마다 번호) + 주제 정책 + 숫자 대조에 걸린 숫자(id) | `FactCheck` (`findings` · `number_reviews` · `verdict`) | 없음 |
+| 재작성 (`max_rewrites` 회) | 앞 초안 + 기계 검사 사유 · 검증의 `must_fix` · 근거 없는 숫자 | `PostDraft` | 없음 |
+| 일러스트 (선택, 검사 통과 뒤) | 일러스트 블록의 그릴 내용(`spec`) | `Illustration`(SVG) | 없음 |
 
-- 프롬프트 파일은 `agent/prompts/*.md`, 변수는 jinja2 로 채운다 (각 파일 머리에 변수 목록)
-- 리서치와 작성은 **별도 세션**
-- 작성 단계는 웹 도구를 주지 않는다 — Research 에 없는 사실을 새로 들여오지 못하게
+- 프롬프트 파일은 `agent/prompts/*.md`, 변수는 jinja2 로 채운다. 파일 머리의 변수 목록 · 템플릿이 쓰는 변수 · 코드가 넘기는 변수가 같은지 테스트가 고정한다
+- **선정 응답 재검사(D95)**: 모르는 id 는 버리고, 선정 · 제외 둘 다면 쓰지 않는 쪽, 같은 후보 두 번 · 개수 초과는 버리고, 띄어쓰기를 뺀 글자가 서로를 품는 키워드는 하나만(D97). `--format` 을 주면 형식을 고정한다
+- **리서치**: 출처 URL 을 확인해(§7.3) 열리지 않는 출처와 그 출처에만 기댄 사실을 뺀 뒤 리서치 검사 — 걸리면 사유를 넣어 `max_research_reruns` 회 다시 한다
+- 리서치와 작성 · 검증은 **별도 세션**. 작성 · 검증에는 웹 도구를 주지 않는다 — Research 에 없는 사실을 새로 들여오지 못하게. 검증의 근거는 리서치뿐이다
+- **검사 회차**: 기계 검사(§7.3)와 AI 검증을 둘 다 돌리고, 하나라도 걸리면 사유를 합쳐 재작성 → 다시 둘 다. 재작성을 다 써도 걸리면 GATE_FAILED. AI 검증 호출이 한도 · 인증이 아닌 이유로 실패하면 기계 검사만으로 판정하고(걸린 숫자는 모두 실패) 사람에게 경고한다(D95)
 - 구성 변주: `style_packs/<format 팩>/formats/variations.toml` 의 축마다 선택지 하나를 무작위로 골라 작성 프롬프트에 넣고 `PostPackage.variation` 에 남긴다 (D34). 재작성은 같은 변주를 쓴다
-- 출처 목록 · 링크는 본문 블록에 넣지 않는다. `source_ids` 와 `sources` 는 검사용이다 (D35)
-- 검증은 작성과 **다른 세션**이고 근거는 리서치뿐이다(모델이 따로 아는 사실은 쓰지 않음). `must_fix` 는 재작성으로, `should_fix` 는 알림 · 미리보기에 띄워 사람이 본다. 프롬프트 `agent/prompts/factcheck.md` (D36)
-- 가독성(D37): 문단은 짧게, 줄바꿈 사이 한 줄이 길지 않게 쓴다 — 작성 프롬프트 · 길이 검사. 문단 사이 빈 줄은 모델이 아니라 조립 · 임시저장이 넣는다
+- 출처 목록 · 링크는 본문 블록에 넣지 않는다. 블록의 `source_ids` 는 리서치 출처 id 를 가리키는 검사용이다 (D35 · D39)
+- `should_fix` · AI 가 넘긴 숫자 · 뺀 블록은 미리보기 · 알림에 띄워 사람이 본다
+- 실패와 상태: 호출 실패는 §9 대로(`other` 만 `other_max_retries` 회 다시), 한도 · 인증이면 남은 글을 시작하지 않는다. 키워드 상태는 D88
+- 가독성(D37): 문단은 짧게, 줄바꿈 사이 한 줄이 길지 않게 쓴다 — 작성 프롬프트 · 말투 팩. 수치는 말투 팩(09) 뒤에 정한다(D98). 문단 사이 빈 줄은 모델이 아니라 조립 · 임시저장이 넣는다
 
 ### 7.3 gates — 검사
 
-게이트는 값을 받아 `None`(통과) 또는 사유 문자열 목록을 돌려준다. 예외를 올리지 않는다.
+게이트는 값을 받아 사유 문자열 목록을 돌려준다(빈 목록이면 통과). 예외를 올리지 않는다. 사유는 재작성 프롬프트에 그대로 들어가므로 무엇을 어떻게 고칠지까지 적는다.
 
 | 검사 | 대상 | 실패 시 |
 | --- | --- | --- |
 | 스키마 | 모든 응답 | 재시도(other) |
-| 검색어 다양성 | Research: 서로 다른 검색어 3개 이상 | 리서치 재실행 1회 |
-| 출처 실재 | Research·PostDraft 의 모든 URL: HEAD → 404 등이면 GET 으로 재확인 | 해당 출처 제거 후 재작성 / 리서치 재실행 |
-| 공식 출처 | policy 형식: 공식 도메인(설정 목록) 출처 1개 이상. 도메인은 경계로 비교한다(`korea.kr` 이 `gokorea.kr` 에 걸리지 않게 — P11) | 리서치 재실행 1회 |
-| 숫자·날짜 출처 | 숫자·%·금액·날짜가 든 문장 블록에 `source_ids` 가 있는지 | 재작성 |
-| 숫자·날짜 대조 (D36) | 글(제목 · 소제목 · 표 포함)의 숫자 · 날짜가 Research `facts` 에 있는지 — LLM 검증이 「0원」 같은 지어낸 숫자를 놓쳤다(P11) | 재작성 |
-| 금지 표현 | `agent/rules/banned_phrases.toml` — 경험 꾸며내기·투자 권유는 1건이라도 실패, 상투어는 개수 상한 | 재작성 |
-| 고지문 | finance 형식에 고지 블록 | 재작성 |
-| 유사도 | 최근 내 글·참고 샘플과 문자 5-gram 자카드 유사도 상한 | 재작성 |
-| 길이 | 본문 글자 수 범위 | 재작성 |
-| SVG | 파싱 가능, `<script>`·외부 참조 없음, 크기 상한 | 그 이미지 생략 |
+| 출처 실재 | 리서치 출처 URL: HEAD 가 안 되면(400 이상 · 시간 초과) GET 으로 다시. 404 · 410 · 접속 불가는 뺀다, 401 · 403 · 429 · 5xx 는 있는 것으로 본다. 같은 URL 은 한 실행에 한 번 | 그 출처와 그 출처에만 기댄 사실을 빼고 리서치 검사로 |
+| 리서치 | 서로 다른 검색어(공백 · 대소문자 무시) `min_queries` · 출처 `min_sources` · 출처 id 겹침 · 사실의 출처 연결 · policy 는 공식 도메인 출처 `policy_min_official`(도메인 경계로 비교 — `gokorea.kr` 은 `korea.kr` 이 아님, P11. 모델이 적은 `is_official` 은 보지 않음) | 리서치 재실행 |
+| 숫자·날짜 대조 (D36 · D38) | 제목 · 제목 후보 · 요약 · 태그 · 모든 블록의 숫자가 리서치 `facts` · `conflicts` 에 있는지(값만, 「만 · 억」 환산 · 이어 쓴 금액 · 날짜 꼴 처리). 오늘 날짜 · 키워드 · 검색 의도의 숫자, 10 이하의 셈말(「3단계」), 숫자가 든 관용 표현은 뺀다 | AI 검증의 숫자 판정 → 관용 표현 · 글 구성이 아니면 재작성 |
+| 숫자 블록 출처 | 근거가 필요한 숫자가 든 문단 · 목록 · 인용 · 표에 `source_ids` 가 있고, 리서치 출처 id 만 가리키는지 | 재작성 |
+| 금지 표현 | `agent/rules/banned_phrases.toml`(작성 프롬프트와 같은 파일) — 제목 · 본문 · 태그. 경험 꾸며내기 · 투자 권유는 1건이라도 실패, 상투어는 `max_count` 를 넘으면 | 재작성 |
+| 글 모양 | 블록 순서(에디터에서 시험한 모양만 — 첫 블록은 문단, 목록 · 인용 · 표 뒤는 왼쪽 정렬 문단, 구분선 · 이미지 · 스티커 · 이미지 표 앞은 왼쪽 정렬 문단, 구분선 뒤는 문단 · 소제목), 빈 블록, 표 칸 수, finance 는 마지막이 고지문, 일러스트 `illustration_max`, 차트는 넘겨 준 series_id 만, 스티커는 매핑된 감정만 | 재작성 |
+| 유사도 | 최근 `similarity_recent_days` 일 내 글(DRAFTED 이상, `post.json`)과 본문 문자 5-gram 자카드(공백 무시)가 `similarity_max` 를 넘는지. 참고 샘플(`style_packs/*/samples/`)은 형식이 정해지는 09 에서 더함 | 재작성 |
+| 길이 | 본문 글자 수(표 · 이미지 제외, 공백 포함) `length_min` ~ `length_max` | 재작성 |
+| SVG | 파싱 가능, 금지 요소(`script` · `foreignObject` · `image` · 애니메이션 …) · 이벤트 속성 · 외부 참조 · DOCTYPE · ENTITY 없음, 크기 상한 | 그 일러스트 블록만 빼고 조립 |
 
 ### 7.4 images — 이미지
 
 | 종류 | 방법 |
 | --- | --- |
 | 표 이미지 | `render="image"` 인 표 블록만 — 기본은 에디터 표(D45). `templates/table.html` + 데이터 → 헤드리스 크롬에서 렌더 → `#canvas` 요소 스크린샷 PNG |
-| 제목 카드(썸네일) | `templates/title_card.html` → 같은 방식. 1080×1080, 글자는 가운데 16:9 띠 안 (D47). 제목 글자 크기는 제목 길이로 정하고, 글자 요소(`data-fit`)가 카드 밖으로 넘치면 알린다 |
-| 차트 | matplotlib + 번들 폰트 → PNG. 데이터는 수집 지표(데이터랩 추세)·ECOS 시계열·Research 의 수치만 |
+| 제목 카드(썸네일) | `templates/title_card.html` → 같은 방식. 1080×1080, 글자는 가운데 16:9 띠 안 (D47). 제목 글자 크기는 제목 길이로 정하고, 글자 요소(`data-fit`)가 카드 밖으로 넘치면 0.9배씩 줄여 5번까지 다시 그린다 — 끝내 넘치면 그 글을 멈춘다(잘린 대표 이미지를 남기지 않게) |
+| 차트 | matplotlib + 번들 폰트 → PNG. 데이터는 수집한 ECOS 지표(`indicators`)만, 모양은 지표마다 `chart_style`(D49), 아래에 「출처: 한국은행 경제통계시스템(ECOS)」(약관 제7조②). 작성 단계에는 지표 목록만 넘기고 값은 넘기지 않는다 — 차트 수치를 본문에 옮겨 쓰지 않게. 데이터랩 추이 · 리서치 수치 차트는 쓰지 않는다(데이터랩 약관 미검증, 지어낸 점 방지) |
 | 일러스트 | SVG 검사(§7.3) → 통과한 트리를 다시 직렬화 → 같은 크롬에서 렌더 → PNG. 일러스트가 다른 글꼴을 적어도 번들 폰트로 그린다 |
 
-렌더하는 크롬 (D46): 시스템 크롬을 **헤드리스 · 임시 프로필**로 띄운다 — 로그인한 전용 프로필을 쓰지 않는다. 페이지의 네트워크 요청은 모두 막는다.
+렌더하는 크롬 (D46): 시스템 크롬을 **헤드리스 · 임시 프로필**로 띄운다 — 로그인한 전용 프로필을 쓰지 않는다. 페이지의 네트워크 요청은 모두 막는다. 실행에서 처음 그릴 때만 띄우고 실행이 끝나면 닫는다(`ChromePainter`).
 
 폰트는 `assets/fonts/` 의 번들 폰트를 `@font-face` 의 data URL 로 넣는다 (시스템 폰트에 의존하지 않음. 네트워크를 막은 `set_content` 페이지는 `file://` 글꼴을 읽지 못한다). 렌더 뒤 굵기마다 `FontFace` 가 `loaded` 인지 확인한다 — 못 읽으면 조용히 기본 글꼴로 그려지기 때문.
 
 ### 7.5 조립
 
-`PostDraft` + 렌더된 이미지 → `PostPackage`(`post.json`) + `preview.html`.
+검사를 통과한 `PostDraft` + 일러스트 → `PostPackage`(`post.json`) + `preview.html` (`writer/assemble.py`). 모델은 `src/blog_auto/models.py` (§8).
+
+- 그리지 못한 일러스트 블록(검사 실패 · 호출 실패)은 빼고 조립한다 — 이미지 블록은 왼쪽 정렬 문단 바로 뒤에만 와서 빼도 블록 순서 규칙이 깨지지 않는다. 일러스트 블록의 대체 텍스트는 그림 쪽 설명으로 바꾼다
+- `images` 는 블록 번호(뺀 뒤의 번호) → PNG 상대 경로, 제목 카드는 `title_card`. 제목 카드는 본문 맨 앞의 첫 이미지라 에디터에서 「대표」가 된다(P11)
+- `sources` 는 블록이 가리킨 리서치 출처만(리서치 순서) — 본문에는 보이지 않는다(D35)
+- 미리보기(`templates/preview.html`): 모바일(390px) · PC(720px) 폭 전환, 문단 사이 빈 줄 흉내, 맨 위에 사람이 볼 것(should_fix · AI 가 넘긴 숫자 · 뺀 블록 · 알림), 요약 · 제목 후보 · 태그 · 구성 변주 · 출처
+- 검사에 끝내 걸린 글은 패키지를 만들지 않는다
+
 `PostPackage` 는 임시저장 단계의 **유일한 입력**이다. 사람이 `post.json` 을 고친 뒤 `blog save` 로 다시 저장할 수도 있다.
 
 ### 7.6 publisher — 임시저장
@@ -419,15 +417,15 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · blog colle
 | `blog run [--count N] [--no-save] [--trigger manual\|schedule]` | 전체 실행 |
 | `blog collect` | 수집만 |
 | `blog trends [--topic T] [--days D] [--status S] [--limit N]` | 쌓인 트렌드 조회 |
-| `blog write --keyword K [--format F] [--tone T] [--no-save]` | 지정 키워드로 글 생성 |
-| `blog write --pick N` | 수집된 후보 상위 N개로 생성 |
+| `blog write --keyword K [--format F] [--tone T] [--no-save]` | 지정 키워드로 글 생성 — 선정 단계가 그 키워드 하나로 형식 · 검색 의도를 정함(D99). 08 전에는 `--no-save` 필수. 결과 · 미리보기 경로 · 검토 항목 · 단계별 사용량(비용 · 시간 · 사용률)을 보여 줌 |
+| `blog write --pick N [--tone T] [--no-save]` | 수집된 후보(주제마다 상위)에서 선정 단계가 N편을 골라 생성 |
 | `blog save --post-dir PATH` | 글 패키지를 다시 임시저장 |
 | `blog chrome login` | 전용 프로필로 크롬 열기 (사람이 로그인) |
 | `blog style extract / analyze` | 7.7 |
 | `blog monitor` | 노출 확인만 |
 | `blog notify test` | 알림 시험 (조용한 시간 판정 포함) |
 | `blog schedule install / status / remove` | launchd 등록·확인·해제 |
-| `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 |
+| `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 — 마이그레이션 없이 연다, 없는 DB 는 만들지 않는다 |
 | `blog doctor` | 환경 점검 — API 키 부재, 설정, `.env` 권한 600, 저장소 밖 폴더 권한 700, 키 파일(존재·비어 있지 않음·권한 600. 내용은 읽지 않는다), 크롬 경로, `claude` 실행 파일·버전. Claude 인증·격리 (§4.3 — 짧은 실제 호출 1번). 하나라도 정상이 아니면 종료 코드 1 |
 
 **스케줄 (launchd)**
@@ -446,91 +444,18 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · blog colle
 - **실효 편수 = 설정 편수 − 감속**: 최근 `window_days` 동안 확인 글이 `min_samples` 이상이고 누락 비율이 `missing_ratio` 이상이면 1편씩 감속 (최소 1). 저장하지 않고 매 실행 계산
 - 감속이 걸리거나 풀리면 알림
 
-## 8. 글 패키지 모델 (초안)
+## 8. 글 패키지 모델
 
-```python
-class Source(BaseModel):
-    id: str                        # "s1"
-    url: HttpUrl
-    title: str
-    publisher: str
-    published_at: str | None       # 글이 말하는 시점과 발행일을 구분해 적는다
-    is_official: bool
+모델의 정본은 `src/blog_auto/models.py` 다 — `--json-schema` 에 넘기는 스키마도 거기서 만든다. 손으로 따로 쓰지 않는다. 여기에는 코드만 봐서는 알 수 없는 계약만 둔다.
 
-class Block(BaseModel):            # type(Literal) 로 구분하는 유니온 — 일반 유니온(anyOf)으로 둔다.
-                                   # Field(discriminator=) 는 스키마에 discriminator 키워드를 넣어
-                                   # CLI 가 「--json-schema is not a valid JSON Schema: strict mode:
-                                   # unknown keyword」로 거부한다 ([실측] 2026-11-18, docs/POC.md P11)
-    type: Literal["heading", "paragraph", "quote", "divider", "list",
-                  "table", "image", "sticker", "disclaimer"]
-    # heading: text, level / paragraph: text, align, source_ids
-    # quote: text, source_ids / list: items, ordered
-    # table: headers, rows, caption, render("native"|"image"), source_ids
-    # image: kind("chart"|"illustration"), spec(chart 는 series_id, illustration 은 그릴 내용), alt, caption
-    #        제목 카드 · 표 이미지는 작성 단계가 아니라 조립이 만든다
-    # sticker: emotion  (sticker_map 의 키)
-    # disclaimer: text
-
-class PostDraft(BaseModel):        # 작성 단계 응답
-    title: str
-    title_candidates: list[str]    # 3개
-    tags: list[str]
-    summary: str                   # 텔레그램 요약용 2~3문장
-    blocks: list[Block]
-    sources: list[Source]          # 검사용 — 본문에 보이지 않는다 (D35)
-
-class Fact(BaseModel):
-    claim: str
-    value: str | None
-    unit: str | None
-    as_of: str | None              # 정보의 기준일
-    source_ids: list[str]
-
-class Research(BaseModel):         # 리서치 단계 응답
-    queries: list[str]             # 실제로 쓴 검색어 전부
-    sources: list[Source]
-    facts: list[Fact]
-    reader_questions: list[str]
-    conflicts: list[str]
-    unverified: list[str]
-
-class SelectedTopic(BaseModel):
-    keyword: str
-    format: Literal["policy", "economy", "finance"]
-    search_intent: str             # 검색 의도 — 독자의 검색 질문 하나 (D33)
-    reason: str
-
-class SelectResult(BaseModel):     # 선정 단계 응답
-    selected: list[SelectedTopic]
-    rejected: list[dict[str, str]] # {keyword, reason}
-
-class Illustration(BaseModel):     # 일러스트 단계 응답
-    svg: str
-    alt: str
-
-class Finding(BaseModel):          # 검증이 찾은 문제 하나
-    block_index: int               # 제목 · 요약 · 태그면 -1
-    quote: str                     # 글에서 그대로 옮긴 문제 부분
-    kind: Literal["unsupported", "mismatch", "overclaim", "wrong_source", "policy", "misleading"]
-    severity: Literal["must_fix", "should_fix"]
-    reason: str
-    fix: str
-
-class FactCheck(BaseModel):        # 검증 단계 응답 (D36)
-    findings: list[Finding]
-    verdict: Literal["pass", "fail"]
-
-class PostPackage(PostDraft):      # 조립 결과 (임시저장 입력)
-    keyword: str
-    format: str
-    search_intent: str
-    tone: str
-    variation: dict[str, str]      # 고른 구성 변주 — 축 이름 → 선택 (D34)
-    images: dict[str, str]         # 블록 id → PNG 상대경로
-    created_at: str
-```
-
-`--json-schema` 에 넘기는 스키마는 이 모델에서 생성한다. 스키마를 손으로 따로 쓰지 않는다.
+| 모델 | 쓰는 곳 | 계약 |
+| --- | --- | --- |
+| `SelectResult` | 선정 응답 | 후보 id 로 돌려받는다(D95). 제외 사유는 코드(`policy` · `recent_duplicate` · `similar_to_selected` · `hard_to_verify`) + 짧은 메모 |
+| `Research` (`Source` · `Fact`) | 리서치 응답 | `Fact.as_of` 는 그 정보의 기준일 — 바뀌는 정보는 필수(프롬프트). `conflicts` 의 숫자는 바로잡는 문장에 쓸 수 있고 `unverified` 는 본문에 넣지 않는 것이 기본(D38) |
+| `Block` 9종 · `PostDraft` | 작성 · 재작성 응답 | 블록은 **판별 유니온이 아니라 일반 유니온(anyOf)** — `Field(discriminator=)` 는 스키마에 discriminator 키워드를 넣어 CLI 가 「strict mode: unknown keyword」로 거부한다(`[실측] 2026-11-18` P11). `PostDraft` 에는 출처 목록이 없다 — 블록의 `source_ids` 가 리서치 출처 id 를 가리킨다(D39). 블록마다 `text_lines()` 가 독자가 읽는 글자(이미지 표 칸 · 캡션 포함)를 주고 검사들이 이것을 본다 |
+| `FactCheck` (`Finding` · `NumberReview`) | 검증 응답 | `block_index` 는 넘겨 준 번호, 제목 · 요약 · 태그면 -1. `number_reviews` 는 넘겨 준 숫자 id 마다 `unsupported` · `idiom` · `structure` — 스크립트는 뒤 둘만 통과로 받는다(D38). 판정은 `verdict` 가 아니라 `must_fix` 개수로 한다 |
+| `Illustration` | 일러스트 응답 | `alt` 가 일러스트 블록의 대체 텍스트를 대신한다 |
+| `PostPackage` | 조립 결과 · 임시저장 입력 | `PostDraft` + 블록이 가리킨 출처 · 키워드 · 형식 · 검색 의도 · 말투 · 구성 변주 · `images`(블록 번호 → PNG, 제목 카드는 `title_card`) · 만든 시각 |
 
 ## 9. 실패 처리
 

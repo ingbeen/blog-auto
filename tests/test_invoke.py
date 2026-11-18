@@ -15,6 +15,7 @@ from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.invoke import (
     AgentRequest,
     AgentResult,
+    RateLimit,
     RunOutput,
     build_args,
     build_env,
@@ -223,7 +224,8 @@ def test_step_values_and_fixed_flags_are_passed(machine: Machine) -> None:
 
     Given: 리서치 단계 설정과 미리 만든 세션 UUID
     When: 인자를 만들면
-    Then: 값이 그대로 실리고, 출력은 json · MCP 는 지정한 것만 · 권한 질문은 아무도 받지 않음
+    Then: 값이 그대로 실리고, 출력은 stream-json(+ --verbose — CLI 가 -p 에서 이 조합을 요구, [실측] 2026-11-17)
+          · MCP 는 지정한 것만 · 권한 질문은 아무도 받지 않음
           · local 설정(저장소 루트 .claude/settings.local.json 등)은 읽지 않음
     """
     step = machine.research
@@ -236,7 +238,9 @@ def test_step_values_and_fixed_flags_are_passed(machine: Machine) -> None:
     assert float(_option(args, "--max-budget-usd")) == pytest.approx(step.budget_usd)
     assert int(_option(args, "--max-turns")) == step.max_turns
     assert _option(args, "--session-id") == str(SESSION_ID)
-    assert _option(args, "--output-format") == "json"
+    # 한도 사용률(rate_limit_event)은 stream-json 에만 옴 (DESIGN §4.2)
+    assert _option(args, "--output-format") == "stream-json"
+    assert "--verbose" in args
     assert _option(args, "--permission-prompts") == "none"
     assert _option(args, "--setting-sources") == "user,project"
     assert "--strict-mcp-config" in args
@@ -262,29 +266,6 @@ def test_system_prompt_mode_picks_flag(machine: Machine, mode: str, flag: str, o
 
     assert _option(args, flag) == str(agent.system_prompt_file)
     assert other_flag not in args
-
-
-@pytest.mark.parametrize(("output_format", "verbose"), [("json", False), ("stream-json", True)])
-def test_stream_json_output_comes_with_verbose(
-    machine: Machine, output_format: Literal["json", "stream-json"], verbose: bool
-) -> None:
-    """stream-json 출력에는 --verbose 가 붙는다 — CLI 가 -p 에서 이 조합을 요구한다 ([실측] 2026-11-17).
-
-    Given: 출력 형식 json · stream-json
-    When: 인자를 만들면
-    Then: --output-format 이 그 값이고, stream-json 일 때만 --verbose
-    """
-    args = build_args(
-        machine.agent,
-        machine.select,
-        claude_path=machine.bin_dir / "claude",
-        schema=Answer.model_json_schema(),
-        session_id=SESSION_ID,
-        output_format=output_format,
-    )
-
-    assert _option(args, "--output-format") == output_format
-    assert ("--verbose" in args) is verbose
 
 
 def test_json_schema_comes_from_the_model(machine: Machine) -> None:
@@ -540,6 +521,84 @@ def test_non_json_stdout_has_no_envelope(stdout: str) -> None:
     assert parsed.usage == {}
 
 
+def _rate_limit_event(windows: Any) -> dict[str, Any]:
+    # P11 원문(poc/out/e2e-20261118-085359/raw/before-*.json)의 모양
+    return {
+        "type": "rate_limit_event",
+        "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour", "unifiedWindows": windows},
+        "session_id": str(SESSION_ID),
+    }
+
+
+def _window(utilization: Any) -> dict[str, Any]:
+    return {"utilization": utilization, "resetsAt": 1794967200}
+
+
+def _stream(*messages: dict[str, Any]) -> str:
+    return "\n".join(json.dumps(message, ensure_ascii=False) for message in messages) + "\n"
+
+
+def test_stream_json_uses_result_and_last_rate_limit_event() -> None:
+    """stream-json 은 한 줄에 메시지 하나 — 결과는 result 메시지, 사용률은 마지막 rate_limit_event 의 값이다.
+
+    Given: init · 사용률 이벤트 2개(0.18 → 0.19) · assistant · result 순의 줄
+    When: 파싱하면
+    Then: result 의 structured_output, 사용률은 뒤 이벤트의 5시간 0.19 · 7일 0.44
+    """
+    stdout = _stream(
+        {"type": "system", "subtype": "init", "tools": ["StructuredOutput"]},
+        _rate_limit_event({"five_hour": _window(0.18), "seven_day": _window(0.43)}),
+        {"type": "assistant", "message": {"content": []}},
+        _rate_limit_event({"five_hour": _window(0.19), "seven_day": _window(0.44)}),
+        _envelope(structured_output={"title": "스트림", "count": 8}),
+    )
+
+    parsed = parse_response(stdout)
+
+    assert parsed.payload == {"title": "스트림", "count": 8}
+    assert parsed.rate_limit == RateLimit(five_hour_utilization=0.19, seven_day_utilization=0.44)
+
+
+def test_no_rate_limit_event_gives_none() -> None:
+    """경계: 사용률 이벤트가 없으면(json 한 덩어리 응답 · 실행 전 실패) 사용률은 없음이다.
+
+    Given: result 메시지 하나뿐인 stdout · 빈 stdout
+    When: 파싱하면
+    Then: rate_limit 이 None
+    """
+    assert parse_response(_stdout()).rate_limit is None
+    assert parse_response("").rate_limit is None
+
+
+def test_unreadable_window_value_is_none() -> None:
+    """경계: 창이 빠졌거나 값이 숫자가 아니면 그 창만 None — 지어낸 0 을 넣지 않는다.
+
+    Given: 5시간 창의 utilization 이 글자이고 7일 창이 없는 이벤트
+    When: 파싱하면
+    Then: 두 값 모두 None (이벤트는 있었음)
+    """
+    stdout = _stream(_rate_limit_event({"five_hour": _window("n/a")}), _envelope())
+
+    parsed = parse_response(stdout)
+
+    assert parsed.rate_limit == RateLimit(five_hour_utilization=None, seven_day_utilization=None)
+
+
+def test_rate_limit_is_read_even_without_result_message() -> None:
+    """시간 초과처럼 result 가 오지 않아도 그때까지 받은 사용률은 남긴다 — 쓴 양을 놓치지 않게.
+
+    Given: 사용률 이벤트 뒤에 끊긴 stdout (result 없음)
+    When: 파싱하면
+    Then: 결과 객체는 없고 사용률은 있다
+    """
+    stdout = _stream(_rate_limit_event({"five_hour": _window(0.3), "seven_day": _window(0.5)}))
+
+    parsed = parse_response(stdout)
+
+    assert parsed.envelope is None
+    assert parsed.rate_limit == RateLimit(five_hour_utilization=0.3, seven_day_utilization=0.5)
+
+
 # ---------------------------------------------------------------- 결과 · 실패 분류
 
 
@@ -559,6 +618,25 @@ def test_success_returns_validated_model_and_usage_components(machine: Machine) 
     assert result.usage == USAGE
     assert result.total_cost_usd == pytest.approx(0.0123)
     assert result.session_id == SESSION_ID
+
+
+def test_failed_run_still_reports_rate_limit(machine: Machine) -> None:
+    """실패한 호출도 받은 사용률을 돌려준다 — 한도에 닿은 호출의 값이 가장 필요하다.
+
+    Given: 사용률 이벤트(5시간 0.97) 뒤에 사용 한도 실패 result 가 오는 stdout, 종료 코드 1
+    When: 호출하면
+    Then: limit 실패이고 사용률이 실린다
+    """
+    stdout = _stream(
+        _rate_limit_event({"five_hour": _window(0.97), "seven_day": _window(0.6)}),
+        _envelope(is_error=True, subtype="error_during_execution", result="You've hit your session limit"),
+    )
+    runner = FakeRunner(RunOutput(returncode=1, stdout=stdout, stderr=""))
+
+    result = machine.invoke(runner)
+
+    assert result.failure is FailureKind.LIMIT
+    assert result.rate_limit == RateLimit(five_hour_utilization=0.97, seven_day_utilization=0.6)
 
 
 @pytest.mark.parametrize(

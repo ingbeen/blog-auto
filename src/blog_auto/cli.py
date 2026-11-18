@@ -6,7 +6,7 @@ from dataclasses import asdict
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, get_args
 
 import typer
 from rich.console import Console
@@ -18,11 +18,12 @@ from blog_auto.agent.isolation import probe_isolation
 from blog_auto.browser import chrome
 from blog_auto.clock import now_kst
 from blog_auto.collector.command import run_collect
-from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, load_settings
-from blog_auto.db.connection import DatabaseError, connect
+from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Topic, load_settings
+from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
 from blog_auto.db.maintenance import backup as backup_db
 from blog_auto.db.maintenance import export_table
+from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 chrome_app = typer.Typer(no_args_is_help=True, help="블로그 전용 크롬 프로필")
@@ -139,6 +140,105 @@ def collect() -> None:
 
 
 @app.command()
+def write(
+    keyword: Annotated[
+        str | None, typer.Option(help="이 키워드 하나로 쓴다 (형식 · 검색 의도는 선정 단계가 정함)")
+    ] = None,
+    pick: Annotated[int | None, typer.Option(min=1, help="수집된 후보에서 선정 단계가 N편을 고른다")] = None,
+    fmt: Annotated[str | None, typer.Option("--format", help="policy · economy · finance (--keyword 와 함께)")] = None,
+    tone: Annotated[str | None, typer.Option(help="말투 팩 이름 — style_packs/<이름>/ (없으면 설정값)")] = None,
+    no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않는다 (08 단계 전에는 필수)")] = False,
+) -> None:
+    """글 패키지(post.json · preview.html · 이미지)를 만든다. 결과는 runs/<RUN_KEY>/post-NN-k<ID>/ 에 남는다."""
+    console = Console()
+    if (keyword is None) == (pick is None):
+        console.print("--keyword 와 --pick 중 하나만 주세요 (예: blog write --keyword 근로장려금 --no-save)")
+        raise typer.Exit(code=2)
+    if fmt is not None and (keyword is None or fmt.lower() not in TOPICS):
+        console.print(Text(f"--format 은 --keyword 와 함께 {' · '.join(TOPICS)} 중 하나로 주세요 (받은 값: {fmt})"))
+        raise typer.Exit(code=2)
+    if not no_save:
+        console.print("임시저장은 08 단계에서 연결합니다 — 지금은 --no-save 를 붙여 글 패키지만 만드세요")
+        raise typer.Exit(code=2)
+    request = WriteRequest(
+        keyword=keyword,
+        pick=pick or 1,
+        fmt=None if fmt is None else _topic(fmt),
+        tone=tone,
+    )
+    try:
+        outcome = run_write(load_settings(), request, trigger_type="MANUAL")
+    except (ConfigError, DatabaseError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    _print_write(console, outcome)
+    raise typer.Exit(code=outcome.exit_code)
+
+
+def _topic(value: str) -> Topic:
+    for topic in get_args(Topic):
+        if topic == value.lower():
+            return topic
+    raise ValueError(f"내부 불변조건 위반: 확인한 형식이 Topic 이 아님 ({value})")
+
+
+def _print_write(console: Console, outcome: WriteOutcome) -> None:
+    posts = Table("번호", "키워드", "형식", "상태", "재작성", "제목 · 사유")
+    for post in outcome.posts:
+        detail = post.title if post.reason is None else post.reason
+        posts.add_row(
+            *(
+                Text(cell)
+                for cell in (
+                    str(post.number),
+                    post.keyword,
+                    post.format,
+                    post.status,
+                    str(post.rewrites),
+                    detail or "-",
+                )
+            )
+        )
+    console.print(posts)
+    for post in outcome.posts:
+        preview = post.post_dir / "preview.html"
+        if preview.is_file():
+            console.print(Text(f"미리보기 {post.number}: {preview}"))
+        for item in post.should_fix:
+            console.print(Text(f"  [검토] {item}"))
+        for item in post.notes:
+            console.print(Text(f"  [알림] {item}"))
+    numbers = {post.post_id: post.number for post in outcome.posts}
+    usage = Table("글", "단계", "모델 · effort", "비용(USD)", "시간(초)", "5시간 · 7일 사용률", "실패")
+    for call in outcome.usage:
+        rates = " · ".join(_percent(value) for value in (call.five_hour_utilization, call.seven_day_utilization))
+        cells = (
+            "-" if call.post_id is None else str(numbers.get(call.post_id, call.post_id)),
+            call.step,
+            f"{call.model} · {call.effort}",
+            "-" if call.cost_usd is None else f"{call.cost_usd:.4f}",
+            "-" if call.elapsed_seconds is None else f"{call.elapsed_seconds:.0f}",
+            rates,
+            call.failure_kind or "-",
+        )
+        usage.add_row(*(Text(cell) for cell in cells))
+    console.print(usage)
+    total = sum(call.cost_usd or 0.0 for call in outcome.usage)
+    console.print(Text(f"비용 합계(추정) {total:.4f} USD · 실행 폴더: {outcome.run_dir}"))
+    for problem in outcome.select_problems:
+        console.print(Text(f"[선정] {problem}"))
+    if outcome.not_started:
+        console.print(Text(f"[중단] 쓰지 못한 키워드: {', '.join(outcome.not_started)}"))
+    if outcome.error is not None:
+        console.print(Text(outcome.error))
+
+
+def _percent(value: float | None) -> str:
+    # 사용률은 0 ~ 1 — 사람에게는 %
+    return "-" if value is None else f"{value * 100:.0f}%"
+
+
+@app.command()
 def trends(
     topic: Annotated[str | None, typer.Option(help="policy · economy · finance (없으면 전체)")] = None,
     days: Annotated[int, typer.Option(min=1, help="오늘 포함 최근 며칠의 수집 결과")] = 7,
@@ -222,7 +322,8 @@ def db_backup(
     try:
         settings = load_settings()
         target = out or settings.paths.data_dir / "backups" / f"blog-{now_kst():%Y%m%d-%H%M%S}.db"
-        connection = connect(settings.paths.db_file)
+        # 마이그레이션 없이 — 스키마를 올리기 전의 사본을 뜰 수 있게
+        connection = open_existing(settings.paths.db_file)
         try:
             backup_db(connection, target)
         finally:
@@ -247,7 +348,7 @@ def db_export(
     try:
         settings = load_settings()
         target = out or settings.paths.data_dir / "exports" / f"{table}-{now_kst():%Y%m%d-%H%M%S}.{export_format}"
-        connection = connect(settings.paths.db_file)
+        connection = open_existing(settings.paths.db_file)
         try:
             count = export_table(connection, table, "csv" if export_format == "csv" else "json", target)
         finally:

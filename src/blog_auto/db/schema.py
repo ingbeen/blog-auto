@@ -117,6 +117,32 @@ _V2_STATEMENTS = (
 )
 
 
+_V3_STATEMENTS = (
+    # 글 한 편 (07). 끝 상태(DRAFTED · GATE_FAILED · SKIPPED …)가 아니면 중단된 글
+    """
+    CREATE TABLE posts (
+        ID INTEGER PRIMARY KEY,
+        RUN_ID INTEGER NOT NULL REFERENCES runs (ID),
+        KEYWORD_ID INTEGER NOT NULL REFERENCES keywords (ID),
+        FORMAT TEXT NOT NULL,
+        SEARCH_INTENT TEXT NOT NULL,
+        TITLE TEXT,
+        STATUS TEXT NOT NULL,
+        STATUS_REASON TEXT,
+        POST_DIR TEXT NOT NULL,
+        SAVED_AT TEXT,
+        PUBLISHED_URL TEXT,
+        PUBLISHED_AT TEXT,
+        CREATED_AT TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX idx_posts_status ON posts (STATUS)",
+    # 한도 사용률 (0 ~ 1) — stream-json 의 rate_limit_event (DESIGN §4.2)
+    "ALTER TABLE agent_calls ADD COLUMN FIVE_HOUR_UTILIZATION REAL",
+    "ALTER TABLE agent_calls ADD COLUMN SEVEN_DAY_UTILIZATION REAL",
+)
+
+
 def _migrate_to_v1(connection: sqlite3.Connection) -> None:
     for statement in _V1_STATEMENTS:
         connection.execute(statement)
@@ -127,5 +153,10 @@ def _migrate_to_v2(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
-MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (_migrate_to_v1, _migrate_to_v2)
+def _migrate_to_v3(connection: sqlite3.Connection) -> None:
+    for statement in _V3_STATEMENTS:
+        connection.execute(statement)
+
+
+MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (_migrate_to_v1, _migrate_to_v2, _migrate_to_v3)
 SCHEMA_VERSION = len(MIGRATIONS)

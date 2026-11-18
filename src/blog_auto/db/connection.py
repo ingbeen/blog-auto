@@ -30,6 +30,17 @@ def connect(db_file: Path) -> sqlite3.Connection:
     return connection
 
 
+def open_existing(db_file: Path) -> sqlite3.Connection:
+    """있는 DB 를 마이그레이션 없이 연다 — 백업 · 내보내기용. 스키마를 올리기 전의 사본을 뜰 수 있게 한다
+    ([실측] 2026-11-18 백업이 먼저 v3 으로 올림). 없는 파일은 만들지 않는다."""
+    if not db_file.is_file():
+        raise DatabaseError(f"DB 파일이 없습니다: {db_file} → 경로를 확인하거나 blog collect 로 먼저 만드세요")
+    connection = sqlite3.connect(db_file, autocommit=True)
+    connection.row_factory = sqlite3.Row
+    connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+    return connection
+
+
 @contextmanager
 def transaction(connection: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     # IMMEDIATE — 쓰기 잠금을 처음에 잡아, 읽은 뒤 쓰려다 다른 쓰기와 부딪히지 않게

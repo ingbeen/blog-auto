@@ -6,14 +6,15 @@
   tone_md           style_packs/<tone>/tone.md 내용
   format_md         style_packs/<format_pack>/formats/<format>.md 내용
   variation         이번 글의 구성 변주 — formats/variations.toml 에서 축마다 하나씩 코드가 고른 것 ("- 축: 선택" 줄)
+  recent_patterns   최근 내 글의 제목 · 소제목 · 첫 문장 (없으면 "없음")
   sticker_emotions  쓸 수 있는 스티커 감정 키 목록 (비어 있으면 스티커를 쓰지 않는다)
-  chart_data_json   쓸 수 있는 차트 데이터 [{series_id, title, unit, points}]
+  chart_data_json   쓸 수 있는 차트 데이터 [{series_id, title, unit, first_period, last_period, points}]
   table_render      "native" 또는 "image"
   illustration_max  일러스트 최대 개수
   banned_md         agent/rules/banned_phrases.toml 을 사람이 읽기 좋게 펼친 목록
   length_min, length_max   본문 글자 수 범위
-  rewrite_feedback  (재작성일 때만) 검사 실패 사유 목록
-  previous_draft_json  (재작성일 때만) 고칠 앞 초안 (PostDraft)
+  rewrite_feedback  (재작성일 때만) 검사 · 검증에 걸린 사유 목록, 아니면 빈 글자
+  previous_draft_json  (재작성일 때만) 고칠 앞 초안 (PostDraft), 아니면 빈 글자
 출력: PostDraft
 #}
 # 글 작성
@@ -37,11 +38,14 @@
 ## 사실 규칙
 
 - 리서치의 `facts` 와 `sources` 에 있는 것만 쓴다. **새로운 사실을 들여오지 않는다**
-- 숫자·금액·비율·날짜·기간·대상 조건이 든 블록에는 반드시 `source_ids` 를 단다
-- `conflicts` 가 있으면 공식·최신 쪽을 쓰고, 필요하면 "기관 안내 기준"이라고 밝힌다
-- `unverified` 의 내용은 단정하지 않는다
+- 숫자·금액·비율·날짜·기간·대상 조건이 든 블록에는 반드시 `source_ids` 를 단다 — 리서치 `sources` 의 `id` 를 그대로
+- **확인한 범위보다 넓게 말하지 않는다.** 출처 두 곳을 봤으면 "모든 보도", 확인 단계가 하나면 "단계마다"라고 쓰지 않는다
+- `conflicts` 가 있으면 공식·최신 쪽을 사실로 쓰고, 필요하면 "기관 안내 기준"이라고 밝힌다. 다른 쪽은 "일부 기사에는 ~라고 나오지만"처럼 **바로잡을 때만** 쓴다
+- `unverified` 의 내용은 **본문에 넣지 않는 것을 기본**으로 한다 — 주제 정책 「미확인 정보는 공식 발표 뒤에」
+- 확인하지 못한 점을 꼭 말해야 하면 "확인되지 않았다"가 아니라 "이 글에서 확인하지 못했다"로 쓴다 — 미발표로 읽히지 않게. 같은 단서를 글 곳곳에 되풀이하지 않는다
 - 글 안에 기준일을 한 번 이상 밝힌다 (예: "2026년 11월 기준")
-- **출처 목록·링크는 본문에 넣지 않는다.** `source_ids` 와 `sources` 는 검사용이다. 독자에게는 숫자의 근거가 되는 기관을 문장 안에서 자연스럽게 밝힌다 (예: "국세청 안내에 따르면") — 문장마다 붙이지는 않는다
+- **출처 목록·링크는 본문에 넣지 않는다.** `source_ids` 는 검사용이다. 독자에게는 숫자의 근거가 되는 기관을 문장 안에서 자연스럽게 밝힌다 (예: "국세청 안내에 따르면") — 문장마다 붙이지는 않는다
+- 차트 데이터의 수치를 본문 문장에 옮겨 쓰지 않는다 — 본문의 숫자는 리서치에 있는 것만
 
 ## 구조 — 형식 문서를 따른다
 
@@ -69,6 +73,17 @@
 
 1인칭 경험은 지어내지 않는다 (시스템 규칙). 사람다움은 경험담이 아니라 문장의 리듬, 독자의 상황을 짚는 말, 헷갈리는 지점을 먼저 짚어 주는 데서 낸다.
 
+### 최근 내 글과 겹치지 않게
+
+아래는 최근 내 글의 제목 · 소제목 · 첫 문장이다. 같은 꼴 · 같은 말로 시작하지 않는다.
+
+{{ recent_patterns }}
+
+## 모바일에서 읽기 좋게
+
+- 문단은 짧게 — 1 ~ 2문장. 한 문장이 길어지면 나눈다
+- 문단 사이 빈 줄은 프로그램이 넣는다 — 빈 문단 · 빈 블록을 만들지 않는다
+
 ## 블록 사용법
 
 | 블록 | 쓰는 법 |
@@ -79,7 +94,7 @@
 | `table` | 비교·요약. `render` 는 `"{{ table_render }}"` |
 | `quote` | 공식 안내 문구를 짧게 인용할 때만 (`source_ids` 필수, 한 문장 이내). 앞뒤 문장에서 어느 기관의 안내인지 밝힌다 |
 | `divider` | 큰 흐름이 바뀌는 곳 |
-| `image` | `kind: "chart"` 는 아래 차트 데이터가 있을 때만 — `spec` 에 `series_id`. `kind: "illustration"` 은 그림이 이해를 크게 돕는 자리에만, 최대 {{ illustration_max }}개 — `spec` 에 그릴 내용 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지). 제목 카드는 프로그램이 넣는다 |
+| `image` | `kind: "chart"` 는 아래 차트 데이터가 글과 직접 관련 있을 때만 — `spec` 에 목록의 `series_id` 그대로. `kind: "illustration"` 은 그림이 이해를 크게 돕는 자리에만, 최대 {{ illustration_max }}개 — `spec` 에 그릴 내용 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지). 제목 카드는 프로그램이 넣는다 |
 | `sticker` | `emotion` 은 {{ sticker_emotions }} 중에서만. 비어 있으면 쓰지 않는다 |
 | `disclaimer` | finance 형식은 마지막에 필수 |
 

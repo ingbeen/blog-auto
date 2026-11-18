@@ -10,7 +10,7 @@ from blog_auto.db.connection import DatabaseError, connect, schema_version, tran
 from blog_auto.db.keywords import Snapshot, query_trends, save_keyword, upsert_snapshot
 from blog_auto.db.reviews import KeywordReviewRecord, latest_reviews, record_reviews
 from blog_auto.db.runs import ApiCallRecord, count_api_calls, record_api_call
-from blog_auto.db.schema import SCHEMA_VERSION
+from blog_auto.db.schema import MIGRATIONS, SCHEMA_VERSION
 
 NOW = "2026-11-18T10:00:00+09:00"
 
@@ -60,8 +60,39 @@ def test_fresh_db_is_migrated_with_wal(tmp_path: Path) -> None:
         "indicators",
         "agent_calls",
         "keyword_reviews",
+        "posts",
     } <= tables
     assert mode == "wal"
+
+
+def test_v2_db_gains_posts_and_rate_limit_columns_keeping_rows(tmp_path: Path) -> None:
+    """06 에서 만든 v2 DB 는 열 때 v3 이 덧붙고, 이미 쌓인 행은 그대로다 — 기존 마이그레이션은 다시 돌지 않는다.
+
+    Given: v1 · v2 마이그레이션만 돈 DB 에 agent_calls 한 행 (06 의 기록)
+    When: connect 하면
+    Then: user_version 3, posts 테이블이 생기고, 그 행은 남고 새 사용률 칸은 NULL
+    """
+    path = tmp_path / "blog.db"
+    old = sqlite3.connect(path, autocommit=True)
+    for migration in MIGRATIONS[:2]:
+        migration(old)
+    old.execute("PRAGMA user_version = 2")
+    old.execute(
+        "INSERT INTO agent_calls (STEP, SESSION_ID, CREATED_AT) VALUES ('KEYWORD_REVIEW', 's-06', '2026-11-18')"
+    )
+    old.close()
+
+    opened = connect(path)
+    version = schema_version(opened)
+    tables = {row[0] for row in opened.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    row = opened.execute(
+        "SELECT STEP, FIVE_HOUR_UTILIZATION, SEVEN_DAY_UTILIZATION FROM agent_calls WHERE SESSION_ID = 's-06'"
+    ).fetchone()
+    opened.close()
+
+    assert version == 3
+    assert "posts" in tables
+    assert tuple(row) == ("KEYWORD_REVIEW", None, None)
 
 
 def test_reopening_keeps_data_and_version(tmp_path: Path) -> None:
@@ -244,6 +275,25 @@ def test_trends_filter_topic_status_and_since(connection: sqlite3.Connection) ->
     rows = query_trends(connection, since="2026-11-17", topic="ECONOMY", status="NEW", limit=10)
 
     assert [row.keyword for row in rows] == ["경제A"]
+
+
+def test_trends_carry_keyword_id(connection: sqlite3.Connection) -> None:
+    """조회 결과는 키워드 ID 를 함께 준다 — 선정 단계가 후보를 id 로 돌려받는다 (D95).
+
+    Given: 두 키워드의 스냅샷
+    When: 조회하면
+    Then: 행마다 그 키워드를 저장할 때 받은 ID
+    """
+    ids = {
+        name: save_keyword(connection, keyword=name, topic="POLICY", exclusion_reason=None, now=NOW)
+        for name in ("근로장려금", "연말정산")
+    }
+    for keyword_id in ids.values():
+        upsert_snapshot(connection, _snapshot(keyword_id, "2026-11-18", 1.0))
+
+    rows = query_trends(connection, since="2026-11-18", topic=None, status=None, limit=10)
+
+    assert {row.keyword: row.keyword_id for row in rows} == ids
 
 
 def test_ai_review_can_reassign_topic(connection: sqlite3.Connection) -> None:

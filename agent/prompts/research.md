@@ -5,6 +5,7 @@
   format            policy / economy / finance
   search_intent     선정 단계의 검색 의도 (독자의 검색 질문 하나)
   official_domains  공식 출처로 인정하는 도메인 목록
+  retry_feedback    (다시 할 때만) 앞 리서치가 검사에 걸린 사유 목록, 아니면 빈 글자
 출력: Research
 #}
 # 리서치
@@ -14,6 +15,12 @@
 - 키워드: {{ keyword }}
 - 형식: {{ format }}
 - 검색 의도(독자의 검색 질문): {{ search_intent }}
+{% if retry_feedback %}
+
+## 다시 하는 리서치 — 앞 리서치가 아래 사유로 검사에 걸렸다. 모두 해결한다
+
+{{ retry_feedback }}
+{% endif %}
 
 ## 방법
 

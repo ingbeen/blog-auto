@@ -71,7 +71,6 @@ def probe_isolation(
             claude_path=launch.claude_path,
             schema=_Ack.model_json_schema(),
             session_id=uuid.uuid4(),
-            output_format="stream-json",
         )
         run = runner(args, env=launch.env, stdin=PROBE_PROMPT, cwd=agent.cwd, timeout_seconds=PROBE_TIMEOUT_SECONDS)
     except OSError as exc:

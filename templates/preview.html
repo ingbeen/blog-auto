@@ -1,0 +1,100 @@
+{#
+미리보기 — 사람이 검토하는 글 패키지 (DESIGN §7.5). 에디터와 비슷하게 보이게만 하고, 임시저장의 입력은 post.json 이다.
+변수:
+  post               글 패키지 (PostPackage 를 JSON 꼴로)
+  format_label       형식 꼬리표 (예: 정책 정보)
+  should_fix         AI 검증이 「고치면 낫다」로 낸 것 — 사람이 본다
+  dismissed_numbers  숫자 대조에 걸렸지만 AI 가 관용 표현 · 글 구성으로 넘긴 숫자
+  notes              검사 응답 문제 · 검증 실패 경고 · 빼고 조립한 블록
+  rewrites           재작성 횟수
+문단 사이 빈 줄(D37)은 조립 · 임시저장이 넣는다 — 여기서는 문단 간격으로 흉내 낸다. 폭은 모바일(390px)이 기본.
+#}
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>미리보기 — {{ post.title }}</title>
+<style>
+body { margin: 0; padding: 24px 16px; background: #EEF0F3; color: #222222; line-height: 1.8;
+       font-family: -apple-system, "Apple SD Gothic Neo", sans-serif; }
+.page { margin: 0 auto 24px; padding: 20px; background: #FFFFFF; border-radius: 8px; }
+.mobile .page { max-width: 390px; }
+.desktop .page { max-width: 720px; }
+.switch { text-align: center; margin-bottom: 12px; }
+.switch button { padding: 6px 14px; border: 1px solid #999999; border-radius: 999px; background: #FFFFFF; }
+.review { font-size: 14px; color: #444444; line-height: 1.6; }
+.review h2 { font-size: 16px; margin: 16px 0 6px; }
+.review ul { padding-left: 20px; margin: 0; }
+.warn li { color: #A33A00; }
+.post h1 { font-size: 24px; line-height: 1.4; }
+.post h2 { font-size: 20px; margin-top: 36px; }
+.post p { margin: 0 0 1.6em; }
+.post .center { text-align: center; }
+.post img { max-width: 100%; display: block; margin: 0 auto 1.6em; }
+.post table { border-collapse: collapse; width: 100%; margin-bottom: 0.6em; font-size: 15px; }
+.post th, .post td { border: 1px solid #333333; padding: 6px 8px; }
+.post blockquote { margin: 0 0 1.6em; padding: 4px 16px; border-left: 4px solid #CCCCCC; color: #555555; }
+.post hr { margin: 2em 0; }
+.post .caption { font-size: 13px; color: #777777; text-align: center; }
+.post .sticker { color: #999999; }
+.post .disclaimer { font-size: 13px; color: #777777; }
+</style>
+</head>
+<body class="mobile">
+<div class="switch">
+  <button type="button" onclick="document.body.className='mobile'">모바일 폭</button>
+  <button type="button" onclick="document.body.className='desktop'">PC 폭</button>
+</div>
+
+<section class="page review">
+  <p><b>{{ format_label }}</b> · {{ post.keyword }} · 검색 의도: {{ post.search_intent }} · 재작성 {{ rewrites }}회</p>
+  {% if should_fix %}
+  <h2>AI 검증 — 고치면 나은 것 {{ should_fix | length }}건</h2>
+  <ul class="warn">{% for item in should_fix %}<li>{{ item }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if dismissed_numbers %}
+  <h2>AI 가 넘긴 숫자 {{ dismissed_numbers | length }}건 — 맞는지 확인하세요</h2>
+  <ul class="warn">{% for item in dismissed_numbers %}<li>{{ item }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if notes %}
+  <h2>알림</h2>
+  <ul class="warn">{% for item in notes %}<li>{{ item }}</li>{% endfor %}</ul>
+  {% endif %}
+  <h2>요약 (알림용)</h2>
+  <p>{{ post.summary }}</p>
+  <h2>제목 후보</h2>
+  <ul>{% for item in post.title_candidates %}<li>{{ item }}</li>{% endfor %}</ul>
+  <h2>태그</h2>
+  <p>{{ post.tags | join(", ") }}</p>
+  <h2>구성 변주</h2>
+  <ul>{% for name, choice in post.variation.items() %}<li>{{ name }}: {{ choice }}</li>{% endfor %}</ul>
+  <h2>출처 (본문에는 보이지 않음)</h2>
+  <ul>{% for source in post.sources %}<li>{{ source.id }} · {{ source.publisher }} · <a href="{{ source.url }}">{{ source.title }}</a>{% if source.published_at %} ({{ source.published_at }}){% endif %}</li>{% endfor %}</ul>
+</section>
+
+<article class="page post">
+  <h1>{{ post.title }}</h1>
+  <img src="{{ post.images.title_card }}" alt="제목 카드">
+  {% for block in post.blocks %}{% set key = loop.index0 | string %}
+  {% if block.type == "heading" %}<h2>{{ block.text }}</h2>
+  {% elif block.type == "paragraph" %}
+    {% for line in block.text.split("\n") if line.strip() %}<p{% if block.align == "center" %} class="center"{% endif %}>{{ line }}</p>{% endfor %}
+  {% elif block.type == "list" %}
+    {% set tag = "ol" if block.ordered else "ul" %}<{{ tag }}>{% for item in block["items"] %}<li>{{ item }}</li>{% endfor %}</{{ tag }}>
+  {% elif block.type == "quote" %}<blockquote>{{ block.text }}</blockquote>
+  {% elif block.type == "divider" %}<hr>
+  {% elif block.type == "table" and key in post.images %}<img src="{{ post.images[key] }}" alt="표">
+  {% elif block.type == "table" %}
+    <table><tr>{% for cell in block.headers %}<th>{{ cell }}</th>{% endfor %}</tr>
+    {% for row in block.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</table>
+    {% if block.caption %}<p class="caption">{{ block.caption }}</p>{% endif %}
+  {% elif block.type == "image" %}<img src="{{ post.images[key] }}" alt="{{ block.alt }}">
+    {% if block.caption %}<p class="caption">{{ block.caption }}</p>{% endif %}
+  {% elif block.type == "sticker" %}<p class="sticker">[스티커: {{ block.emotion }}]</p>
+  {% elif block.type == "disclaimer" %}
+    {% for line in block.text.split("\n") if line.strip() %}<p class="disclaimer">{{ line }}</p>{% endfor %}
+  {% endif %}{% endfor %}
+</article>
+</body>
+</html>

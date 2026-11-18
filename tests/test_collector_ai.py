@@ -9,13 +9,13 @@ from typing import Any, get_args
 
 import pytest
 
+from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.invoke import RunOutput
 from blog_auto.agent.prompts import render_prompt
 from blog_auto.clock import KST
 from blog_auto.collector.ai import (
     REJECT_REASONS,
-    AgentStepError,
     ClaudeKeywordAgent,
     KeywordReview,
     NewsKeyword,
@@ -238,7 +238,7 @@ def test_review_call_is_recorded_with_usage(
     assert review.keep == ["k0"]
     assert (row["STEP"], row["MODEL"], row["COST_USD"], row["INPUT_TOKENS"], row["FAILURE_KIND"]) == (
         "KEYWORD_REVIEW",
-        "claude-sonnet-5-5",
+        "claude-opus-5-5",
         pytest.approx(0.02),
         1200,
         None,

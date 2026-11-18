@@ -1,0 +1,204 @@
+"""글 모양 검사 — 블록 순서 · 빈 블록 · 표 · 고지문 · 일러스트 · 차트 · 스티커 · 길이 (DESIGN §7.3)."""
+
+from typing import Any
+
+import pytest
+
+from blog_auto.config import Topic
+from blog_auto.gates.structure import body_length, check_block_order, check_structure
+from blog_auto.models import (
+    Block,
+    DisclaimerBlock,
+    DividerBlock,
+    HeadingBlock,
+    ImageBlock,
+    ListBlock,
+    ParagraphBlock,
+    PostDraft,
+    StickerBlock,
+    TableBlock,
+)
+
+
+def _p(text: str = "문단", align: str = "left") -> ParagraphBlock:
+    return ParagraphBlock.model_validate({"type": "paragraph", "text": text, "align": align, "source_ids": []})
+
+
+def _h(text: str = "소제목") -> HeadingBlock:
+    return HeadingBlock(type="heading", text=text)
+
+
+def _table(render: str = "native", rows: list[list[str]] | None = None) -> TableBlock:
+    return TableBlock.model_validate(
+        {
+            "type": "table",
+            "headers": ["항목", "내용"],
+            "rows": rows if rows is not None else [["대상", "청년"]],
+            "caption": None,
+            "render": render,
+            "source_ids": [],
+        }
+    )
+
+
+def _image(kind: str = "illustration", spec: str = "신청 절차 3단계") -> ImageBlock:
+    return ImageBlock.model_validate({"type": "image", "kind": kind, "spec": spec, "alt": "그림", "caption": None})
+
+
+DIVIDER = DividerBlock(type="divider")
+LIST = ListBlock(type="list", items=["하나", "둘"], ordered=True, source_ids=[])
+DISCLAIMER = DisclaimerBlock(type="disclaimer", text="투자를 권유하지 않습니다.")
+
+
+def _draft(blocks: list[Block]) -> PostDraft:
+    return PostDraft(title="t", title_candidates=[], tags=[], summary="s", blocks=blocks)
+
+
+def _check(draft: PostDraft, fmt: Topic = "policy", **overrides: Any) -> list[str]:
+    options: dict[str, Any] = {
+        "illustration_max": 1,
+        "chart_series": ("base_rate",),
+        "sticker_emotions": (),
+        "length_min": 1,
+        "length_max": 10_000,
+    }
+    options.update(overrides)
+    return check_structure(draft, fmt=fmt, **options)
+
+
+def test_tested_editor_shapes_pass() -> None:
+    """에디터에서 시험한 모양만으로 된 글은 통과한다.
+
+    Given: 문단 → 소제목 → 문단 → 표 → 문단 → 구분선 → 소제목 → 문단 → 일러스트 → 목록 → 문단 → 구분선 → 문단 → 고지문
+    When: finance 형식으로 검사하면
+    Then: 사유 없음
+    """
+    blocks: list[Block] = [_p(), _h(), _p(), _table(), _p(), DIVIDER, _h(), _p(), _image(), LIST, _p(), DIVIDER, _p()]
+
+    assert _check(_draft([*blocks, DISCLAIMER]), "finance") == []
+
+
+@pytest.mark.parametrize(
+    ("blocks", "index"),
+    [
+        ([_h(), _p()], 0),
+        ([_p(), _table(), _h()], 1),
+        ([_p(), LIST, _p(align="center")], 1),
+        ([_p(), _h(), DIVIDER, _p()], 2),
+        ([_p(), DIVIDER], 1),
+        ([_p(), _h(), _image()], 2),
+        ([_p(align="center"), _image()], 1),
+        ([_p(), _h(), _table(render="image"), _p()], 2),
+    ],
+    ids=[
+        "first_is_heading",
+        "table_then_heading",
+        "list_then_centered",
+        "divider_after_heading",
+        "divider_last",
+        "image_after_heading",
+        "image_after_centered",
+        "image_table_after_heading",
+    ],
+)
+def test_untested_shapes_fail_at_their_block(blocks: list[Block], index: int) -> None:
+    """에디터에서 시험하지 않은 모양은 그 블록 번호로 실패한다 (write.md 「블록을 놓는 순서」).
+
+    Given: 순서 규칙을 하나씩 어긴 블록 목록
+    When: 순서를 검사하면
+    Then: 어긴 블록 번호가 사유에 있다
+    """
+    reasons = check_block_order(blocks)
+
+    assert any(reason.startswith(f"블록 {index}(") for reason in reasons)
+
+
+def test_finance_needs_disclaimer_last() -> None:
+    """재테크 글은 마지막 블록이 고지문이어야 하고, 다른 형식은 그 조건이 없다 (D06).
+
+    Given: 고지문이 없는 같은 글
+    When: finance · economy 로 검사하면
+    Then: finance 만 실패
+    """
+    draft = _draft([_p(), _h(), _p()])
+
+    assert any("고지문" in reason for reason in _check(draft, "finance"))
+    assert _check(draft, "economy") == []
+
+
+def test_illustrations_up_to_the_limit() -> None:
+    """경계: 일러스트는 상한 개수까지만.
+
+    Given: 일러스트 2개인 글
+    When: 상한 2 · 1 로 검사하면
+    Then: 2 는 통과, 1 은 실패
+    """
+    draft = _draft([_p(), _image(), _p(), _image(), _p()])
+
+    assert _check(draft, illustration_max=2) == []
+    assert any("일러스트가 2개" in reason for reason in _check(draft, illustration_max=1))
+
+
+def test_chart_must_use_offered_series() -> None:
+    """차트는 넘겨 준 차트 데이터의 series_id 로만 — 모델이 지어낸 데이터로 그리지 않게.
+
+    Given: base_rate 차트와 usd_krw 차트, 넘겨 준 것은 base_rate 뿐
+    When: 검사하면
+    Then: usd_krw 블록만 실패
+    """
+    draft = _draft([_p(), _image("chart", "base_rate"), _p(), _image("chart", "usd_krw"), _p()])
+
+    reasons = _check(draft)
+
+    assert len(reasons) == 1
+    assert "usd_krw" in reasons[0]
+
+
+def test_sticker_needs_a_mapped_emotion() -> None:
+    """스티커는 매핑된 감정만 — 매핑이 비면 스티커를 쓸 수 없다.
+
+    Given: 스티커 「반가움」이 든 글
+    When: 쓸 수 있는 감정이 없을 때 · 「반가움」이 있을 때 검사하면
+    Then: 앞만 실패
+    """
+    draft = _draft([_p(), StickerBlock(type="sticker", emotion="반가움"), _p()])
+
+    assert len(_check(draft, sticker_emotions=())) == 1
+    assert _check(draft, sticker_emotions=("반가움",)) == []
+
+
+@pytest.mark.parametrize(
+    ("block", "word"),
+    [
+        (_p("   \n "), "글자가 없습니다"),
+        (ListBlock(type="list", items=["하나", " "], ordered=False, source_ids=[]), "빈 목록"),
+        (_table(rows=[["대상"]]), "칸 수"),
+        (_table(rows=[]), "칸 수"),
+    ],
+    ids=["blank_paragraph", "blank_item", "short_row", "no_rows"],
+)
+def test_empty_blocks_and_ragged_tables_fail(block: Block, word: str) -> None:
+    """경계: 빈 문단 · 빈 목록 항목 · 칸 수가 머리행과 다른 표 · 행 없는 표는 실패다.
+
+    Given: 그런 블록 하나 (앞뒤는 문단)
+    When: 검사하면
+    Then: 그 사유
+    """
+    reasons = _check(_draft([_p(), block, _p()]))
+
+    assert any(word in reason for reason in reasons)
+
+
+def test_body_length_excludes_tables_and_images() -> None:
+    """본문 길이는 표 · 이미지 캡션을 빼고 공백을 포함해 센다 — 범위의 양 끝은 통과.
+
+    Given: 문단 「가나 다」(4자) · 표 · 문단 「라」(1자) · 캡션 있는 이미지
+    When: 길이를 재고 5 ~ 5 · 6 ~ 9 로 검사하면
+    Then: 길이 5, 앞은 통과, 뒤는 실패
+    """
+    image = ImageBlock(type="image", kind="illustration", spec="그림", alt="a", caption="캡션은 세지 않음")
+    draft = _draft([_p("가나 다"), _table(), _p("라"), image])
+
+    assert body_length(draft) == 5
+    assert _check(draft, length_min=5, length_max=5) == []
+    assert any("본문이 5자" in reason for reason in _check(draft, length_min=6, length_max=9))

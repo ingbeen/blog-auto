@@ -1,7 +1,7 @@
 {#
 변수:
   description   그릴 내용 (작성 단계의 illustration_requests 한 줄)
-  width, height 캔버스 크기 (예: 960, 540)
+  width, height  캔버스 크기 (예: 960, 540)
   palette       쓸 수 있는 색 목록 (HEX)
   font_family   번들 폰트 이름 (예: Pretendard)
 출력: Illustration {svg, alt}

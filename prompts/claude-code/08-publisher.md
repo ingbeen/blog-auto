@@ -4,6 +4,17 @@
 
 `CLAUDE.md` (절대 규칙), `docs/DESIGN.md` §7.6, `docs/POC.md` P5~P9 · P11, `poc/editor_notes.md`, `docs/DECISIONS.md` D62·D63·D45·D37·D41
 
+## 07 에서 넘어온 것
+
+- **실제 글 패키지는 1개뿐이다** — `runs/20261118-2132-9309/post-01-k34/` (「종합소득세중간예납」 · policy, D98). 아래 완료 기준의 「글 패키지 3개」는 08 을 시작할 때 나에게 묻는다 — 표본을 더 만들지(1편에 5시간 한도 약 21%p), 1개로 할지
+- **`post.json` 계약**: `docs/DESIGN.md` §7.5 · §8, 정본은 `src/blog_auto/models.py` 의 `PostPackage`
+  - `images` 는 블록 번호 → PNG 상대 경로, 제목 카드는 `title_card`(본문 맨 앞 첫 이미지 = 「대표」). 번호는 그리지 못한 일러스트 블록을 뺀 뒤의 번호다
+  - 「AI 활용 설정」(D41)은 `image` 블록 중 `kind == "illustration"` 만 켠다
+  - 표는 `render == "native"` 가 기본(에디터 표), `"image"` 면 이미지로 넣는다
+- **블록 순서 규칙이 두 벌이 되지 않게**: 07 의 검사 `src/blog_auto/gates/structure.py` 의 `check_block_order` 가 「에디터에서 시험한 모양」을 이미 강제한다. 08 의 동작 계획(`editor_plan`)이 받아들이는 모양과 같은 규칙이니, 한쪽을 바꾸면 다른 쪽도 같이 바뀌게 한 곳에 두는 방법을 계획에 넣는다
+- **`blog write` 에 저장 연결**: `src/blog_auto/writer/command.py` 의 `run_write` 가 DRAFTED 글을 돌려준다. `posts` 는 v3 에 이미 있고(`SAVED_AT` 칸 포함), 상태에 SAVED · SAVE_FAILED 를 더한다(DESIGN §6.1). CLI 의 「--no-save 필수」 거부(`src/blog_auto/cli.py` `write`)를 푼다
+- 미리보기(`templates/preview.html`)는 문단 사이 빈 줄을 흉내만 낸다 — 실제로 넣는 모양은 08 에서 정한다(D37)
+
 ## 최우선 규칙
 
 03 단계와 같다. **발행 계열 버튼 금지, 모든 클릭은 `safe_click`, 불확실한 버튼은 누르지 말고 묻기, 로그인·캡차·보안 확인이면 즉시 중단.**

@@ -6,7 +6,6 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import httpx
@@ -110,7 +109,6 @@ def run_collect(
             command=COMMAND_COLLECT,
             trigger_type=trigger_type,
             started_at=iso(started),
-            cli_version=_cli_version(),
         )
         run_log.event("collect", "start", run_key=run_key, trigger_type=trigger_type)
         summary: CollectSummary | None = None
@@ -219,10 +217,3 @@ def _required(settings: Settings, name: str) -> SecretStr:
 def _count_by(connection: sqlite3.Connection, query: str, run_id: int) -> dict[str, int]:
     rows = connection.execute(query, (run_id,)).fetchall()
     return {str(row[0]): int(row[1]) for row in sorted(rows, key=lambda row: str(row[0]))}
-
-
-def _cli_version() -> str | None:
-    try:
-        return version("blog-auto")
-    except PackageNotFoundError:
-        return None

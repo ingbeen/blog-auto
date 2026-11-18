@@ -76,6 +76,7 @@ class RunConfig(_Section):
     daily_drafts: NonNegativeInt
     schedule_time: time
     max_rewrites: NonNegativeInt
+    max_research_reruns: NonNegativeInt
     other_max_retries: NonNegativeInt
     backup_weekday: Weekday
     candidate_multiplier: PositiveInt
@@ -102,6 +103,7 @@ class AgentStepsConfig(_Section):
     research: StepConfig
     write: StepConfig
     rewrite: StepConfig
+    factcheck: StepConfig
     illustration: StepConfig
     news_keywords: StepConfig
     keyword_review: StepConfig
@@ -142,6 +144,8 @@ class EcosSeriesConfig(_Section):
     item_code: NonEmptyStr
     cycle: EcosCycle
     lookback: PositiveInt
+    # 차트 모양 — 정해진 날에만 바뀌는 값(기준금리)은 계단, 매일 움직이는 값은 선
+    chart_style: Literal["line", "step"]
 
 
 class CollectorConfig(_Section):
@@ -186,6 +190,9 @@ class WriterConfig(_Section):
     length_max: PositiveInt
     illustration_max: NonNegativeInt
     official_domains: tuple[str, ...]
+    select_candidate_days: PositiveInt
+    select_recent_days: PositiveInt
+    avoid_recent_count: NonNegativeInt
 
     @model_validator(mode="after")
     def _check_length_range(self) -> Self:

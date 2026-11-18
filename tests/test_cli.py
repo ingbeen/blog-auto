@@ -1,7 +1,9 @@
 """`blog` 명령 — doctor 는 점검 결과대로 종료 코드를 내고, chrome login 은 전용 프로필 크롬을 연다.
-trends 는 DB 의 후보를 보여 주고, db export 는 파일을 쓰고, collect 는 빠진 키를 알려 준다."""
+trends 는 DB 의 후보를 보여 주고, db export 는 파일을 쓰고, collect 는 빠진 키를 알려 주고,
+write 는 잘못된 옵션을 거부하고 결과(미리보기 · 검토 · 사용량)를 보여 준다."""
 
 import json
+import sqlite3
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +17,11 @@ from blog_auto.clock import KST
 from blog_auto.config import BrowserConfig, Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
+from blog_auto.db.runs import AgentCallUsage
+from blog_auto.db.schema import MIGRATIONS
 from blog_auto.doctor import CheckResult, Status
+from blog_auto.writer.command import WriteOutcome, WriteRequest
+from blog_auto.writer.post import PostOutcome
 
 runner = CliRunner()
 
@@ -216,3 +222,141 @@ def test_collect_reports_missing_keys(db_settings: Settings) -> None:
     assert result.exit_code == 1
     assert "NAVER_CLIENT_ID" in result.output
     assert "docs/SETUP.md" in result.output
+
+
+# ---------------------------------------------------------------- blog write
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["write", "--keyword", "근로장려금"], "--no-save"),
+        (["write", "--keyword", "근로장려금", "--pick", "2", "--no-save"], "하나만"),
+        (["write", "--no-save"], "하나만"),
+        (["write", "--pick", "2", "--format", "policy", "--no-save"], "--keyword 와 함께"),
+        (["write", "--keyword", "근로장려금", "--format", "news", "--no-save"], "--keyword 와 함께"),
+    ],
+    ids=["no_save_missing", "both_modes", "no_mode", "format_with_pick", "unknown_format"],
+)
+def test_write_refuses_bad_options_before_running(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str], message: str
+) -> None:
+    """잘못된 옵션은 실행 전에 거부한다 — 임시저장은 08 단계 전이라 --no-save 필수, 키워드 · 편수는 둘 중 하나.
+
+    Given: 옵션을 하나씩 어긴 명령
+    When: blog write 를 부르면
+    Then: 종료 코드 2, 고칠 방법, 글 작성은 시작하지 않음
+    """
+    monkeypatch.setattr(cli, "run_write", lambda *args, **kwargs: pytest.fail("실행되면 안 됨"))
+
+    result = runner.invoke(cli.app, args)
+
+    assert result.exit_code == 2
+    assert message in result.output
+
+
+def test_write_prints_preview_review_and_usage(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """결과에 미리보기 경로 · 사람이 볼 검증 항목 · 단계별 사용량(사용률은 %)이 나오고 종료 코드는 실행 결과다.
+
+    Given: 글 1편이 DRAFTED 인 실행 결과 (미리보기 파일 있음), 단계 호출 2번
+    When: blog write --keyword 근로장려금 --format policy --no-save
+    Then: 종료 코드 0, 요청이 그대로 넘어감, 출력에 미리보기 경로 · [검토] 항목 · 「21% · 44%」
+    """
+    post_dir = tmp_path / "runs" / "20261118-0900-abcd" / "post-01-k7"
+    post_dir.mkdir(parents=True)
+    (post_dir / "preview.html").write_text("<html></html>", encoding="utf-8")
+    post = PostOutcome(
+        number=1,
+        keyword="근로장려금",
+        format="policy",
+        post_id=7,
+        post_dir=post_dir,
+        status="DRAFTED",
+        reason=None,
+        title="근로장려금 신청 정리",
+        failure=None,
+        rewrites=0,
+        should_fix=("[검증 · misleading] 블록 2: 「모두」 — 두 곳만 → 줄이기",),
+        notes=(),
+    )
+    usage = [
+        AgentCallUsage(None, "SELECT", "claude-opus-5-5", "high", 0.05, 10.0, 0.2, 0.44, None),
+        AgentCallUsage(7, "RESEARCH", "claude-opus-5-5", "high", 2.1, 160.0, 0.21, 0.44, None),
+    ]
+    received: list[WriteRequest] = []
+
+    def fake_run(settings: Settings, request: WriteRequest, **kwargs: object) -> WriteOutcome:
+        received.append(request)
+        return WriteOutcome(
+            run_key="20261118-0900-abcd", run_dir=post_dir.parent, exit_code=0, posts=[post], usage=usage
+        )
+
+    monkeypatch.setattr(cli, "run_write", fake_run)
+
+    result = runner.invoke(
+        cli.app, ["write", "--keyword", "근로장려금", "--format", "policy", "--no-save"], env={"COLUMNS": "200"}
+    )
+
+    assert result.exit_code == 0
+    assert received == [WriteRequest(keyword="근로장려금", pick=1, fmt="policy", tone=None)]
+    assert str(post_dir / "preview.html") in result.output.replace("\n", "")
+    assert "[검토] [검증 · misleading]" in result.output
+    assert "21% · 44%" in result.output
+
+
+def test_db_backup_does_not_migrate_before_copying(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """백업은 스키마를 올리지 않고 지금 상태 그대로 뜬다 — 「스키마를 올리기 전에 백업」이 되게 ([실측] 2026-11-18).
+
+    Given: v1 · v2 마이그레이션만 돈 DB (키워드 한 행)
+    When: blog db backup --out 을 부르면
+    Then: 종료 코드 0, 원본과 사본 모두 user_version 2, 사본에 그 행
+    """
+    db_file = tmp_path / "data" / "blog.db"
+    db_file.parent.mkdir()
+    old = sqlite3.connect(db_file, autocommit=True)
+    for migration in MIGRATIONS[:2]:
+        migration(old)
+    old.execute("PRAGMA user_version = 2")
+    old.execute(
+        "INSERT INTO keywords (KEYWORD, TOPIC, STATUS, FIRST_SEEN_AT, UPDATED_AT)"
+        " VALUES ('연말정산', 'POLICY', 'NEW', '2026-11-18', '2026-11-18')"
+    )
+    old.close()
+    loaded = load_settings(write_config({'db_file = "data/blog.db"': f'db_file = "{db_file}"'}), tmp_path / ".env")
+    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
+    out = tmp_path / "backup.db"
+
+    result = runner.invoke(cli.app, ["db", "backup", "--out", str(out)])
+
+    versions = []
+    for path in (db_file, out):
+        opened = sqlite3.connect(path)
+        versions.append(opened.execute("PRAGMA user_version").fetchone()[0])
+        if path == out:
+            assert opened.execute("SELECT KEYWORD FROM keywords").fetchall() == [("연말정산",)]
+        opened.close()
+    assert result.exit_code == 0
+    assert versions == [2, 2]
+
+
+def test_db_backup_of_missing_db_is_refused(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """경계: DB 파일이 없으면 빈 DB 를 만들어 백업하지 않고 알린다.
+
+    Given: 없는 DB 경로
+    When: blog db backup 을 부르면
+    Then: 종료 코드 1, DB 파일은 여전히 없음
+    """
+    db_file = tmp_path / "data" / "blog.db"
+    loaded = load_settings(write_config({'db_file = "data/blog.db"': f'db_file = "{db_file}"'}), tmp_path / ".env")
+    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
+
+    result = runner.invoke(cli.app, ["db", "backup", "--out", str(tmp_path / "backup.db")])
+
+    assert result.exit_code == 1
+    assert not db_file.exists()
