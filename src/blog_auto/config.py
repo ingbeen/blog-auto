@@ -273,6 +273,15 @@ class NotifyConfig(_Section):
     weekend_quiet: tuple[time, time]
     holidays_country: str
 
+    @field_validator("weekday_quiet", "weekend_quiet")
+    @classmethod
+    def _check_quiet(cls, value: tuple[time, time]) -> tuple[time, time]:
+        # 자정을 넘는 구간(22:00 ~ 08:00)은 받지 않음 — 어느 날의 평일 · 주말 기준을 쓸지 정하지 않았다
+        start, end = value
+        if start >= end:
+            raise ValueError(f"무음 구간은 시작({start:%H:%M})이 끝({end:%H:%M})보다 앞이어야 합니다")
+        return value
+
 
 class MonitorConfig(_Section):
     min_age_days: NonNegativeInt

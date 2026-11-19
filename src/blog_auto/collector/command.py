@@ -96,7 +96,6 @@ def run_collect(
     agent_factory: AgentFactory | None = None,
 ) -> CollectOutcome:
     require_collect_keys(settings)
-    make_agent = agent_factory or claude_agent_factory(settings)
     secrets = settings.secret_values()
     connection = connect(settings.paths.db_file)
     try:
@@ -115,9 +114,16 @@ def run_collect(
         error: str | None = None
         exit_code = 1
         try:
-            agent = make_agent(connection, run_id, run_log)
-            summary, error = _collect(
-                settings, connection, run_id, run_log, transport, now, sleep, phrase_source, agent
+            summary, error = collect_in_run(
+                settings,
+                connection,
+                run_id,
+                run_log,
+                transport=transport,
+                now=now,
+                sleep=sleep,
+                phrase_source=phrase_source,
+                agent_factory=agent_factory,
             )
             exit_code = 0 if error is None else 1
         except BaseException as exc:
@@ -153,6 +159,23 @@ def run_collect(
         )
     finally:
         connection.close()
+
+
+def collect_in_run(
+    settings: Settings,
+    connection: sqlite3.Connection,
+    run_id: int,
+    run_log: RunLog,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    now: Callable[[], datetime] = now_kst,
+    sleep: Callable[[float], None] = time.sleep,
+    phrase_source: Callable[[], PhraseSource] = PhraseExtractor,
+    agent_factory: AgentFactory | None = None,
+) -> tuple[CollectSummary | None, str | None]:
+    """열린 실행 기록 안에서 수집한다 — `blog run` 도 이것을 부른다. 돌려주는 오류는 API 인증 실패뿐이다."""
+    agent = (agent_factory or claude_agent_factory(settings))(connection, run_id, run_log)
+    return _collect(settings, connection, run_id, run_log, transport, now, sleep, phrase_source, agent)
 
 
 def _collect(

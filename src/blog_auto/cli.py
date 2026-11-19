@@ -22,9 +22,29 @@ from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Topic, load_settings
 from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
 from blog_auto.db.maintenance import backup as backup_db
-from blog_auto.db.maintenance import export_table
+from blog_auto.db.maintenance import backup_path, export_table
+from blog_auto.lock import LockError, lock_path, run_lock
+from blog_auto.notify.message import trial_message
+from blog_auto.notify.quiet import quiet_window
+from blog_auto.notify.telegram import NotifyError, telegram_sender
 from blog_auto.publisher.command import run_save
 from blog_auto.publisher.save import SaveReport
+from blog_auto.run import RunOutcome, RunRequest, run_pipeline
+from blog_auto.schedule import (
+    PLIST_FILE_NAME,
+    STDERR_LOG_NAME,
+    STDOUT_LOG_NAME,
+    ScheduleError,
+    ScheduleStatus,
+    build_plist,
+    gui_domain,
+    launch_agents_dir,
+    run_command,
+    schedule_paths,
+)
+from blog_auto.schedule import install as install_schedule
+from blog_auto.schedule import remove as remove_schedule
+from blog_auto.schedule import status as schedule_status
 from blog_auto.style.command import ExtractRequest, run_analyze, run_extract, run_sticker_check
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
 from blog_auto.writer.drafting import STYLE_PACKS_DIR
@@ -36,10 +56,15 @@ db_app = typer.Typer(no_args_is_help=True, help="DB 백업 · 내보내기")
 app.add_typer(db_app, name="db")
 style_app = typer.Typer(no_args_is_help=True, help="스타일 팩 — 남의 글 추출 · 분석")
 app.add_typer(style_app, name="style")
+notify_app = typer.Typer(no_args_is_help=True, help="텔레그램 알림")
+app.add_typer(notify_app, name="notify")
+schedule_app = typer.Typer(no_args_is_help=True, help="launchd 예약 실행 (매일 설정의 run.schedule_time)")
+app.add_typer(schedule_app, name="schedule")
 
 TOPICS = ("policy", "economy", "finance")
 STATUSES = ("NEW", "USED", "SKIPPED", "EXCLUDED", "ALL")
 EXPORT_FORMATS = ("csv", "json")
+TRIGGERS = ("manual", "schedule")
 
 _STATUS_STYLES = {
     doctor_checks.Status.OK: "green",
@@ -98,8 +123,10 @@ def collect() -> None:
     """트렌드 후보 키워드와 지표를 수집해 DB 에 쌓는다. 호출 원문은 runs/<RUN_KEY>/ 에 남는다."""
     console = Console()
     try:
-        outcome = run_collect(load_settings(), trigger_type="MANUAL")
-    except (ConfigError, DatabaseError) as exc:
+        settings = load_settings()
+        with run_lock(lock_path(settings.paths.home_dir)):
+            outcome = run_collect(settings, trigger_type="MANUAL")
+    except (ConfigError, DatabaseError, LockError) as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
     if outcome.summary is not None:
@@ -174,8 +201,10 @@ def write(
         save=not no_save,
     )
     try:
-        outcome = run_write(load_settings(), request, trigger_type="MANUAL")
-    except (ConfigError, DatabaseError) as exc:
+        settings = load_settings()
+        with run_lock(lock_path(settings.paths.home_dir)):
+            outcome = run_write(settings, request, trigger_type="MANUAL")
+    except (ConfigError, DatabaseError, LockError) as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
     _print_write(console, outcome)
@@ -276,10 +305,10 @@ def save(
     """글 패키지 하나를 임시저장한다 (발행하지 않는다). 화면은 <글 폴더>/save/<시각>/ 에 남는다."""
     console = Console()
     try:
-        outcome = run_save(
-            load_settings(), post_dir, confirm=_ask_in_terminal if confirm else None, trigger_type="MANUAL"
-        )
-    except (ConfigError, DatabaseError) as exc:
+        settings = load_settings()
+        with run_lock(lock_path(settings.paths.home_dir)):
+            outcome = run_save(settings, post_dir, confirm=_ask_in_terminal if confirm else None, trigger_type="MANUAL")
+    except (ConfigError, DatabaseError, LockError) as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
     if outcome.error is not None:
@@ -306,6 +335,152 @@ def _ask_in_terminal(summary: str) -> bool:
 def _percent(value: float | None) -> str:
     # 사용률은 0 ~ 1 — 사람에게는 %
     return "-" if value is None else f"{value * 100:.0f}%"
+
+
+@app.command()
+def run(
+    count: Annotated[int | None, typer.Option(min=1, help="쓸 편수 (없으면 설정의 run.daily_drafts)")] = None,
+    no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않고 글 패키지만 만든다")] = False,
+    trigger: Annotated[str, typer.Option(help="manual · schedule (launchd 가 schedule 로 부른다)")] = "manual",
+) -> None:
+    """수집 → 선정 → 글마다 작성 · 검사 · 조립 → 다 쓴 뒤 임시저장 → 텔레그램 요약까지 한 번에 (발행하지 않는다)."""
+    console = Console()
+    if trigger.lower() not in TRIGGERS:
+        console.print(Text(f"--trigger 는 {' · '.join(TRIGGERS)} 중 하나여야 합니다 (받은 값: {trigger})"))
+        raise typer.Exit(code=2)
+    request = RunRequest(
+        count=count, save=not no_save, trigger="SCHEDULE" if trigger.lower() == "schedule" else "MANUAL"
+    )
+    try:
+        outcome = run_pipeline(load_settings(), request, environ=os.environ)
+    except (ConfigError, DatabaseError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    _print_run(console, outcome)
+    raise typer.Exit(code=outcome.exit_code)
+
+
+def _print_run(console: Console, outcome: RunOutcome) -> None:
+    if outcome.refused is not None:
+        console.print(Text(f"[시작 안 함] {outcome.refused}"))
+    collect = outcome.collect
+    if collect is not None:
+        if collect.error is not None:
+            console.print(Text(f"[수집 실패] {collect.error} — 이전에 수집한 후보로 이어서 썼습니다"))
+        else:
+            console.print(Text(f"수집: 후보 {collect.stored}개 저장 · 경고 {len(collect.warnings)}"))
+        for warning in collect.warnings:
+            console.print(Text(f"  [경고] {warning}"))
+    if outcome.write is not None:
+        _print_write(console, outcome.write)
+    if outcome.backup is not None:
+        console.print(Text(f"DB 백업: {outcome.backup}"))
+    for warning in outcome.warnings:
+        console.print(Text(f"[경고] {warning}"))
+    if outcome.notify_error is not None:
+        console.print(Text(f"[알림 실패] {outcome.notify_error}"))
+
+
+@notify_app.command("test")
+def notify_test() -> None:
+    """텔레그램으로 시험 메시지 한 통을 보낸다 — 지금이 무음 시간인지와 그 까닭도 보여 준다."""
+    console = Console()
+    try:
+        settings = load_settings()
+        sender = telegram_sender(settings)
+    except (ConfigError, NotifyError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    moment = now_kst()
+    window = quiet_window(moment, settings.notify)
+    console.print(Text(f"지금 {moment:%Y-%m-%d %H:%M} — {window.describe()}"))
+    if sender is None:
+        console.print("config.toml 의 [notify] enabled = false 라 보내지 않았습니다")
+        raise typer.Exit(code=1)
+    try:
+        sender.send(trial_message(moment, window.describe()), silent=window.quiet)
+    except NotifyError as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    console.print("보냈습니다 — 텔레그램에서 받았는지 확인하세요")
+
+
+@schedule_app.command("install")
+def schedule_install() -> None:
+    """plist 내용을 보여 주고 y 를 받아야 쓰고 등록한다 — 등록돼 있으면 내리고 다시. 등록만으로는 실행하지 않는다."""
+    console = Console()
+    try:
+        settings = load_settings()
+        paths = schedule_paths(settings, agents_dir=launch_agents_dir(), environ=os.environ)
+    except (ConfigError, ScheduleError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    content = build_plist(settings.run.schedule_time, paths)
+    console.print(
+        Text(f"매일 {settings.run.schedule_time:%H:%M}(KST) 실행 — {paths.plist} 에 쓸 내용:"), soft_wrap=True
+    )
+    # 터미널 폭에서 꺾지 않고 그대로 — 보이는 내용이 쓰는 내용과 같아야 한다
+    typer.echo(content.decode("utf-8"))
+    if paths.plist.exists():
+        console.print("[알림] 이미 있는 plist 를 이 내용으로 바꿉니다")
+    if not _confirm("이 내용으로 등록할까요? y 를 입력하면 등록합니다 [y/N] "):
+        console.print("등록하지 않았습니다")
+        raise typer.Exit(code=1)
+    try:
+        install_schedule(content, paths, runner=run_command, domain=gui_domain())
+    except ScheduleError as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    console.print("등록했습니다")
+    result = schedule_status(paths.plist, settings, runner=run_command, domain=gui_domain())
+    _print_schedule(console, result, settings.paths.log_dir)
+    raise typer.Exit(code=1 if result.problems else 0)
+
+
+@schedule_app.command("status")
+def schedule_status_command() -> None:
+    """지금 로드됐는지(print) · 재부팅 뒤 켜지는지(print-disabled) · plist 시각이 설정과 같은지. 문제면 종료 코드 1."""
+    console = Console()
+    try:
+        settings = load_settings()
+    except ConfigError as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    result = schedule_status(launch_agents_dir() / PLIST_FILE_NAME, settings, runner=run_command, domain=gui_domain())
+    _print_schedule(console, result, settings.paths.log_dir)
+    raise typer.Exit(code=1 if result.problems else 0)
+
+
+@schedule_app.command("remove")
+def schedule_remove() -> None:
+    """예약 실행을 해제한다 — bootout(지금) · disable(재부팅 뒤) · plist 삭제 셋 다."""
+    console = Console()
+    try:
+        remove_schedule(launch_agents_dir() / PLIST_FILE_NAME, runner=run_command, domain=gui_domain())
+    except ScheduleError as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    console.print("해제했습니다 — bootout · disable · plist 삭제")
+
+
+def _print_schedule(console: Console, result: ScheduleStatus, log_dir: Path) -> None:
+    plist_time = "-" if result.plist_time is None else f"{result.plist_time:%H:%M}"
+    fields = " · ".join(f"{name} = {value}" for name, value in result.fields.items()) or "-"
+    console.print(Text(f"plist: {result.plist} (매일 {plist_time})"))
+    console.print(Text(f"지금 로드됨: {'예' if result.loaded else '아니오'} ({fields})"))
+    console.print(Text(f"재부팅 뒤: {result.disabled or '기록 없음 (켜짐)'}"))
+    console.print(Text(f"로그: {log_dir / STDOUT_LOG_NAME} · {log_dir / STDERR_LOG_NAME}"))
+    for problem in result.problems:
+        console.print(Text(f"[문제] {problem}"))
+
+
+def _confirm(question: str) -> bool:
+    # 입력이 없거나(EOF) y 가 아니면 하지 않는다
+    try:
+        answer = input(question)
+    except EOFError:
+        return False
+    return answer.strip().lower() == "y"
 
 
 @app.command()
@@ -488,7 +663,7 @@ def db_backup(
     console = Console()
     try:
         settings = load_settings()
-        target = out or settings.paths.data_dir / "backups" / f"blog-{now_kst():%Y%m%d-%H%M%S}.db"
+        target = out or backup_path(settings.paths.data_dir, now_kst())
         # 마이그레이션 없이 — 스키마를 올리기 전의 사본을 뜰 수 있게
         connection = open_existing(settings.paths.db_file)
         try:

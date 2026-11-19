@@ -6,7 +6,7 @@ save 는 글 패키지 하나를 임시저장하고, style extract 는 잘못된
 import json
 import sqlite3
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 
 import pytest
@@ -23,6 +23,8 @@ from blog_auto.db.schema import MIGRATIONS
 from blog_auto.doctor import CheckResult, Status
 from blog_auto.publisher.command import SaveCommandOutcome
 from blog_auto.publisher.save import SaveOutcome, SaveReport
+from blog_auto.run import RunOutcome, RunRequest
+from blog_auto.schedule import SchedulePaths, ScheduleStatus
 from blog_auto.writer.command import WriteOutcome, WriteRequest
 from blog_auto.writer.post import PostOutcome
 
@@ -31,9 +33,13 @@ runner = CliRunner()
 WriteConfig = Callable[[dict[str, str]], Path]
 
 
+HOME_DIR_LINE = 'home_dir = "~/.blog-auto"'
+
+
 @pytest.fixture
 def settings(write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
-    loaded = load_settings(write_config({}), tmp_path / ".env")
+    # 잠금 파일(home_dir/run.lock)이 실제 ~/.blog-auto 에 생기지 않게
+    loaded = load_settings(write_config({HOME_DIR_LINE: f'home_dir = "{tmp_path}"'}), tmp_path / ".env")
     monkeypatch.setattr(cli, "load_settings", lambda: loaded)
     return loaded
 
@@ -127,6 +133,7 @@ def db_settings(write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.M
             'data_dir = "data"': f'data_dir = "{tmp_path / "data"}"',
             'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
             'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
+            HOME_DIR_LINE: f'home_dir = "{tmp_path}"',
         }
     )
     loaded = load_settings(config_file, tmp_path / ".env")
@@ -464,3 +471,157 @@ def test_style_extract_refuses_bad_options_before_running(
 
     assert result.exit_code == 2
     assert "--urls 만" in result.output
+
+
+# ---------------------------------------------------------------- blog run
+
+
+def test_run_refuses_unknown_trigger(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--trigger 는 manual · schedule 뿐 — 그 밖이면 실행 전에 거부한다.
+
+    Given: --trigger nightly
+    When: blog run
+    Then: 종료 코드 2, 고칠 방법, 실행하지 않음
+    """
+    monkeypatch.setattr(cli, "run_pipeline", lambda *args, **kwargs: pytest.fail("실행되면 안 됨"))
+
+    result = runner.invoke(cli.app, ["run", "--trigger", "nightly"])
+
+    assert result.exit_code == 2
+    assert "manual · schedule" in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["run", "--count", "1"], RunRequest(count=1, save=True, trigger="MANUAL")),
+        (["run", "--trigger", "schedule"], RunRequest(count=None, save=True, trigger="SCHEDULE")),
+        (["run", "--no-save"], RunRequest(count=None, save=False, trigger="MANUAL")),
+    ],
+    ids=["manual_count", "schedule", "no_save"],
+)
+def test_run_passes_request_and_exit_code(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str], expected: RunRequest
+) -> None:
+    """옵션이 요청으로 그대로 넘어가고, 종료 코드는 실행 결과다. 시작을 거부하면 그 까닭을 보인다.
+
+    Given: 시작을 거부한 결과를 돌려주는 가짜 실행
+    When: blog run 을 옵션별로 부르면
+    Then: 받은 요청이 기대한 것, 종료 코드 1, 출력에 [시작 안 함] 과 까닭
+    """
+    received: list[RunRequest] = []
+
+    def fake_run(settings: Settings, request: RunRequest, **kwargs: object) -> RunOutcome:
+        received.append(request)
+        return RunOutcome(exit_code=1, refused="다른 blog 실행이 진행 중입니다")
+
+    monkeypatch.setattr(cli, "run_pipeline", fake_run)
+
+    result = runner.invoke(cli.app, args)
+
+    assert received == [expected]
+    assert result.exit_code == 1
+    assert "[시작 안 함] 다른 blog 실행이 진행 중입니다" in result.output
+
+
+# ---------------------------------------------------------------- blog notify test
+
+
+class RecordingSender:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, bool]] = []
+
+    def send(self, text: str, *, silent: bool) -> None:
+        self.sent.append((text, silent))
+
+
+def test_notify_test_sends_one_message_silently_in_quiet_hours(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """시험 알림 한 통을 보내고, 지금이 무음인지와 그 까닭(날의 종류 · 구간)을 보인다.
+
+    Given: 평일 07:00 (무음 구간 00:00 ~ 08:00), 기록하는 가짜 보내는 쪽
+    When: blog notify test
+    Then: 종료 코드 0, 한 통 · 무음, 출력에 「무음 — 평일 무음 구간 00:00 ~ 08:00」
+    """
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    monkeypatch.setattr(cli, "now_kst", lambda: datetime(2026, 11, 20, 7, 0, tzinfo=KST))
+
+    result = runner.invoke(cli.app, ["notify", "test"])
+
+    assert result.exit_code == 0
+    assert len(sender.sent) == 1 and sender.sent[0][1] is True
+    assert "무음 — 평일 무음 구간 00:00 ~ 08:00" in result.output
+
+
+def test_notify_test_with_notify_disabled_says_so(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """알림을 껐으면 보내지 않고 그렇다고 알린다.
+
+    Given: 보내는 쪽이 없음(enabled = false)
+    When: blog notify test
+    Then: 종료 코드 1, 출력에 enabled = false
+    """
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: None)
+
+    result = runner.invoke(cli.app, ["notify", "test"])
+
+    assert result.exit_code == 1
+    assert "enabled = false" in result.output
+
+
+# ---------------------------------------------------------------- blog schedule install
+
+
+@pytest.fixture
+def schedule_paths_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SchedulePaths:
+    paths = SchedulePaths(
+        plist=tmp_path / "LaunchAgents" / "local.blog-auto.run.plist",
+        blog_bin=tmp_path / ".venv" / "bin" / "blog",
+        claude_dir=tmp_path / ".local" / "bin",
+        log_dir=tmp_path / "Logs",
+    )
+    monkeypatch.setattr(cli, "schedule_paths", lambda *args, **kwargs: paths)
+    return paths
+
+
+@pytest.mark.parametrize("answer", ["", "n\n"], ids=["no_input", "no"])
+def test_schedule_install_shows_plist_and_needs_y(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, schedule_paths_in_tmp: SchedulePaths, answer: str
+) -> None:
+    """plist 내용을 보여 주고 y 를 받아야 등록한다 — 입력이 없거나 y 가 아니면 쓰지도 등록하지도 않는다.
+
+    Given: 입력 없음 / n
+    When: blog schedule install
+    Then: 종료 코드 1, 출력에 plist 내용(Label · 00:30), 등록 안 함, plist 파일 없음
+    """
+    monkeypatch.setattr(cli, "install_schedule", lambda *args, **kwargs: pytest.fail("등록되면 안 됨"))
+
+    result = runner.invoke(cli.app, ["schedule", "install"], input=answer)
+
+    assert result.exit_code == 1
+    assert "local.blog-auto.run" in result.output and "매일 00:30" in result.output
+    assert "등록하지 않았습니다" in result.output
+    assert not schedule_paths_in_tmp.plist.exists()
+
+
+def test_schedule_install_with_y_installs_and_shows_status(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, schedule_paths_in_tmp: SchedulePaths
+) -> None:
+    """y 를 받으면 등록하고 상태를 보인다 — 상태에 문제가 없으면 종료 코드 0.
+
+    Given: y 입력, 등록을 기록하는 가짜, 문제 없는 상태
+    When: blog schedule install
+    Then: 등록 한 번(보여 준 그 내용), 종료 코드 0, 출력에 「등록했습니다」 · 로드됨
+    """
+    installed: list[bytes] = []
+    monkeypatch.setattr(cli, "install_schedule", lambda content, *args, **kwargs: installed.append(content))
+    healthy = ScheduleStatus(schedule_paths_in_tmp.plist, time(0, 30), True, {"state": "not running"}, "enabled")
+    monkeypatch.setattr(cli, "schedule_status", lambda *args, **kwargs: healthy)
+
+    result = runner.invoke(cli.app, ["schedule", "install"], input="y\n")
+
+    assert result.exit_code == 0
+    assert len(installed) == 1 and b"local.blog-auto.run" in installed[0]
+    assert "등록했습니다" in result.output
+    assert "지금 로드됨: 예" in result.output

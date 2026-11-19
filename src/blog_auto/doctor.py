@@ -50,7 +50,7 @@ def run_checks(
         ("Claude 전용 홈", lambda s: _check_private_dir(s.agent.config_dir)),
         ("크롬 프로필", lambda s: _check_private_dir(s.browser.profile_dir)),
         ("키 폴더", lambda s: _check_private_dir(s.agent.token_file.parent)),
-        ("키 파일", lambda s: _check_key_file(s.agent.token_file)),
+        ("키 파일", lambda s: check_key_file(s.agent.token_file)),
         ("크롬", lambda s: _check_chrome(s.browser.chrome_path)),
         ("claude", lambda s: _check_claude(s.agent.claude_bin, environ, read_version)),
         ("Claude 인증·격리", lambda s: _check_isolation(s, probe_isolation)),
@@ -112,8 +112,8 @@ def _check_private_dir(path: Path) -> Outcome:
     return _check_mode(path, PRIVATE_DIR_MODE)
 
 
-def _check_key_file(path: Path) -> Outcome:
-    # 내용은 읽지 않음 — 크기 · 권한만 봄
+def check_key_file(path: Path) -> Outcome:
+    """`blog run` 사전 점검도 쓴다. 내용은 읽지 않고 크기 · 권한만 본다."""
     if not path.is_file():
         return Status.FAIL, f"키 파일이 없습니다: {path} → docs/SETUP.md §3 대로 발급해 저장하세요"
     if path.stat().st_size == 0:

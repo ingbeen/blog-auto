@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from playwright.sync_api import Locator, Page
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from blog_auto.config import PublisherConfig
 from blog_auto.fileio import write_bytes_atomic
@@ -77,6 +78,8 @@ PACK_TAB_NEXT = "다음"
 PACK_TAB_MAX_MOVES = 10
 PACK_TAB_SETTLE_SECONDS = 0.5
 PACK_TAB_STILL_SECONDS = 0.2
+# 화살표 · 탭이 눌릴 수 있게 되기를 기다리는 시간 — 넘어가 꺼진 화살표에서 Playwright 기본 30초를 기다리지 않게
+PACK_TAB_CLICK_TIMEOUT_MS = 2000
 # 탭 · 화살표는 이름표(숨은 글자)로 찾는다 — 셋의 위치와 화살표가 꺼졌는지를 같은 순간에
 PACK_GEOMETRY_JS = """(strip, [pack, prevLabel, nextLabel]) => {
   const find = (name) => [...strip.querySelectorAll('button')].filter((b) => b.textContent.trim() === name);
@@ -317,20 +320,27 @@ class Editor:
         self._wait(lambda: _align(component) == PICTURE_ALIGN, STEP_TIMEOUT_SECONDS, f"{what} 가운데 정렬")
 
     def click_pack(self, pack: str) -> None:
-        """팩 탭이 줄 밖(화살표 뒤)에 있으면 「이전」 · 「다음」으로 넘겨 보이게 한 뒤 누른다."""
+        """팩 탭이 줄 밖(화살표 뒤)에 있으면 「이전」 · 「다음」으로 넘겨 보이게 한 뒤 누른다.
+
+        줄은 스스로도 넘어간다 — 쉬고 난 뒤 다시 읽어 판정이 같을 때만 누르고, 누르는 사이 넘어가 눌리지 않으면
+        기다리지 않고 다시 읽는다 ([실측] 2026-11-19 첫 blog run, docs/POC.md P15).
+        """
         strip = self._page.locator(PACK_TAB_STRIP)
         if strip.count() != 1:
             raise EditorError(f"스티커 팩 탭 줄이 {strip.count()}개라 팩 「{pack}」을 고르지 못했습니다")
         for _ in range(PACK_TAB_MAX_MOVES):
             side = self._pack_side(strip, pack)
-            if side is None:
-                self._pause()
-                safe_click(strip, pack, self._rules)
-                return
             self._pause()
-            safe_click(strip, side, self._rules)
+            if self._pack_side(strip, pack) != side:
+                continue
+            try:
+                safe_click(strip, pack if side is None else side, self._rules, timeout_ms=PACK_TAB_CLICK_TIMEOUT_MS)
+            except PlaywrightTimeoutError:
+                continue
+            if side is None:
+                return
             time.sleep(PACK_TAB_SETTLE_SECONDS)
-        raise EditorError(f"스티커 팩 탭 「{pack}」을 {PACK_TAB_MAX_MOVES}번 넘겨도 보이지 않습니다")
+        raise EditorError(f"스티커 팩 탭 「{pack}」을 {PACK_TAB_MAX_MOVES}번 넘겨도 누르지 못했습니다")
 
     def _pack_side(self, strip: Locator, pack: str) -> str | None:
         """탭 가운데(누르는 자리)가 두 화살표 사이면 None, 아니면 눌러야 할 화살표의 이름표.

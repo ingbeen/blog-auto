@@ -29,9 +29,13 @@ class PublishGuardError(Exception):
     """
 
 
-def safe_click(scope: Scope, label: str, rules: PublisherConfig, *, role: ClickRole = "button") -> None:
+def safe_click(
+    scope: Scope, label: str, rules: PublisherConfig, *, role: ClickRole = "button", timeout_ms: float | None = None
+) -> None:
+    """timeout_ms: 눌릴 수 있게 될 때까지 기다리는 시간(없으면 Playwright 기본값). 넘으면 누르지 않고 TimeoutError."""
     # 숨은 요소는 세지 않음 — get_by_role 기본값
-    _click_only_one(scope.get_by_role(role, name=label, exact=True), f"이름표 「{label}」인 {role}", rules)
+    targets = scope.get_by_role(role, name=label, exact=True)
+    _click_only_one(targets, f"이름표 「{label}」인 {role}", rules, timeout_ms=timeout_ms)
 
 
 def safe_click_text(scope: Scope, text: str, rules: PublisherConfig) -> None:
@@ -91,7 +95,9 @@ def _require_one(targets: Locator, what: str) -> None:
         raise PublishGuardError(f"{what} 이 {count}개라 누르지 않았습니다 — 정확히 1개일 때만 누릅니다")
 
 
-def _click_only_one(targets: Locator, what: str, rules: PublisherConfig, *, text_only: bool = False) -> None:
+def _click_only_one(
+    targets: Locator, what: str, rules: PublisherConfig, *, text_only: bool = False, timeout_ms: float | None = None
+) -> None:
     _require_one(targets, what)
     # 텍스트로 찾은 대상이 버튼 안이면 이름표 검사를 건너뛰는 길이 됨 → 버튼은 safe_click 으로만
     if text_only and targets.evaluate(f"el => el.closest({json.dumps(INTERACTIVE_SELECTOR)}) !== null"):
@@ -101,7 +107,7 @@ def _click_only_one(targets: Locator, what: str, rules: PublisherConfig, *, text
     reason = blocked_reason(_read_texts(targets), rules)
     if reason is not None:
         raise PublishGuardError(f"{what} 을 누르지 않았습니다 — {reason}")
-    targets.click()
+    targets.click(timeout=timeout_ms)
 
 
 def blocked_reason(texts: list[str], rules: PublisherConfig) -> str | None:

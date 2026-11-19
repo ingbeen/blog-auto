@@ -85,6 +85,7 @@ class WriteOutcome:
     usage: list[AgentCallUsage] = field(default_factory=list)
     saves: SaveReport | None = None  # 저장하지 않았으면 None (--no-save)
     error: str | None = None
+    stop_kind: FailureKind | None = None  # 선정 실패 · 한도 · 인증으로 멈췄으면 그 갈래 — 알림의 긴급 판정
 
 
 def run_write(
@@ -102,7 +103,6 @@ def run_write(
     if request.keyword is None and request.pick < 1:
         raise ValueError(f"--pick 은 1 이상이어야 합니다 (받은 값: {request.pick})")
     secrets = settings.secret_values()
-    make_caller = caller_factory or _claude_caller(settings)
     connection = connect(settings.paths.db_file)
     try:
         started = now()
@@ -118,40 +118,84 @@ def run_write(
         outcome = WriteOutcome(run_key=run_key, run_dir=run_log.run_dir)
         run_log.event("write", "start", request=asdict(request), trigger_type=trigger_type)
         try:
-            painter = (painter_factory or ChromePainter)(settings, connection)
-            try:
-                _write(
-                    settings, request, connection, run_id, run_log, make_caller, painter, transport, now, rng, outcome
-                )
-            finally:
-                painter.close()
-            if request.save:
-                # 쓰기가 한도 · 인증으로 멈췄어도 이미 완성된 글은 저장한다 (D102)
-                outcome.saves = _save_drafted(settings, connection, run_id, run_log, outcome.posts, driver_factory, now)
-        except AgentStepError as exc:
-            outcome.error = mask_secrets(f"선정 단계 실패({exc.kind}) — {exc}", secrets)
+            write_in_run(
+                settings,
+                request,
+                connection,
+                run_id,
+                run_log,
+                outcome,
+                caller_factory=caller_factory,
+                painter_factory=painter_factory,
+                driver_factory=driver_factory,
+                transport=transport,
+                now=now,
+                rng=rng,
+            )
         except BaseException as exc:
             outcome.error = mask_secrets(f"{type(exc).__name__}: {exc}", secrets)
             run_log.event("write", "crashed", error=outcome.error)
             raise
         finally:
             outcome.usage = run_agent_calls(connection, run_id)
-            drafted = sum(post.status == STATUS_DRAFTED for post in outcome.posts)
-            saved = not request.save or (outcome.saves is not None and outcome.saves.all_saved)
-            written = outcome.error is None and drafted == len(outcome.posts) > 0
-            outcome.exit_code = 0 if written and saved else 1
-            summary = {
-                "posts": [_post_summary(post, settings.paths.runs_dir) for post in outcome.posts],
-                "select_problems": outcome.select_problems,
-                "not_started": outcome.not_started,
-                "saves": None if outcome.saves is None else _saves_summary(outcome.saves),
-                "error": outcome.error,
-            }
+            outcome.exit_code = write_exit_code(outcome, save=request.save)
+            summary = write_summary(outcome, settings.paths.runs_dir)
             finish_run(connection, run_id, finished_at=iso(now()), exit_code=outcome.exit_code, summary=summary)
             run_log.event("write", "finish", exit_code=outcome.exit_code, error=outcome.error)
         return outcome
     finally:
         connection.close()
+
+
+def write_in_run(
+    settings: Settings,
+    request: WriteRequest,
+    connection: sqlite3.Connection,
+    run_id: int,
+    run_log: RunLog,
+    outcome: WriteOutcome,
+    *,
+    caller_factory: CallerFactory | None = None,
+    painter_factory: PainterFactory | None = None,
+    driver_factory: DriverFactory | None = None,
+    transport: httpx.BaseTransport | None = None,
+    now: Callable[[], datetime] = now_kst,
+    rng: random.Random | None = None,
+) -> None:
+    """열린 실행 기록 안에서 선정 · 글마다 작성 · 다 쓴 뒤 임시저장 — 결과는 outcome 에 채운다. `blog run` 도 부른다."""
+    make_caller = caller_factory or _claude_caller(settings)
+    try:
+        painter = (painter_factory or ChromePainter)(settings, connection)
+        try:
+            _write(settings, request, connection, run_id, run_log, make_caller, painter, transport, now, rng, outcome)
+        finally:
+            painter.close()
+        if request.save:
+            # 쓰기가 한도 · 인증으로 멈췄어도 이미 완성된 글은 저장한다 (D102)
+            outcome.saves = _save_drafted(settings, connection, run_id, run_log, outcome.posts, driver_factory, now)
+    except AgentStepError as exc:
+        outcome.error = mask_secrets(f"선정 단계 실패({exc.kind}) — {exc}", settings.secret_values())
+        outcome.stop_kind = exc.kind
+
+
+def write_exit_code(outcome: WriteOutcome, *, save: bool) -> int:
+    """0 은 모든 글이 SAVED(저장하지 않는 실행이면 DRAFTED)일 때만."""
+    drafted = sum(post.status == STATUS_DRAFTED for post in outcome.posts)
+    saved = not save or (outcome.saves is not None and outcome.saves.all_saved)
+    written = outcome.error is None and drafted == len(outcome.posts) > 0
+    return 0 if written and saved else 1
+
+
+def write_summary(outcome: WriteOutcome, runs_dir: Path) -> dict[str, Any]:
+    """`runs.SUMMARY_JSON` 에 남길 글 · 저장 결과."""
+    return {
+        "posts": [_post_summary(post, runs_dir) for post in outcome.posts],
+        "select_problems": outcome.select_problems,
+        "not_started": outcome.not_started,
+        "saves": None if outcome.saves is None else _saves_summary(outcome.saves),
+        "error": outcome.error,
+        "stop_kind": outcome.stop_kind,
+    }
 
 
 def _write(
@@ -221,6 +265,7 @@ def _write(
             if post.failure in STOP_KINDS:
                 outcome.not_started = [later.candidate.keyword for later in picks[number:]]
                 outcome.error = f"{post.failure} 실패로 남은 글을 멈췄습니다 — {post.reason}"
+                outcome.stop_kind = post.failure
                 return
 
 

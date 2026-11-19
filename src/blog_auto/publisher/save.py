@@ -1,7 +1,8 @@
 """임시저장 — 글 패키지를 에디터에 쓰고 대조한 뒤 「저장」을 누르고 확인한다 (DESIGN §7.6 · §9, D100 ~ D105).
 
-브라우저에서 무엇이든 실패하면 남은 글을 멈춘다 — 저장하지 못한 글은 에디터가 스스로 보관해 다음 진입이
-이어쓰기 팝업에서 멈출 수 있기 때문이다 (D65). 「저장」을 누르기 직전에 누른 시각을 커밋해 하루 상한에 센다 (D103).
+브라우저에서 무엇이든 실패하면 남은 글을 멈춘다 — 실패한 탭을 두고 다음 글로 넘어가는 흐름은 실제 브라우저에서
+시험하지 않았고, 실패가 글 하나 탓인지 전체 탓인지 아직 모른다. 잃는 것은 하루 1편, 알림이 `blog save` 를 준다 (D109).
+「저장」을 누르기 직전에 누른 시각을 커밋해 하루 상한에 센다 (D103).
 확인은 글 수 +1 · 목록 항목 · 스크린샷까지 — 저장한 글을 불러와 다시 대조하지 않는다 (D104).
 """
 
@@ -39,7 +40,14 @@ from blog_auto.db.saves import (
 from blog_auto.fileio import write_bytes_atomic, write_text_atomic
 from blog_auto.gates.structure import check_editor_shape
 from blog_auto.models import ImageBlock, PostPackage, StickerBlock, TableBlock
-from blog_auto.publisher.editor import Editor, EditorError, capture_editor, draft_count, wait_for_match
+from blog_auto.publisher.editor import (
+    PACK_TAB_STRIP,
+    Editor,
+    EditorError,
+    capture_editor,
+    draft_count,
+    wait_for_match,
+)
 from blog_auto.publisher.guard import PublishGuardError, safe_click
 from blog_auto.publisher.plan import TITLE_CARD_KEY, plan_editor
 from blog_auto.publisher.session import (
@@ -55,6 +63,7 @@ from blog_auto.runlog import RunLog
 from blog_auto.writer.drafting import StickerChoice, load_sticker_map
 
 SAVE_DIR_NAME = "save"
+STICKERS_FILE = "stickers.json"
 SAVE_LABEL = "저장"
 RESUME_CANCEL = "취소"
 RESUME_CANCEL_SETTLE_SECONDS = 2
@@ -91,6 +100,8 @@ class SaveOutcome:
     reason: str | None = None
     shots_dir: Path | None = None
     notes: tuple[str, ...] = ()
+    # 사람이 팝업을 정리하기 전에는 다음 실행도 같은 자리에서 멈춘다 (D107) — 알림의 「조치 필요」
+    blocks_next_run: bool = False
 
 
 @dataclass
@@ -106,10 +117,11 @@ class SaveReport:
 class SaveStop(Exception):
     """이 글을 저장하지 못함 — 남은 글도 멈춘다. input_started 면 에디터에 저장 안 된 글이 남았다."""
 
-    def __init__(self, kind: FailureKind, message: str, *, input_started: bool) -> None:
+    def __init__(self, kind: FailureKind, message: str, *, input_started: bool, blocks_next_run: bool = False) -> None:
         super().__init__(message)
         self.kind = kind
         self.input_started = input_started
+        self.blocks_next_run = blocks_next_run
 
 
 @dataclass(frozen=True)
@@ -284,7 +296,7 @@ def _save_one(
     def before_click(count_before: int) -> None:
         mark_clicked(connection, save_id, clicked_at=iso(now()), draft_count_before=count_before)
 
-    def fail(kind: FailureKind, reason: str, input_started: bool) -> SaveOutcome:
+    def fail(kind: FailureKind, reason: str, input_started: bool, blocks_next_run: bool = False) -> SaveOutcome:
         finish_save(
             connection,
             save_id,
@@ -298,7 +310,15 @@ def _save_one(
         if input_started and target.post_id is not None:
             mark_post_save_failed(connection, target.post_id, reason=reason)
         run_log.event("save", "post_failed", save_id=save_id, kind=kind, reason=reason, input_started=input_started)
-        return SaveOutcome(target.post_dir, title, "FAILED", failure=kind, reason=reason, shots_dir=shots_dir)
+        return SaveOutcome(
+            target.post_dir,
+            title,
+            "FAILED",
+            failure=kind,
+            reason=reason,
+            shots_dir=shots_dir,
+            blocks_next_run=blocks_next_run,
+        )
 
     try:
         result = driver.save(
@@ -310,7 +330,7 @@ def _save_one(
             own_resume=lambda moment: attempt_covers(connection, moment, exclude=save_id),
         )
     except SaveStop as stop:
-        return fail(stop.kind, str(stop), stop.input_started)
+        return fail(stop.kind, str(stop), stop.input_started, stop.blocks_next_run)
     except Exception as exc:
         # 모르는 실패 — 에디터에 글이 남았는지 몰라 남았다고 본다 (사람이 확인하게)
         return fail(FailureKind.OTHER, f"{type(exc).__name__}: {exc}", True)
@@ -397,6 +417,11 @@ class ChromeDriver:
             chosen, notes = self._choose_stickers(package)
         except ValueError as exc:
             raise SaveStop(FailureKind.OTHER, str(exc), input_started=False) from exc
+        # 무작위로 고른 스티커 — 넣다 멈추면 어느 팩이었는지 가릴 근거 ([실측] 2026-11-19 기록이 없어 못 가림)
+        _write_json(
+            shots_dir / STICKERS_FILE,
+            {str(block): {"pack": choice.pack, "item": choice.item} for block, choice in chosen.items()},
+        )
         try:
             page, entry = self._open(dialogs)
             if entry is Entry.RESUME:
@@ -487,6 +512,7 @@ class ChromeDriver:
                 " 사람이 쓰던 글일 수 있어 누르지 않고 멈췄습니다 (D107). blog chrome login 으로 글쓰기 화면을 열어"
                 " 확인한 뒤, 버려도 되면 「취소」하세요(임시저장 글은 지워지지 않음)",
                 input_started=False,
+                blocks_next_run=True,
             )
         self._pause()
         safe_click(page, RESUME_CANCEL, self._settings.publisher)
@@ -552,6 +578,7 @@ def _check_entry(entry: Entry, page: Page) -> None:
             "「작성 중인 글이 있습니다」 팝업이 「취소」 뒤에도 떠 멈췄습니다"
             " — blog chrome login 으로 글쓰기 화면을 열어 확인하세요(임시저장 글은 지워지지 않음)",
             input_started=False,
+            blocks_next_run=True,
         )
 
 
@@ -609,6 +636,10 @@ def _keep_last_state(page: Page, shots_dir: Path, notes: Sequence[str]) -> None:
         article = page.locator("article.se-components-wrap")
         if article.count() == 1:
             write_text_atomic(shots_dir / "last-article.html", article.evaluate("el => el.outerHTML"))
+        # 팩 탭 줄의 넘긴 위치 · 꺼진 화살표 · 고른 탭 — 스티커 패널이 열려 있을 때만
+        tabs = page.locator(PACK_TAB_STRIP)
+        if tabs.count() == 1:
+            write_text_atomic(shots_dir / "last-sticker-tabs.html", tabs.evaluate("el => el.outerHTML"))
         _write_json(shots_dir / "last-notes.json", list(notes))
     except PlaywrightError:
         pass  # 남기는 것은 덤 — 원래 실패를 가리지 않게

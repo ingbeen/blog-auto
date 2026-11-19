@@ -22,7 +22,7 @@ def test_example_config_loads_with_typed_values(write_config: WriteConfig, tmp_p
 
     settings = load_settings(config_file, tmp_path / ".env")
 
-    assert settings.run.schedule_time == time(0, 0)
+    assert settings.run.schedule_time == time(0, 30)
     assert settings.notify.weekend_quiet == (time(0, 0), time(10, 0))
     assert settings.agent.steps.research.tools == ("WebSearch", "WebFetch")
     assert settings.collector.volume_per_doc_cap == pytest.approx(5.0)
@@ -132,6 +132,8 @@ def test_unknown_key_is_rejected(write_config: WriteConfig, tmp_path: Path) -> N
         ('stat_code = "722Y001"', 'stat_code = ""', "collector.ecos_series.0.stat_code"),
         ('id = "cpi"', 'id = "usd_krw"', "collector.ecos_series"),
         ("news_phrase_top_n = 20", "news_phrase_top_n = 50", "collector"),
+        ('weekday_quiet = ["00:00", "08:00"]', 'weekday_quiet = ["22:00", "08:00"]', "notify.weekday_quiet"),
+        ('weekend_quiet = ["00:00", "10:00"]', 'weekend_quiet = ["10:00", "10:00"]', "notify.weekend_quiet"),
     ],
 )
 def test_invalid_value_is_rejected_with_location(

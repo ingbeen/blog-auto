@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import sqlite3
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -13,6 +14,17 @@ from blog_auto.fileio import write_text_atomic
 # CSV 는 NULL 과 빈 칸을 구분하지 못함 → NULL 은 이 표시로
 CSV_NULL = "\\N"
 ExportFormat = Literal["csv", "json"]
+BACKUP_DIR_NAME = "backups"
+BACKUP_PREFIX = "blog-"
+
+
+def backup_path(data_dir: Path, moment: datetime) -> Path:
+    """`blog db backup` 과 `blog run` 의 주 1회 백업이 같은 이름 규칙을 쓴다 — 그날 백업이 있는지 이 이름으로 본다."""
+    return data_dir / BACKUP_DIR_NAME / f"{BACKUP_PREFIX}{moment:%Y%m%d-%H%M%S}.db"
+
+
+def has_backup_on(data_dir: Path, day: date) -> bool:
+    return any((data_dir / BACKUP_DIR_NAME).glob(f"{BACKUP_PREFIX}{day:%Y%m%d}-*.db"))
 
 
 def backup(connection: sqlite3.Connection, out: Path) -> None:

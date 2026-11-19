@@ -134,9 +134,9 @@ def saved(before_click: Callable[[int], None]) -> DriverResult:
     return DriverResult(declined=False, draft_count_before=5, draft_count_after=6, notes=())
 
 
-def stopped(kind: FailureKind, *, input_started: bool) -> Behavior:
+def stopped(kind: FailureKind, *, input_started: bool, blocks_next_run: bool = False) -> Behavior:
     def run(before_click: Callable[[int], None]) -> DriverResult:
-        raise SaveStop(kind, "멈춤", input_started=input_started)
+        raise SaveStop(kind, "멈춤", input_started=input_started, blocks_next_run=blocks_next_run)
 
     return run
 
@@ -209,7 +209,7 @@ def test_saved_post_records_the_click_and_status(settings: Settings, db: sqlite3
 
 
 def test_failure_after_input_marks_post_and_stops_the_rest(settings: Settings, db: sqlite3.Connection) -> None:
-    """입력을 시작한 뒤 실패하면 그 글은 SAVE_FAILED, 남은 글은 시작하지 않는다 — 다음 진입이 팝업에서 멈추므로 (D65).
+    """입력을 시작한 뒤 실패하면 그 글은 SAVE_FAILED, 남은 글은 시작하지 않는다 (D109).
 
     Given: DRAFTED 글 둘, 첫 글에서 입력 뒤 멈추는 드라이버
     When: 저장하면
@@ -244,6 +244,22 @@ def test_failure_before_input_keeps_post_drafted(settings: Settings, db: sqlite3
     assert [(outcome.result, outcome.failure) for outcome in report.outcomes] == [("FAILED", FailureKind.AUTH)]
     assert _saves(db) == [("FAILED", "auth", 0, None)]
     assert _post(db, post_id)[0] == "DRAFTED"
+
+
+@pytest.mark.parametrize("blocks", [True, False], ids=["foreign_popup", "other_stop"])
+def test_stop_that_blocks_next_run_is_marked(settings: Settings, db: sqlite3.Connection, blocks: bool) -> None:
+    """남이 쓰던 글의 이어쓰기 팝업처럼 사람이 정리해야 다음 실행이 도는 멈춤만 표시된다 (D107 · 알림의 「조치 필요」).
+
+    Given: DRAFTED 글 하나, 진입에서 멈추는 드라이버 (다음 실행을 막는 멈춤 / 그 밖의 멈춤)
+    When: 저장하면
+    Then: 결과의 blocks_next_run 이 드라이버가 알린 그대로
+    """
+    post_dir, _ = _drafted_post(db, settings, "post-01-k1")
+    driver = FakeDriver([stopped(FailureKind.OTHER, input_started=False, blocks_next_run=blocks)])
+
+    report = _save(settings, db, [post_dir], driver)
+
+    assert [outcome.blocks_next_run for outcome in report.outcomes] == [blocks]
 
 
 def test_click_then_crash_still_counts_toward_the_limit(settings: Settings, db: sqlite3.Connection) -> None:
