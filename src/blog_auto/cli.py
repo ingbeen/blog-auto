@@ -23,6 +23,8 @@ from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
 from blog_auto.db.maintenance import backup as backup_db
 from blog_auto.db.maintenance import export_table
+from blog_auto.publisher.command import run_save
+from blog_auto.publisher.save import SaveReport
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -147,24 +149,25 @@ def write(
     pick: Annotated[int | None, typer.Option(min=1, help="수집된 후보에서 선정 단계가 N편을 고른다")] = None,
     fmt: Annotated[str | None, typer.Option("--format", help="policy · economy · finance (--keyword 와 함께)")] = None,
     tone: Annotated[str | None, typer.Option(help="말투 팩 이름 — style_packs/<이름>/ (없으면 설정값)")] = None,
-    no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않는다 (08 단계 전에는 필수)")] = False,
+    no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않고 글 패키지만 만든다")] = False,
 ) -> None:
-    """글 패키지(post.json · preview.html · 이미지)를 만든다. 결과는 runs/<RUN_KEY>/post-NN-k<ID>/ 에 남는다."""
+    """글 패키지(post.json · preview.html · 이미지)를 만들고, 다 쓴 뒤 한 번에 임시저장한다 (--no-save 면 저장 안 함).
+
+    결과는 runs/<RUN_KEY>/post-NN-k<ID>/ 에, 임시저장 화면은 그 아래 save/<시각>/ 에 남는다.
+    """
     console = Console()
     if (keyword is None) == (pick is None):
-        console.print("--keyword 와 --pick 중 하나만 주세요 (예: blog write --keyword 근로장려금 --no-save)")
+        console.print("--keyword 와 --pick 중 하나만 주세요 (예: blog write --keyword 근로장려금)")
         raise typer.Exit(code=2)
     if fmt is not None and (keyword is None or fmt.lower() not in TOPICS):
         console.print(Text(f"--format 은 --keyword 와 함께 {' · '.join(TOPICS)} 중 하나로 주세요 (받은 값: {fmt})"))
-        raise typer.Exit(code=2)
-    if not no_save:
-        console.print("임시저장은 08 단계에서 연결합니다 — 지금은 --no-save 를 붙여 글 패키지만 만드세요")
         raise typer.Exit(code=2)
     request = WriteRequest(
         keyword=keyword,
         pick=pick or 1,
         fmt=None if fmt is None else _topic(fmt),
         tone=tone,
+        save=not no_save,
     )
     try:
         outcome = run_write(load_settings(), request, trigger_type="MANUAL")
@@ -229,8 +232,71 @@ def _print_write(console: Console, outcome: WriteOutcome) -> None:
         console.print(Text(f"[선정] {problem}"))
     if outcome.not_started:
         console.print(Text(f"[중단] 쓰지 못한 키워드: {', '.join(outcome.not_started)}"))
+    if outcome.saves is not None:
+        _print_saves(console, outcome.saves)
     if outcome.error is not None:
         console.print(Text(outcome.error))
+
+
+SAVE_RESULTS = {"SAVED": "임시저장", "FAILED": "실패", "DECLINED": "누르지 않음", "NOT_STARTED": "시작 안 함"}
+
+
+def _print_saves(console: Console, report: SaveReport) -> None:
+    table = Table("제목", "임시저장", "갈래", "사유", "화면 폴더")
+    for saved in report.outcomes:
+        cells = (
+            saved.title,
+            SAVE_RESULTS[saved.result],
+            saved.failure or "-",
+            saved.reason or "-",
+            "-" if saved.shots_dir is None else str(saved.shots_dir),
+        )
+        table.add_row(*(Text(cell) for cell in cells))
+    console.print(table)
+    for saved in report.outcomes:
+        for note in saved.notes:
+            console.print(Text(f"  [알림] {saved.title}: {note}"))
+    if report.error is not None:
+        console.print(Text(f"[브라우저] {report.error}"))
+    if any(saved.result == "SAVED" for saved in report.outcomes):
+        console.print("발행은 사람이 합니다 — 태그 · 카테고리는 발행 창에서 넣으세요 (미리보기의 태그)")
+
+
+@app.command()
+def save(
+    post_dir: Annotated[Path, typer.Option("--post-dir", help="글 패키지 폴더 — post.json 이 있는 곳")],
+    confirm: Annotated[
+        bool, typer.Option("--confirm", help="「저장」을 누르기 직전 대조 결과 · 화면 폴더를 보이고 y 를 받아야 누른다")
+    ] = False,
+) -> None:
+    """글 패키지 하나를 임시저장한다 (발행하지 않는다). 화면은 <글 폴더>/save/<시각>/ 에 남는다."""
+    console = Console()
+    try:
+        outcome = run_save(
+            load_settings(), post_dir, confirm=_ask_in_terminal if confirm else None, trigger_type="MANUAL"
+        )
+    except (ConfigError, DatabaseError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    if outcome.error is not None:
+        console.print(Text(outcome.error))
+        raise typer.Exit(code=outcome.exit_code)
+    if outcome.report is not None:
+        _print_saves(console, outcome.report)
+    if outcome.target is not None and outcome.target.already_saved:
+        console.print("[알림] 이미 임시저장한 적 있는 글입니다 — 저장했다면 임시저장 목록에 하나 더 생겼습니다")
+    console.print(Text(f"실행 폴더: {outcome.run_dir}"))
+    raise typer.Exit(code=outcome.exit_code)
+
+
+def _ask_in_terminal(summary: str) -> bool:
+    # 입력이 없거나(EOF) y 가 아니면 누르지 않는다 (D105)
+    Console().print(Text(summary))
+    try:
+        answer = input("「저장」을 누를까요? y 를 입력하면 누릅니다 [y/N] ")
+    except EOFError:
+        return False
+    return answer.strip().lower() == "y"
 
 
 def _percent(value: float | None) -> str:

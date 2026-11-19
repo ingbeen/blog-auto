@@ -1,6 +1,7 @@
 """`blog` 명령 — doctor 는 점검 결과대로 종료 코드를 내고, chrome login 은 전용 프로필 크롬을 연다.
 trends 는 DB 의 후보를 보여 주고, db export 는 파일을 쓰고, collect 는 빠진 키를 알려 주고,
-write 는 잘못된 옵션을 거부하고 결과(미리보기 · 검토 · 사용량)를 보여 준다."""
+write 는 잘못된 옵션을 거부하고 결과(미리보기 · 검토 · 사용량 · 임시저장)를 보여 주고,
+save 는 글 패키지 하나를 임시저장한다."""
 
 import json
 import sqlite3
@@ -20,6 +21,8 @@ from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.db.runs import AgentCallUsage
 from blog_auto.db.schema import MIGRATIONS
 from blog_auto.doctor import CheckResult, Status
+from blog_auto.publisher.command import SaveCommandOutcome
+from blog_auto.publisher.save import SaveOutcome, SaveReport
 from blog_auto.writer.command import WriteOutcome, WriteRequest
 from blog_auto.writer.post import PostOutcome
 
@@ -230,18 +233,17 @@ def test_collect_reports_missing_keys(db_settings: Settings) -> None:
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        (["write", "--keyword", "근로장려금"], "--no-save"),
         (["write", "--keyword", "근로장려금", "--pick", "2", "--no-save"], "하나만"),
         (["write", "--no-save"], "하나만"),
         (["write", "--pick", "2", "--format", "policy", "--no-save"], "--keyword 와 함께"),
         (["write", "--keyword", "근로장려금", "--format", "news", "--no-save"], "--keyword 와 함께"),
     ],
-    ids=["no_save_missing", "both_modes", "no_mode", "format_with_pick", "unknown_format"],
+    ids=["both_modes", "no_mode", "format_with_pick", "unknown_format"],
 )
 def test_write_refuses_bad_options_before_running(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str], message: str
 ) -> None:
-    """잘못된 옵션은 실행 전에 거부한다 — 임시저장은 08 단계 전이라 --no-save 필수, 키워드 · 편수는 둘 중 하나.
+    """잘못된 옵션은 실행 전에 거부한다 — 키워드 · 편수는 둘 중 하나, --format 은 --keyword 와 함께.
 
     Given: 옵션을 하나씩 어긴 명령
     When: blog write 를 부르면
@@ -300,10 +302,82 @@ def test_write_prints_preview_review_and_usage(
     )
 
     assert result.exit_code == 0
-    assert received == [WriteRequest(keyword="근로장려금", pick=1, fmt="policy", tone=None)]
+    assert received == [WriteRequest(keyword="근로장려금", pick=1, fmt="policy", tone=None, save=False)]
     assert str(post_dir / "preview.html") in result.output.replace("\n", "")
     assert "[검토] [검증 · misleading]" in result.output
     assert "21% · 44%" in result.output
+
+
+def test_write_saves_unless_no_save(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """--no-save 를 빼면 다 쓴 뒤 임시저장하는 요청이 된다 (D102 — 08 에서 「--no-save 필수」를 풂).
+
+    Given: 글 작성은 가짜로 바꿈
+    When: blog write --keyword 근로장려금 (--no-save 없이)
+    Then: 요청의 save 가 참, 결과 코드 그대로
+    """
+    received: list[WriteRequest] = []
+
+    def fake_run(settings: Settings, request: WriteRequest, **kwargs: object) -> WriteOutcome:
+        received.append(request)
+        return WriteOutcome(run_key="k", run_dir=tmp_path, exit_code=0)
+
+    monkeypatch.setattr(cli, "run_write", fake_run)
+
+    result = runner.invoke(cli.app, ["write", "--keyword", "근로장려금"])
+
+    assert result.exit_code == 0
+    assert [request.save for request in received] == [True]
+
+
+def test_save_prints_result_and_exit_code(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """blog save 는 저장 결과 · 화면 폴더를 보이고 결과대로 종료 코드를 낸다 — --confirm 이면 사람 확인을 넘긴다.
+
+    Given: 저장에 성공하는 가짜 run_save
+    When: blog save --post-dir <폴더> --confirm
+    Then: 종료 코드 0, 「임시저장」 · 화면 폴더 · 발행 안내, 확인 함수를 받음
+    """
+    shots = tmp_path / "post" / "save" / "20261119-100000"
+    report = SaveReport(outcomes=[SaveOutcome(tmp_path / "post", "근로장려금 정리", "SAVED", shots_dir=shots)])
+    received: dict[str, object] = {}
+
+    def fake_run(settings: Settings, post_dir: Path, **kwargs: object) -> SaveCommandOutcome:
+        received.update(kwargs, post_dir=post_dir)
+        return SaveCommandOutcome(exit_code=0, target=None, report=report, run_dir=tmp_path / "runs" / "r", error=None)
+
+    monkeypatch.setattr(cli, "run_save", fake_run)
+
+    result = runner.invoke(cli.app, ["save", "--post-dir", str(tmp_path / "post"), "--confirm"], env={"COLUMNS": "250"})
+
+    assert result.exit_code == 0
+    assert "임시저장" in result.output
+    assert str(shots) in result.output.replace("\n", "")
+    assert "발행은 사람이 합니다" in result.output
+    assert received["post_dir"] == tmp_path / "post"
+    assert callable(received["confirm"])
+
+
+def test_save_refused_package_shows_why(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """브라우저 전에 걸린 패키지면 그 까닭과 종료 코드 1 — --confirm 이 없으면 확인 함수도 없다.
+
+    Given: 패키지 검사에서 걸리는 가짜 run_save
+    When: blog save --post-dir <폴더>
+    Then: 종료 코드 1, 까닭이 출력에, 확인 함수 None
+    """
+    received: dict[str, object] = {}
+
+    def fake_run(settings: Settings, post_dir: Path, **kwargs: object) -> SaveCommandOutcome:
+        received.update(kwargs)
+        return SaveCommandOutcome(
+            exit_code=1, target=None, report=None, run_dir=None, error="그림 파일이 없습니다: x.png"
+        )
+
+    monkeypatch.setattr(cli, "run_save", fake_run)
+
+    result = runner.invoke(cli.app, ["save", "--post-dir", str(tmp_path / "post")])
+
+    assert result.exit_code == 1
+    assert "그림 파일이 없습니다" in result.output
+    assert received["confirm"] is None
 
 
 def test_db_backup_does_not_migrate_before_copying(

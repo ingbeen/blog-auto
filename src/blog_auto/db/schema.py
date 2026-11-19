@@ -143,6 +143,31 @@ _V3_STATEMENTS = (
 )
 
 
+_V4_STATEMENTS = (
+    # 임시저장 시도 한 번 (08). 「저장」을 누르기 직전에 CLICKED_AT 을 커밋한다 — 하루 상한은 이 칸으로 센다 (D103).
+    # POST_ID 가 NULL 이면 DB 에 없는 글 패키지(손으로 만든 시험 패키지 등). RESULT 가 NULL 이면 도중에 끊긴 시도
+    """
+    CREATE TABLE saves (
+        ID INTEGER PRIMARY KEY,
+        RUN_ID INTEGER NOT NULL REFERENCES runs (ID),
+        POST_ID INTEGER REFERENCES posts (ID),
+        POST_DIR TEXT NOT NULL,
+        TITLE TEXT NOT NULL,
+        STARTED_AT TEXT NOT NULL,
+        CLICKED_AT TEXT,
+        FINISHED_AT TEXT,
+        RESULT TEXT,
+        FAILURE_KIND TEXT,
+        DETAIL TEXT,
+        DRAFT_COUNT_BEFORE INTEGER,
+        DRAFT_COUNT_AFTER INTEGER,
+        SHOTS_DIR TEXT
+    )
+    """,
+    "CREATE INDEX idx_saves_clicked_at ON saves (CLICKED_AT)",
+)
+
+
 def _migrate_to_v1(connection: sqlite3.Connection) -> None:
     for statement in _V1_STATEMENTS:
         connection.execute(statement)
@@ -158,5 +183,15 @@ def _migrate_to_v3(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
-MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (_migrate_to_v1, _migrate_to_v2, _migrate_to_v3)
+def _migrate_to_v4(connection: sqlite3.Connection) -> None:
+    for statement in _V4_STATEMENTS:
+        connection.execute(statement)
+
+
+MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
+    _migrate_to_v1,
+    _migrate_to_v2,
+    _migrate_to_v3,
+    _migrate_to_v4,
+)
 SCHEMA_VERSION = len(MIGRATIONS)

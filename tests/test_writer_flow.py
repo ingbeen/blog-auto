@@ -1,6 +1,7 @@
 """`blog write` 흐름 — 가짜 에이전트 · 가짜 그리는 쪽으로 선정 → 리서치 → 작성 → 검사 · 검증 → 재작성 → 조립과
 실패 갈래 (DESIGN §7.2 · §7.5 · §9)."""
 
+import contextlib
 import json
 import random
 import sqlite3
@@ -38,6 +39,7 @@ from blog_auto.models import (
     Source,
     TableBlock,
 )
+from blog_auto.publisher.save import DriverResult, PostDriver, SaveStop, SaveTarget
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
 
 WriteConfig = Callable[[dict[str, str]], Path]
@@ -106,6 +108,31 @@ class FakePainter:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"\x89PNG fake")
         self.drawn.append((kind, out.name))
+
+
+@dataclass
+class FakeDriver:
+    """전용 크롬 대신 — 저장할 때 그때까지 불린 에이전트 단계 수와 제목을 기록하고, 정한 대로 저장 · 실패한다."""
+
+    caller: FakeCaller
+    fail: bool = False
+    opened: int = 0
+    saved: list[tuple[str, int]] = field(default_factory=list)
+
+    def save(
+        self,
+        target: SaveTarget,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[int], None],
+        confirm: Callable[[str], bool] | None,
+        own_resume: Callable[[datetime], bool],
+    ) -> DriverResult:
+        self.saved.append((target.package.title, len(self.caller.calls)))
+        if self.fail:
+            raise SaveStop(FailureKind.OTHER, "저장 전 대조가 다릅니다", input_started=True)
+        before_click(3)
+        return DriverResult(declined=False, draft_count_before=3, draft_count_after=4, notes=())
 
 
 # ---------------------------------------------------------------- 응답 재료
@@ -216,17 +243,25 @@ def _run(
     fmt: Any = None,
     dead: frozenset[str] = frozenset(),
     painter: FakePainter | None = None,
+    driver: FakeDriver | None = None,
 ) -> WriteOutcome:
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404 if str(request.url) in dead else 200)
 
+    def open_driver(_: Settings) -> contextlib.AbstractContextManager[PostDriver]:
+        if driver is None:
+            raise AssertionError("저장하지 않는 실행에서 브라우저를 열었습니다")
+        driver.opened += 1
+        return contextlib.nullcontext(driver)
+
     used_painter = painter or FakePainter()
     return run_write(
         settings,
-        WriteRequest(keyword=keyword, pick=pick, fmt=fmt, tone=None),
+        WriteRequest(keyword=keyword, pick=pick, fmt=fmt, tone=None, save=driver is not None),
         trigger_type="MANUAL",
         caller_factory=lambda connection, run_id, run_log: caller,
         painter_factory=lambda settings, connection: used_painter,
+        driver_factory=open_driver,
         transport=httpx.MockTransport(respond),
         now=lambda: NOW,
         rng=random.Random(7),
@@ -371,6 +406,73 @@ def test_limit_stops_the_remaining_posts_and_keeps_keyword_new(settings: Setting
     assert _keyword_status(db, "근로장려금")[0] == "NEW"
     assert _keyword_status(db, "자녀장려금")[0] == "NEW"
     assert outcome.exit_code == 1
+
+
+def test_written_posts_are_saved_after_writing_even_when_writing_stopped(
+    settings: Settings, db: sqlite3.Connection
+) -> None:
+    """임시저장은 글을 다 쓴 뒤 한 번에 — 쓰기가 한도로 멈춰도 이미 완성된 글은 저장한다 (D102).
+
+    Given: 두 편을 고른 선정, 첫 글은 통과, 둘째 글 리서치에서 한도 실패, 저장하는 실행
+    When: blog write --pick 2
+    Then: 브라우저는 모든 에이전트 호출이 끝난 뒤 한 번 열려 첫 글만 저장, posts SAVED, 둘째 글을 못 써 종료 코드 1
+    """
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1", "c2")],
+            "RESEARCH": [_research(), AgentStepError("RESEARCH", FailureKind.LIMIT, "You've hit your session limit")],
+            "WRITE": [_draft()],
+            "FACTCHECK": [PASS],
+        }
+    )
+    driver = FakeDriver(caller)
+
+    outcome = _run(settings, caller, pick=2, driver=driver)
+
+    assert driver.opened == 1
+    assert driver.saved == [("근로장려금 신청 정리", len(caller.calls))]
+    assert outcome.saves is not None
+    assert [saved.result for saved in outcome.saves.outcomes] == ["SAVED"]
+    status = db.execute("SELECT STATUS FROM posts WHERE ID = ?", (outcome.posts[0].post_id,)).fetchone()[0]
+    assert status == "SAVED"
+    assert outcome.exit_code == 1
+
+
+def test_save_failure_fails_the_run(settings: Settings, db: sqlite3.Connection) -> None:
+    """글은 썼지만 임시저장에 실패하면 종료 코드 1, 글은 SAVE_FAILED 로 남는다 (blog save 로 다시).
+
+    Given: 통과하는 글 한 편, 대조 불일치로 멈추는 드라이버
+    When: blog write --pick 1
+    Then: 저장 결과 FAILED, posts SAVE_FAILED, 종료 코드 1
+    """
+    caller = FakeCaller(
+        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
+    )
+
+    outcome = _run(settings, caller, driver=FakeDriver(caller, fail=True))
+
+    assert outcome.saves is not None
+    assert [saved.result for saved in outcome.saves.outcomes] == ["FAILED"]
+    status = db.execute("SELECT STATUS FROM posts WHERE ID = ?", (outcome.posts[0].post_id,)).fetchone()[0]
+    assert status == "SAVE_FAILED"
+    assert outcome.exit_code == 1
+
+
+def test_no_save_does_not_open_the_browser(settings: Settings) -> None:
+    """--no-save 면 브라우저를 열지 않고 저장 결과도 없다 — 글 패키지만으로 종료 코드 0.
+
+    Given: 통과하는 글 한 편, 저장하지 않는 실행
+    When: blog write --pick 1 --no-save
+    Then: 저장 결과 없음, 종료 코드 0 (브라우저를 열면 가짜가 실패시킴)
+    """
+    caller = FakeCaller(
+        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
+    )
+
+    outcome = _run(settings, caller)
+
+    assert outcome.saves is None
+    assert outcome.exit_code == 0
 
 
 def test_other_failure_is_retried_up_to_the_setting(settings: Settings) -> None:

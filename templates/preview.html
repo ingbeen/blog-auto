@@ -7,7 +7,7 @@
   dismissed_numbers  숫자 대조에 걸렸지만 AI 가 관용 표현 · 글 구성으로 넘긴 숫자
   notes              검사 응답 문제 · 검증 실패 경고 · 빼고 조립한 블록
   rewrites           재작성 횟수
-문단 사이 빈 줄(D37)은 조립 · 임시저장이 넣는다 — 여기서는 문단 간격으로 흉내 낸다. 폭은 모바일(390px)이 기본.
+빈 줄은 임시저장이 블록 사이에만 넣는다(D100) — 여기서는 블록 간격으로 흉내 내고 블록 안 줄은 붙인다. 폭은 모바일(390px)이 기본.
 #}
 <!doctype html>
 <html lang="ko">
@@ -31,6 +31,8 @@ body { margin: 0; padding: 24px 16px; background: #EEF0F3; color: #222222; line-
 .post h2 { font-size: 20px; margin-top: 36px; }
 .post p { margin: 0 0 1.6em; }
 .post .center { text-align: center; }
+.post .block { margin: 0 0 1.6em; }
+.post .block p { margin: 0; }
 .post img { max-width: 100%; display: block; margin: 0 auto 1.6em; }
 .post table { border-collapse: collapse; width: 100%; margin-bottom: 0.6em; font-size: 15px; }
 .post th, .post td { border: 1px solid #333333; padding: 6px 8px; }
@@ -79,7 +81,7 @@ body { margin: 0; padding: 24px 16px; background: #EEF0F3; color: #222222; line-
   {% for block in post.blocks %}{% set key = loop.index0 | string %}
   {% if block.type == "heading" %}<h2>{{ block.text }}</h2>
   {% elif block.type == "paragraph" %}
-    {% for line in block.text.split("\n") if line.strip() %}<p{% if block.align == "center" %} class="center"{% endif %}>{{ line }}</p>{% endfor %}
+    <div class="block{% if block.align == "center" %} center{% endif %}">{% for line in block.text.split("\n") if line.strip() %}<p>{{ line }}</p>{% endfor %}</div>
   {% elif block.type == "list" %}
     {% set tag = "ol" if block.ordered else "ul" %}<{{ tag }}>{% for item in block["items"] %}<li>{{ item }}</li>{% endfor %}</{{ tag }}>
   {% elif block.type == "quote" %}<blockquote>{{ block.text }}</blockquote>
@@ -93,7 +95,7 @@ body { margin: 0; padding: 24px 16px; background: #EEF0F3; color: #222222; line-
     {% if block.caption %}<p class="caption">{{ block.caption }}</p>{% endif %}
   {% elif block.type == "sticker" %}<p class="sticker">[스티커: {{ block.emotion }}]</p>
   {% elif block.type == "disclaimer" %}
-    {% for line in block.text.split("\n") if line.strip() %}<p class="disclaimer">{{ line }}</p>{% endfor %}
+    <div class="block disclaimer">{% for line in block.text.split("\n") if line.strip() %}<p>{{ line }}</p>{% endfor %}</div>
   {% endif %}{% endfor %}
 </article>
 </body>

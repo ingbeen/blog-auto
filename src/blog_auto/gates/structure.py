@@ -6,7 +6,6 @@ from blog_auto.config import Topic
 from blog_auto.models import (
     Block,
     DisclaimerBlock,
-    DividerBlock,
     HeadingBlock,
     ImageBlock,
     ListBlock,
@@ -16,6 +15,7 @@ from blog_auto.models import (
     StickerBlock,
     TableBlock,
 )
+from blog_auto.publisher.plan import order_problems
 
 
 def body_length(draft: PostDraft) -> int:
@@ -38,8 +38,7 @@ def check_structure(
     length_min: int,
     length_max: int,
 ) -> list[str]:
-    reasons = check_block_order(draft.blocks)
-    reasons += _empty_blocks(draft.blocks)
+    reasons = check_editor_shape(draft.blocks)
     if fmt == "finance" and not (draft.blocks and isinstance(draft.blocks[-1], DisclaimerBlock)):
         reasons.append("재테크(finance) 글은 마지막 블록이 고지문(disclaimer)이어야 합니다")
     illustrations = sum(isinstance(block, ImageBlock) and block.kind == "illustration" for block in draft.blocks)
@@ -59,33 +58,14 @@ def check_structure(
     return reasons
 
 
+def check_editor_shape(blocks: Sequence[Block]) -> list[str]:
+    """에디터에 넣을 수 있는 모양인지 — 블록 순서 + 빈 블록 · 표 칸 수. 임시저장 전에도 쓴다 (사람이 고친 post.json)."""
+    return check_block_order(blocks) + _empty_blocks(blocks)
+
+
 def check_block_order(blocks: Sequence[Block]) -> list[str]:
-    """에디터로 옮길 때 시험한 모양만 허용한다 (`agent/prompts/write.md` 「블록을 놓는 순서」, poc/editor_notes.md)."""
-    reasons = []
-    if blocks and not isinstance(blocks[0], ParagraphBlock):
-        reasons.append(f"블록 0({blocks[0].type}): 첫 블록은 문단(paragraph)이어야 합니다")
-    for index, block in enumerate(blocks):
-        before = blocks[index - 1] if index > 0 else None
-        after = blocks[index + 1] if index + 1 < len(blocks) else None
-        where = f"블록 {index}({block.type})"
-        if isinstance(block, ListBlock | QuoteBlock | TableBlock) and not _left_paragraph(after):
-            reasons.append(f"{where} 바로 뒤는 왼쪽 정렬 문단이어야 합니다 — 읽는 법이나 눈여겨볼 점을 한두 문장으로")
-        if isinstance(block, DividerBlock):
-            if not _left_paragraph(before):
-                reasons.append(f"{where}: 구분선은 왼쪽 정렬 문단 바로 뒤에만 둡니다")
-            if not (_left_paragraph(after) or isinstance(after, HeadingBlock)):
-                reasons.append(f"{where}: 구분선 바로 뒤는 왼쪽 정렬 문단이나 소제목이어야 합니다")
-        is_picture = isinstance(block, ImageBlock | StickerBlock) or (
-            isinstance(block, TableBlock) and block.render == "image"
-        )
-        if is_picture and not _left_paragraph(before):
-            reasons.append(f"{where}: 이미지 · 스티커는 왼쪽 정렬 문단 바로 뒤에만 둡니다")
-    return reasons
-
-
-def _left_paragraph(block: Block | None) -> bool:
-    # 고지문도 왼쪽 정렬 문단으로 들어감
-    return isinstance(block, DisclaimerBlock) or (isinstance(block, ParagraphBlock) and block.align == "left")
+    """에디터로 옮길 때 시험한 모양만 허용한다 — 규칙은 임시저장 동작 계획과 한 곳(`publisher.plan`)에 있다."""
+    return order_problems(blocks)
 
 
 def _empty_blocks(blocks: Sequence[Block]) -> list[str]:

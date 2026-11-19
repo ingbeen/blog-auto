@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from blog_auto.agent.calls import AgentCaller, AgentStepError
+from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.prompts import render_prompt, topic_policy
 from blog_auto.clock import iso, now_kst
 from blog_auto.config import Settings, Topic
@@ -29,6 +30,15 @@ from blog_auto.gates.banned import load_banned_rules
 from blog_auto.gates.sources import UrlChecker
 from blog_auto.masking import mask_secrets
 from blog_auto.models import SelectResult
+from blog_auto.publisher.save import (
+    DriverFactory,
+    SaveOutcome,
+    SaveReport,
+    SaveTarget,
+    TargetError,
+    load_target,
+    save_posts,
+)
 from blog_auto.runlog import RunLog, new_run_key
 from blog_auto.writer.assemble import ChromePainter, Painter
 from blog_auto.writer.caller import StepCaller, call_with_retry
@@ -60,6 +70,7 @@ class WriteRequest:
     pick: int
     fmt: Topic | None
     tone: str | None
+    save: bool  # 다 쓴 뒤 DRAFTED 글을 임시저장 (D102)
 
 
 @dataclass
@@ -71,6 +82,7 @@ class WriteOutcome:
     select_problems: list[str] = field(default_factory=list)
     not_started: list[str] = field(default_factory=list)  # 한도 · 인증으로 멈춰 쓰지 못한 키워드
     usage: list[AgentCallUsage] = field(default_factory=list)
+    saves: SaveReport | None = None  # 저장하지 않았으면 None (--no-save)
     error: str | None = None
 
 
@@ -81,6 +93,7 @@ def run_write(
     trigger_type: str,
     caller_factory: CallerFactory | None = None,
     painter_factory: PainterFactory | None = None,
+    driver_factory: DriverFactory | None = None,
     transport: httpx.BaseTransport | None = None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
@@ -111,6 +124,9 @@ def run_write(
                 )
             finally:
                 painter.close()
+            if request.save:
+                # 쓰기가 한도 · 인증으로 멈췄어도 이미 완성된 글은 저장한다 (D102)
+                outcome.saves = _save_drafted(settings, connection, run_id, run_log, outcome.posts, driver_factory, now)
         except AgentStepError as exc:
             outcome.error = mask_secrets(f"선정 단계 실패({exc.kind}) — {exc}", secrets)
         except BaseException as exc:
@@ -120,11 +136,14 @@ def run_write(
         finally:
             outcome.usage = run_agent_calls(connection, run_id)
             drafted = sum(post.status == STATUS_DRAFTED for post in outcome.posts)
-            outcome.exit_code = 0 if outcome.error is None and drafted == len(outcome.posts) > 0 else 1
+            saved = not request.save or (outcome.saves is not None and outcome.saves.all_saved)
+            written = outcome.error is None and drafted == len(outcome.posts) > 0
+            outcome.exit_code = 0 if written and saved else 1
             summary = {
                 "posts": [_post_summary(post, settings.paths.runs_dir) for post in outcome.posts],
                 "select_problems": outcome.select_problems,
                 "not_started": outcome.not_started,
+                "saves": None if outcome.saves is None else _saves_summary(outcome.saves),
                 "error": outcome.error,
             }
             finish_run(connection, run_id, finished_at=iso(now()), exit_code=outcome.exit_code, summary=summary)
@@ -262,6 +281,54 @@ def _select(
         rejected = "; ".join(f"{entry.id} {entry.reason} — {entry.note}" for entry in result.rejected)
         outcome.error = f"선정 단계가 고른 글이 없습니다 — {rejected or '사유 없음'}"
     return picks
+
+
+def _save_drafted(
+    settings: Settings,
+    connection: sqlite3.Connection,
+    run_id: int,
+    run_log: RunLog,
+    posts: list[PostOutcome],
+    driver_factory: DriverFactory | None,
+    now: Callable[[], datetime],
+) -> SaveReport:
+    targets: list[SaveTarget] = []
+    refused: list[SaveOutcome] = []
+    for post in posts:
+        if post.status != STATUS_DRAFTED:
+            continue
+        try:
+            targets.append(load_target(post.post_dir, runs_dir=settings.paths.runs_dir, connection=connection))
+        except TargetError as exc:
+            # 검사를 통과한 글이라 생기면 안 되지만, 그 글만 빼고 나머지는 저장한다 (브라우저 전)
+            refused.append(
+                SaveOutcome(
+                    post.post_dir, post.title or post.keyword, "FAILED", failure=FailureKind.QUALITY, reason=str(exc)
+                )
+            )
+            run_log.event("save", "refused", post_id=post.post_id, reason=str(exc))
+    report = save_posts(
+        settings,
+        connection,
+        run_id=run_id,
+        run_log=run_log,
+        targets=targets,
+        confirm=None,
+        driver_factory=driver_factory,
+        now=now,
+    )
+    report.outcomes = refused + report.outcomes
+    return report
+
+
+def _saves_summary(report: SaveReport) -> dict[str, Any]:
+    return {
+        "error": report.error,
+        "outcomes": [
+            {"title": outcome.title, "result": outcome.result, "failure": outcome.failure, "reason": outcome.reason}
+            for outcome in report.outcomes
+        ],
+    }
 
 
 def _claude_caller(settings: Settings) -> CallerFactory:

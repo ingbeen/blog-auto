@@ -11,7 +11,13 @@ import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
 
 from blog_auto.config import PublisherConfig, load_settings
-from blog_auto.publisher.guard import PublishGuardError, safe_click, safe_click_text
+from blog_auto.publisher.guard import (
+    PublishGuardError,
+    safe_click,
+    safe_click_text,
+    safe_select_image,
+    safe_toggle_ai_mark,
+)
 
 WriteConfig = Callable[[dict[str, str]], Path]
 
@@ -259,6 +265,113 @@ def test_forbidden_text_area_is_blocked(page: Page, rules: PublisherConfig) -> N
 
     with pytest.raises(PublishGuardError, match="금지 패턴"):
         safe_click_text(page, "발행", rules)
+
+    assert _clicked(page) == []
+
+
+def _image_component(
+    data_id: str, label: str = "AI 활용 설정", *, toggle_attrs: str = "", inside_mark: str = "", picture: str = ""
+) -> str:
+    """에디터 이미지 컴포넌트를 본뜬 것 (docs/POC.md P12) — 그림 · 「사진 삭제」 · 「AI 활용 설정」(글자는 숨김)."""
+    click = 'onclick="window.clicked.push(this.dataset.id)"'
+    image = f'<img class="se-image-resource" src="data:," width="200" height="100" data-id="{data_id}-img" {click}>'
+    return (
+        f'<div class="se-component se-image">{picture or image}'
+        f'<button class="se-image-delete-button" data-id="{data_id}-delete" {click}>'
+        '<span class="se-blind">사진 삭제</span></button>'
+        f'<div class="se-set-ai-mark-button"><p class="se-set-ai-mark-button-text" style="display:none">{label}</p>'
+        f'<button type="button" class="se-set-ai-mark-button-toggle" style="width:24px;height:16px" '
+        f'data-id="{data_id}-ai" {toggle_attrs} {click}></button>{inside_mark}</div></div>'
+    )
+
+
+IMAGES = "div.se-image"
+
+
+def test_ai_mark_toggles_only_the_target_image(page: Page, rules: PublisherConfig) -> None:
+    """「AI 활용 설정」은 겨냥한 이미지 컴포넌트의 토글만 누른다 — 화면에 숨은 글자도 DOM 으로 읽는다 (D41 · P12).
+
+    Given: 이미지 컴포넌트 2개 (글자는 display:none)
+    When: 두 번째 컴포넌트로 safe_toggle_ai_mark 하면
+    Then: 두 번째 토글만 한 번 눌림 — 그림 · 「사진 삭제」 · 첫 번째 토글은 안 눌림
+    """
+    _show(page, _image_component("first"), _image_component("second"))
+
+    safe_toggle_ai_mark(page.locator(IMAGES).nth(1), rules)
+
+    assert _clicked(page) == ["second-ai"]
+
+
+@pytest.mark.parametrize(
+    ("component", "word"),
+    [
+        (_image_component("x", "AI 생성 표시"), "글자"),
+        (_image_component("x", inside_mark='<button data-id="x-other">설정</button>'), "버튼 이 2개"),
+        (_image_component("x", toggle_attrs='aria-label="삭제"'), "금지 패턴"),
+    ],
+    ids=["other_label", "extra_button_in_mark", "forbidden_toggle_label"],
+)
+def test_ai_mark_is_blocked_unless_it_is_exactly_that_toggle(
+    page: Page, rules: PublisherConfig, component: str, word: str
+) -> None:
+    """글자가 「AI 활용 설정」이 아니거나, 묶음에 버튼이 더 있거나, 토글이 금지 패턴이면 누르지 않는다.
+
+    Given: 조건을 하나씩 어긴 이미지 컴포넌트
+    When: safe_toggle_ai_mark 하면
+    Then: PublishGuardError, 아무것도 눌리지 않음
+    """
+    _show(page, component)
+
+    with pytest.raises(PublishGuardError, match=word):
+        safe_toggle_ai_mark(page.locator(IMAGES), rules)
+
+    assert _clicked(page) == []
+
+
+def test_ai_mark_needs_exactly_one_image(page: Page, rules: PublisherConfig) -> None:
+    """이미지 컴포넌트를 하나로 좁히지 않으면 누르지 않는다 — 묶음이 하나뿐이어도 어느 그림의 것인지 모르므로.
+
+    Given: 「AI 활용 설정」이 있는 이미지 컴포넌트와 없는 이미지 컴포넌트
+    When: 둘 다 걸리는 로케이터로 safe_toggle_ai_mark 하면
+    Then: PublishGuardError(2개), 눌리지 않음
+    """
+    bare = (
+        '<div class="se-component se-image"><img class="se-image-resource" src="data:," width="200" height="100"></div>'
+    )
+    _show(page, _image_component("first"), bare)
+
+    with pytest.raises(PublishGuardError, match="2개"):
+        safe_toggle_ai_mark(page.locator(IMAGES), rules)
+
+    assert _clicked(page) == []
+
+
+def test_select_image_clicks_only_the_picture(page: Page) -> None:
+    """사진 설명 칸을 띄우려고 그 컴포넌트의 그림만 누른다 (D101 · P12).
+
+    Given: 이미지 컴포넌트 2개
+    When: 첫 번째로 safe_select_image 하면
+    Then: 첫 번째 그림만 한 번 눌림 — 「사진 삭제」 · 토글은 안 눌림
+    """
+    _show(page, _image_component("first"), _image_component("second"))
+
+    safe_select_image(page.locator(IMAGES).nth(0))
+
+    assert _clicked(page) == ["first-img"]
+
+
+def test_picture_inside_link_is_blocked(page: Page) -> None:
+    """그림이 링크 안이면 누르지 않는다 — 누르면 링크를 따라갈 수 있다.
+
+    Given: 링크로 감싼 그림
+    When: safe_select_image 하면
+    Then: PublishGuardError(버튼 · 링크 안), 눌리지 않음
+    """
+    linked = '<a href="#" data-id="x-link"><img class="se-image-resource" src="data:," width="200" height="100"></a>'
+    _show(page, _image_component("x", picture=linked))
+
+    with pytest.raises(PublishGuardError, match="버튼 · 링크 안"):
+        safe_select_image(page.locator(IMAGES))
 
     assert _clicked(page) == []
 

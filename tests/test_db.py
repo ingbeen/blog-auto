@@ -66,11 +66,11 @@ def test_fresh_db_is_migrated_with_wal(tmp_path: Path) -> None:
 
 
 def test_v2_db_gains_posts_and_rate_limit_columns_keeping_rows(tmp_path: Path) -> None:
-    """06 에서 만든 v2 DB 는 열 때 v3 이 덧붙고, 이미 쌓인 행은 그대로다 — 기존 마이그레이션은 다시 돌지 않는다.
+    """06 에서 만든 v2 DB 는 열 때 v3 이후가 덧붙고, 이미 쌓인 행은 그대로다 — 기존 마이그레이션은 다시 돌지 않는다.
 
     Given: v1 · v2 마이그레이션만 돈 DB 에 agent_calls 한 행 (06 의 기록)
     When: connect 하면
-    Then: user_version 3, posts 테이블이 생기고, 그 행은 남고 새 사용률 칸은 NULL
+    Then: 현재 버전, posts 테이블이 생기고, 그 행은 남고 새 사용률 칸은 NULL
     """
     path = tmp_path / "blog.db"
     old = sqlite3.connect(path, autocommit=True)
@@ -90,7 +90,7 @@ def test_v2_db_gains_posts_and_rate_limit_columns_keeping_rows(tmp_path: Path) -
     ).fetchone()
     opened.close()
 
-    assert version == 3
+    assert version == SCHEMA_VERSION
     assert "posts" in tables
     assert tuple(row) == ("KEYWORD_REVIEW", None, None)
 

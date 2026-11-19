@@ -1,0 +1,480 @@
+"""에디터 실행기 — 동작 계획(`publisher.plan`)을 브라우저에서 수행하고, 저장 전 대조할 화면을 읽는다 (DESIGN §7.6).
+
+모든 클릭은 가드(`publisher.guard`)를 지난다. 크롬 창을 앞으로 가져오지 않는다 — 사람이 다른 앱에 치던 글자가
+에디터로 들어간다 (P6). 입력 방식 · 이름표 · 셀렉터의 근거는 poc/editor_notes.md.
+"""
+
+import base64
+import json
+import re
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from playwright.sync_api import Locator, Page
+
+from blog_auto.config import PublisherConfig
+from blog_auto.fileio import write_bytes_atomic
+from blog_auto.publisher.guard import (
+    AI_MARK_TOGGLE,
+    INTERACTIVE_SELECTOR,
+    safe_click,
+    safe_click_text,
+    safe_select_image,
+    safe_toggle_ai_mark,
+)
+from blog_auto.publisher.plan import (
+    COUNTED_COMPONENTS,
+    IMAGE,
+    SECTION_TITLE,
+    STICKER,
+    EditorPlan,
+    Expected,
+    FillCaption,
+    FocusBody,
+    InsertSticker,
+    MarkAi,
+    PasteHtml,
+    PasteImage,
+    TypeHeading,
+    TypeTitle,
+)
+from blog_auto.publisher.session import BODY_PLACEHOLDER, TITLE_PLACEHOLDER
+from blog_auto.writer.drafting import StickerChoice
+
+TYPE_DELAY_MS = 40
+POLL_SECONDS = 0.25
+UPLOAD_TIMEOUT_SECONDS = 60
+STEP_TIMEOUT_SECONDS = 10
+MATCH_TIMEOUT_SECONDS = 10
+STICKER_SETTLE_SECONDS = 2
+SCROLL_SETTLE_SECONDS = 0.5
+SHOT_SETTLE_SECONDS = 0.5
+MAX_SHOTS = 40
+
+IMAGE_COMPONENTS = "article.se-components-wrap > .se-component.se-image"
+# 올라간 그림 — 업로드가 끝나면 이 주소가 된다 (P6)
+UPLOADED_IMAGE = 'img.se-image-resource[src^="https://blogfiles.pstatic.net/"]'
+CAPTION_PLACEHOLDER = "사진 설명을 입력하세요."
+STICKER_OPEN = "스티커 추가"
+# 스티커 패널 · 라이브러리 사이드바의 닫기 — 둘이 같은 이름표다 (P12)
+SIDEBAR_CLOSE = "팝업 닫기"
+HEADING_MENU = "문단 서식 변경"
+HEADING_ITEM = "소제목"
+# 에디터 도움말 「스마트에디터 단축키」의 왼쪽 정렬 (P6)
+LEFT_ALIGN = "Control+Alt+KeyL"
+DRAFT_COUNT = re.compile(r"^임시저장된 글 보기, (\d+)개$")
+SELECTED = "se-is-selected"
+TEXT_COMPONENTS = ("se-text", "se-sectionTitle", "se-quotation", "se-table")
+
+# 에디터는 숨은 입력 iframe 으로 입력을 받는다 → 그 문서에 붙여넣기 이벤트를 보낸다. 시스템 클립보드는 쓰지 않는다 (P6)
+PASTE_JS = """([html, text]) => {
+  const frame = document.activeElement;
+  if (!frame || frame.tagName !== 'IFRAME' || !frame.id.startsWith('input_buffer')) {
+    return {error: 'active element is not the input buffer', active: frame ? frame.tagName + '#' + frame.id : null};
+  }
+  const doc = frame.contentDocument;
+  const target = doc.activeElement || doc.body;
+  const data = new DataTransfer();
+  data.setData('text/html', html);
+  data.setData('text/plain', text);
+  const event = new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true});
+  return {defaultPrevented: !target.dispatchEvent(event)};
+}"""
+
+PASTE_FILE_JS = """([b64, name]) => {
+  const frame = document.activeElement;
+  if (!frame || frame.tagName !== 'IFRAME' || !frame.id.startsWith('input_buffer')) {
+    return {error: 'active element is not the input buffer', active: frame ? frame.tagName + '#' + frame.id : null};
+  }
+  const doc = frame.contentDocument;
+  const target = doc.activeElement || doc.body;
+  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const data = new DataTransfer();
+  data.items.add(new File([bytes], name, {type: 'image/png'}));
+  const event = new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true});
+  return {defaultPrevented: !target.dispatchEvent(event)};
+}"""
+
+# 컴포넌트마다 종류 · 글자 · 빈 문단 · 이미지 상태. AI 켜짐은 토글 버튼의 클래스 — 묶음 div 의 것은 선택된 컴포넌트에도
+# 붙는다. 빈 사진 설명 칸은 자리표시 글자가 DOM 에 있어 se-is-empty 로 가른다 (P12)
+SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap > .se-component')].map(c => {
+  const kind = [...c.classList].find(n => n.startsWith('se-') && n !== 'se-component' && !n.startsWith('se-l-')) || '';
+  const paragraphs = kind === 'se-text' ? [...c.querySelectorAll('p.se-text-paragraph')].map(p => p.innerText) : [];
+  let image = null;
+  if (kind === 'se-image') {
+    const caption = c.querySelector('.se-caption:not(.se-is-empty) .se-text-paragraph');
+    image = {
+      caption: caption ? caption.textContent : '',
+      ai: c.querySelector('button.se-set-ai-mark-button-toggle.se-is-selected') !== null,
+      representative: c.querySelector('.se-set-rep-image-button.se-is-selected') !== null,
+    };
+  }
+  return {kind, text: c.innerText, paragraphs, image};
+})"""
+
+# 글은 페이지가 아니라 안쪽 상자에서 스크롤된다 — full_page 스크린샷에 다 안 담긴다 (P7)
+SCROLLER_JS = """(step) => {
+  let el = document.querySelector('article.se-components-wrap');
+  while (el && !(el.scrollHeight > el.clientHeight + 10 && getComputedStyle(el).overflowY !== 'visible')) {
+    el = el.parentElement;
+  }
+  if (!el) return null;
+  if (step === -1) { el.scrollTop = el.scrollHeight; return null; }
+  el.scrollTop = step * el.clientHeight * 0.9;
+  return {top: el.scrollTop, height: el.scrollHeight, view: el.clientHeight};
+}"""
+
+
+class EditorError(Exception):
+    """에디터가 기대와 다르게 움직임 — 저장하지 않고 멈춘다 (other)."""
+
+
+class Editor:
+    def __init__(self, page: Page, rules: PublisherConfig, pause: Callable[[], None]) -> None:
+        self._page = page
+        self._rules = rules
+        self._pause = pause
+
+    def check_stickers(self, choices: Mapping[int, StickerChoice]) -> set[int]:
+        """글을 쓰기 전에 스티커 패널을 열어 이름표가 정확히 하나인지만 센다 — 못 찾은 블록 번호 (P12).
+
+        패널을 닫으면 포커스가 빠지지만 제목을 누르기 전이라 상관없다.
+        """
+        if not choices:
+            return set()
+        missing: set[int] = set()
+        self._click(STICKER_OPEN)
+        for pack in dict.fromkeys(choice.pack for choice in choices.values()):
+            blocks = [block for block, choice in choices.items() if choice.pack == pack]
+            # 패널을 연 직후에는 팩 탭이 아직 없다 — 바로 세면 있는 팩도 0개 ([실측] 2026-11-19, P12 는 1초 기다림)
+            if not self._appears(lambda pack=pack: self._buttons(pack) == 1, STEP_TIMEOUT_SECONDS):
+                missing.update(blocks)
+                continue
+            self._click(pack)
+            items = self._page.get_by_role("button", name=re.compile("^" + re.escape(pack) + r"-\d+$"))
+            self._wait(lambda items=items: items.count() > 0, STEP_TIMEOUT_SECONDS, f"스티커 팩 「{pack}」의 스티커")
+            missing.update(block for block in blocks if self._buttons(choices[block].item) != 1)
+        self._click(SIDEBAR_CLOSE)
+        return missing
+
+    def write(self, plan: EditorPlan, images: Mapping[str, Path], stickers: Mapping[int, StickerChoice]) -> None:
+        for action in plan.actions:
+            if isinstance(action, TypeTitle):
+                self._click_text(TITLE_PLACEHOLDER)
+                self._type(action.text)
+            elif isinstance(action, FocusBody):
+                self._click_text(BODY_PLACEHOLDER)
+            elif isinstance(action, PasteImage):
+                self._paste_image(action.key, images[action.key])
+            elif isinstance(action, PasteHtml):
+                self._paste_group(action)
+            elif isinstance(action, TypeHeading):
+                self._type_heading(action)
+            elif isinstance(action, InsertSticker):
+                self._insert_sticker(stickers[action.block])
+            elif isinstance(action, FillCaption):
+                self._fill_caption(action)
+            elif isinstance(action, MarkAi):
+                self._mark_ai(action)
+            else:
+                raise RuntimeError(f"내부 불변조건 위반: 처리하지 않은 동작 {action!r}")
+
+    # ------------------------------------------------------------ 동작
+
+    def _paste_image(self, key: str, path: Path) -> None:
+        before = self._count(IMAGE)
+        self._ensure_typing_target()
+        self._pause()
+        payload = base64.b64encode(path.read_bytes()).decode("ascii")
+        self._check_paste(self._page.evaluate(PASTE_FILE_JS, [payload, path.name]), f"이미지 {key}")
+        uploaded = self._page.locator(f"{IMAGE_COMPONENTS} {UPLOADED_IMAGE}")
+        self._wait(
+            lambda: self._count(IMAGE) == before + 1 and uploaded.count() == before + 1,
+            UPLOAD_TIMEOUT_SECONDS,
+            f"이미지 {key} 업로드",
+        )
+
+    def _paste_group(self, action: PasteHtml) -> None:
+        if action.enter_before:
+            self._press("Enter")
+        if action.left_first:
+            self._press(LEFT_ALIGN)
+        self._ensure_typing_target()
+        self._pause()
+        self._check_paste(self._page.evaluate(PASTE_JS, [action.html, action.text]), "붙여넣기")
+        if action.heading_last:
+            self._make_heading()
+
+    def _type_heading(self, action: TypeHeading) -> None:
+        if action.enter_before:
+            self._press("Enter")
+        if action.left_first:
+            self._press(LEFT_ALIGN)
+        if action.blank_before:
+            self._press("Enter")
+        self._type(action.text)
+        self._make_heading()
+
+    def _make_heading(self) -> None:
+        before = self._count(SECTION_TITLE)
+        self._click(HEADING_MENU)
+        self._wait(lambda: self._buttons(HEADING_ITEM) == 1, STEP_TIMEOUT_SECONDS, "「소제목」 선택지")
+        self._click(HEADING_ITEM)
+        self._wait(lambda: self._count(SECTION_TITLE) == before + 1, STEP_TIMEOUT_SECONDS, "소제목 적용")
+
+    def _insert_sticker(self, choice: StickerChoice) -> None:
+        before = self._count(STICKER)
+        # 패널이 열렸는지는 팩 탭으로 본다 — 「팝업 닫기」는 라이브러리 사이드바에도 있다 (P12)
+        if self._buttons(choice.pack) == 0:
+            self._click(STICKER_OPEN)
+            self._wait(lambda: self._buttons(choice.pack) == 1, STEP_TIMEOUT_SECONDS, "스티커 패널")
+        self._click(choice.pack)
+        self._wait(lambda: self._buttons(choice.item) == 1, STEP_TIMEOUT_SECONDS, f"스티커 {choice.item}")
+        self._click(choice.item)
+        self._wait(lambda: self._count(STICKER) == before + 1, STEP_TIMEOUT_SECONDS, f"스티커 {choice.item} 넣기")
+        # P12 는 넣은 뒤 2초 쉬고 다음 문단을 붙였다 — 시험한 그 간격 그대로
+        time.sleep(STICKER_SETTLE_SECONDS)
+
+    def _fill_caption(self, action: FillCaption) -> None:
+        image = self._image(action.image)
+        _scroll_to_center(image)
+        self._pause()
+        # 빈 사진 설명 칸은 그림을 선택해야 나타난다 (D101)
+        safe_select_image(image)
+        placeholder = image.get_by_text(CAPTION_PLACEHOLDER, exact=True)
+        self._wait(lambda: placeholder.is_visible(), STEP_TIMEOUT_SECONDS, f"이미지 {action.image} 의 사진 설명 칸")
+        self._pause()
+        safe_click_text(image, CAPTION_PLACEHOLDER, self._rules)
+        self._type(action.text)
+
+    def _mark_ai(self, action: MarkAi) -> None:
+        image = self._image(action.image)
+        toggle = image.locator(AI_MARK_TOGGLE)
+        if _selected(toggle):
+            return
+        # Playwright 는 숨은 요소로 스크롤하지 않는다 — 먼저 화면 가운데로
+        _scroll_to_center(image)
+        # 본문에 커서가 있는 동안은 가운데로 와도 숨어 있었다 — 마우스를 올리면(누르기 아님) 보인다고 본다
+        # ([실측] 2026-11-19 시험 패키지 4회째, P12 시제품도 안 보이면 마우스를 올렸다)
+        if not toggle.is_visible():
+            image.hover()
+        self._wait(lambda: toggle.is_visible(), STEP_TIMEOUT_SECONDS, f"이미지 {action.image} 의 「AI 활용 설정」 토글")
+        self._pause()
+        safe_toggle_ai_mark(image, self._rules)
+        self._wait(lambda: _selected(toggle), STEP_TIMEOUT_SECONDS, f"이미지 {action.image} 의 「AI 활용 설정」 켜짐")
+
+    # ------------------------------------------------------------ 기본 동작
+
+    def _click(self, label: str) -> None:
+        self._pause()
+        safe_click(self._page, label, self._rules)
+
+    def _click_text(self, text: str) -> None:
+        self._pause()
+        safe_click_text(self._page, text, self._rules)
+
+    def _press(self, key: str) -> None:
+        self._ensure_typing_target()
+        self._pause()
+        self._page.keyboard.press(key)
+
+    def _type(self, text: str) -> None:
+        self._ensure_typing_target()
+        self._pause()
+        self._page.keyboard.type(text, delay=TYPE_DELAY_MS)
+
+    def _ensure_typing_target(self) -> None:
+        # 버튼에 포커스가 남은 채 Enter · Space 를 누르면 그 버튼이 눌린다 (P6)
+        on_control = self._page.evaluate(
+            f"() => document.activeElement?.closest({json.dumps(INTERACTIVE_SELECTOR)}) != null"
+        )
+        if on_control:
+            raise EditorError("포커스가 버튼 · 링크에 있어 키 입력을 멈춥니다")
+
+    def _check_paste(self, result: dict[str, Any], what: str) -> None:
+        if "error" in result:
+            raise EditorError(f"{what}: 붙여넣을 입력 칸을 찾지 못했습니다 — {result}")
+        # 에디터가 받으면 기본 동작을 취소한다 — 무시하게 되면 여기서 멈춘다 (D63)
+        if not result.get("defaultPrevented"):
+            raise EditorError(f"{what}: 에디터가 붙여넣기를 받지 않았습니다")
+
+    def _image(self, ordinal: int) -> Locator:
+        images = self._page.locator(IMAGE_COMPONENTS)
+        if images.count() <= ordinal:
+            raise EditorError(f"이미지 컴포넌트가 {images.count()}개라 {ordinal}번째를 찾지 못했습니다")
+        return images.nth(ordinal)
+
+    def _count(self, kind: str) -> int:
+        return self._page.locator(f"article.se-components-wrap > .se-component.{kind}").count()
+
+    def _buttons(self, label: str) -> int:
+        return self._page.get_by_role("button", name=label, exact=True).count()
+
+    def _appears(self, ready: Callable[[], bool], timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while not ready():
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(POLL_SECONDS)
+        return True
+
+    def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> None:
+        deadline = time.monotonic() + timeout
+        while not ready():
+            if time.monotonic() > deadline:
+                raise EditorError(f"{what} — {timeout:g}초 안에 되지 않았습니다")
+            time.sleep(POLL_SECONDS)
+
+
+def _scroll_to_center(image: Locator) -> None:
+    # 화면 밖 이미지의 토글은 visibility:hidden — 가장자리까지만 오는 scroll_into_view_if_needed 로는 계속 숨어 있었고
+    # 화면 가운데로 오면 보였다 ([실측] 2026-11-19 진단)
+    image.evaluate("el => el.scrollIntoView({block: 'center'})")
+    time.sleep(SCROLL_SETTLE_SECONDS)
+
+
+def _selected(locator: Locator) -> bool:
+    return SELECTED in (locator.get_attribute("class") or "").split()
+
+
+# ---------------------------------------------------------------- 저장 전 대조
+
+
+@dataclass(frozen=True)
+class ImageState:
+    caption: str
+    ai: bool
+    representative: bool
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    title: str | None
+    lines: tuple[str, ...]
+    components: Mapping[str, int]
+    blanks: int
+    images: tuple[ImageState, ...]
+
+
+def read_snapshot(page: Page) -> Snapshot:
+    return snapshot_from_components(page.evaluate(SNAPSHOT_JS))
+
+
+def wait_for_match(page: Page, expected: Expected, *, timeout: float = MATCH_TIMEOUT_SECONDS) -> list[str]:
+    """대조가 맞을 때까지 다시 읽는다 — 마지막 붙여넣기가 늦게 그려진다 ([실측] 2026-11-19 첫 저장의 마지막 줄).
+
+    그때까지도 다르면 그 다른 점을 돌려준다 (대조 기준은 그대로).
+    """
+    deadline = time.monotonic() + timeout
+    differences = compare(expected, read_snapshot(page))
+    while differences and time.monotonic() < deadline:
+        time.sleep(POLL_SECONDS)
+        differences = compare(expected, read_snapshot(page))
+    return differences
+
+
+def snapshot_from_components(components: Sequence[Mapping[str, Any]]) -> Snapshot:
+    title = next((_normalize(c["text"]) for c in components if c["kind"] == "se-documentTitle"), None)
+    lines = tuple(
+        normalized
+        for c in components
+        if c["kind"] in TEXT_COMPONENTS
+        for line in str(c["text"]).splitlines()
+        if (normalized := _normalize(line))
+    )
+    blanks = sum(1 for c in components for paragraph in c["paragraphs"] if not str(paragraph).strip())
+    images = tuple(
+        ImageState(
+            caption=_normalize(c["image"]["caption"]),
+            ai=bool(c["image"]["ai"]),
+            representative=bool(c["image"]["representative"]),
+        )
+        for c in components
+        if c["kind"] == IMAGE and c["image"] is not None
+    )
+    counts = {kind: sum(1 for c in components if c["kind"] == kind) for kind in COUNTED_COMPONENTS}
+    return Snapshot(title=title, lines=lines, components=counts, blanks=blanks, images=images)
+
+
+def compare(expected: Expected, snapshot: Snapshot) -> list[str]:
+    """다른 점 — 비면 같다. 다르면 누르지 않는다 (DESIGN §7.6 클릭 가드)."""
+    problems: list[str] = []
+    title = _normalize(expected.title)
+    if snapshot.title != title:
+        problems.append(f"제목이 다릅니다 — 넣으려던 「{title}」, 에디터 「{snapshot.title}」")
+    if snapshot.lines != expected.lines:
+        index = next(
+            (i for i, (e, a) in enumerate(zip(expected.lines, snapshot.lines, strict=False)) if e != a),
+            min(len(expected.lines), len(snapshot.lines)),
+        )
+        wanted = expected.lines[index] if index < len(expected.lines) else "(없음)"
+        found = snapshot.lines[index] if index < len(snapshot.lines) else "(없음)"
+        problems.append(
+            f"본문 {index + 1}번째 줄이 다릅니다 — 넣으려던 「{wanted}」, 에디터 「{found}」"
+            f" (줄 수 {len(expected.lines)} · {len(snapshot.lines)})"
+        )
+    for kind in COUNTED_COMPONENTS:
+        wanted_count, found_count = expected.components.get(kind, 0), snapshot.components.get(kind, 0)
+        if wanted_count != found_count:
+            problems.append(f"{kind} 수가 다릅니다 — 넣으려던 {wanted_count}개, 에디터 {found_count}개")
+    if snapshot.blanks != expected.blanks:
+        problems.append(f"빈 문단 수가 다릅니다 — 넣으려던 {expected.blanks}개, 에디터 {snapshot.blanks}개")
+    problems += _image_problems(expected, snapshot)
+    return problems
+
+
+def _image_problems(expected: Expected, snapshot: Snapshot) -> list[str]:
+    if len(snapshot.images) != len(expected.images):
+        return []  # 수가 다른 것은 se-image 수에서 이미 걸림
+    problems = []
+    for ordinal, (wanted, found) in enumerate(zip(expected.images, snapshot.images, strict=True)):
+        if _normalize(wanted.caption) != found.caption:
+            problems.append(
+                f"이미지 {ordinal} 사진 설명이 다릅니다 — 넣으려던 「{wanted.caption}」, 에디터 「{found.caption}」"
+            )
+        if wanted.ai != found.ai:
+            state = "켜져" if found.ai else "꺼져"
+            problems.append(f"이미지 {ordinal} 「AI 활용 설정」이 {state} 있습니다 — 일러스트만 켭니다 (D41)")
+    representatives = [ordinal for ordinal, found in enumerate(snapshot.images) if found.representative]
+    if snapshot.images and representatives != [0]:
+        problems.append(f"대표 이미지가 제목 카드(0)가 아닙니다 — 대표 {representatives}")
+    return problems
+
+
+def _normalize(text: str) -> str:
+    return " ".join(str(text).split())
+
+
+# ---------------------------------------------------------------- 저장 버튼 주변
+
+
+def draft_count(page: Page) -> int:
+    buttons = page.get_by_role("button", name=DRAFT_COUNT)
+    if buttons.count() != 1:
+        raise EditorError(f"「임시저장된 글 보기」 버튼이 {buttons.count()}개라 글 수를 읽지 못했습니다")
+    match = DRAFT_COUNT.match(buttons.get_attribute("aria-label") or "")
+    if match is None:
+        raise EditorError("임시저장 글 수를 읽지 못했습니다")
+    return int(match.group(1))
+
+
+def capture_editor(page: Page, out_dir: Path) -> list[Path]:
+    """에디터 상자를 위에서부터 나눠 찍고 맨 아래로 되돌린다 — 커서 · 내용은 건드리지 않는다."""
+    paths: list[Path] = []
+    step = 0
+    while True:
+        position = page.evaluate(SCROLLER_JS, step)
+        if position is None:
+            raise EditorError("에디터 스크롤 상자를 찾지 못했습니다")
+        time.sleep(SHOT_SETTLE_SECONDS)
+        path = out_dir / f"editor-{step:02d}.png"
+        write_bytes_atomic(path, page.screenshot())
+        paths.append(path)
+        if position["top"] + position["view"] >= position["height"] or step + 1 >= MAX_SHOTS:
+            break
+        step += 1
+    page.evaluate(SCROLLER_JS, -1)
+    return paths
