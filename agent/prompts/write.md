@@ -13,6 +13,8 @@
   illustration_max  일러스트 최대 개수
   banned_md         agent/rules/banned_phrases.toml 을 사람이 읽기 좋게 펼친 목록
   length_min, length_max   본문 글자 수 범위
+  line_chars_max    문단 한 줄(공백 포함) 상한 — 모바일 두 줄
+  block_lines_max   문단 블록 하나의 줄 수 상한
   rewrite_feedback  (재작성일 때만) 검사 · 검증에 걸린 사유 목록, 아니면 빈 글자
   previous_draft_json  (재작성일 때만) 고칠 앞 초안 (PostDraft), 아니면 빈 글자
 출력: PostDraft
@@ -82,7 +84,9 @@
 ## 모바일에서 읽기 좋게
 
 - `paragraph` 블록 하나가 문단이다 — 블록 안의 `\n` 은 빈 줄 없는 줄바꿈이고, 블록 사이 빈 줄은 프로그램이 넣는다
-- 줄(`\n` 사이)은 짧게 — 1 ~ 2문장. 한 문장이 길어지면 나눈다. 화제가 바뀌면 새 `paragraph` 블록으로
+- 줄(`\n` 사이)은 문장 단위로 — 한 줄에 한 문장(짧은 문장 둘까지). **문장 중간에서 줄을 바꾸지 않는다** — PC 화면에서는 문장이 잘려 보인다
+- 한 줄은 {{ line_chars_max }}자(공백 포함)를 넘지 않게 — 넘으면 문장을 둘로 나눈다
+- 블록 하나는 2 ~ 4줄, 많아도 {{ block_lines_max }}줄. 화제가 바뀌면 새 `paragraph` 블록으로
 - 빈 문단 · 빈 블록 · 빈 줄(`\n\n`)을 만들지 않는다
 
 ## 블록 사용법

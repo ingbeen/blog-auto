@@ -41,12 +41,15 @@ def _expected() -> Expected:
     return plan.expected
 
 
-def _image(*, caption: str = "", ai: bool = False, representative: bool = False) -> dict[str, Any]:
+def _image(
+    *, caption: str = "", ai: bool = False, representative: bool = False, align: str = "center"
+) -> dict[str, Any]:
     return {
         "kind": "se-image",
         "text": "",
         "paragraphs": [],
         "image": {"caption": caption, "ai": ai, "representative": representative},
+        "align": align,
     }
 
 
@@ -148,6 +151,26 @@ class LatePage:
         self.reads += 1
         components = _editor()
         return components if self.reads > self.late_reads else components[:-1]
+
+
+def test_picture_not_centered_is_caught() -> None:
+    """이미지 · 스티커가 가운데가 아니면 걸린다 — 넣으면 앞 문단의 왼쪽 정렬을 따라 들어간다 (D57).
+
+    Given: 제목 카드가 왼쪽 정렬인 화면, 스티커가 왼쪽 정렬인 화면
+    When: 대조하면
+    Then: 정렬 사유 하나씩 — 어느 것이 무슨 정렬인지 보인다
+    """
+    left_card = _editor(title_card=_image(representative=True, align="left"))
+    sticker = {"kind": "se-sticker", "text": "", "paragraphs": [], "image": None, "align": "left"}
+    left_sticker = [*_editor(), sticker]
+
+    card_problems = compare(_expected(), snapshot_from_components(left_card))
+    sticker_problems = [
+        problem for problem in compare(_expected(), snapshot_from_components(left_sticker)) if "가운데 정렬" in problem
+    ]
+
+    assert card_problems == ["가운데 정렬이 아닌 이미지 · 스티커가 있습니다 (D57) — ['se-image 0: left']"]
+    assert sticker_problems == ["가운데 정렬이 아닌 이미지 · 스티커가 있습니다 (D57) — ['se-sticker 2: left']"]
 
 
 def test_late_paste_is_waited_for_but_a_real_mismatch_is_not() -> None:

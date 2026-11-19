@@ -11,7 +11,7 @@ import json
 import random
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -38,6 +38,7 @@ from blog_auto.db.posts import (
 from blog_auto.fileio import write_text_atomic
 from blog_auto.gates.banned import Rule, banned_md
 from blog_auto.gates.numbers import allowed_values, flag_numbers
+from blog_auto.gates.readability import readability_notes
 from blog_auto.gates.research import check_research
 from blog_auto.gates.sources import UrlChecker
 from blog_auto.gates.svg import check_svg
@@ -91,6 +92,7 @@ class WriteRun:
     rules: tuple[Rule, ...]
     charts: list[ChartSeriesInfo]
     recent: list[RecentText]  # 유사도 대조 대상 (새 글부터)
+    references: list[tuple[str, str]]  # 참고 샘플 (「<팩>/<글번호>」, 글자) — 그대로 겹치면 실패 (D55)
     topic_policy: str
     painter: Painter
 
@@ -239,6 +241,8 @@ class _PostFlow:
                 banned_md=banned_md(run.rules),
                 length_min=run.settings.writer.length_min,
                 length_max=run.settings.writer.length_max,
+                line_chars_max=run.settings.writer.line_chars_max,
+                block_lines_max=run.settings.writer.block_lines_max,
                 rewrite_feedback=feedback,
                 previous=previous,
             )
@@ -272,10 +276,12 @@ class _PostFlow:
                 length_min=settings.writer.length_min,
                 length_max=settings.writer.length_max,
                 similarity_max=settings.gates.similarity_max,
+                reference_overlap_min_chars=settings.gates.reference_overlap_min_chars,
             ),
             chart_series=[chart.series_id for chart in run.charts],
             sticker_emotions=run.style.sticker_emotions,
             recent_bodies=[(text.label, text.body) for text in run.recent],
+            references=run.references,
         )
         flagged = number_ids(flag_numbers(draft, research, allowed))
         prompt = render_prompt(
@@ -306,6 +312,13 @@ class _PostFlow:
             factcheck,
             error,
         )
+        # 가독성은 재작성 사유가 아니라 사람이 볼 알림 (D56)
+        readability = readability_notes(
+            draft.blocks,
+            line_chars_max=settings.writer.line_chars_max,
+            block_lines_max=settings.writer.block_lines_max,
+        )
+        review = replace(review, notes=(*review.notes, *readability))
         self._record.rounds.append(
             {
                 "rewrite": self._rewrites,

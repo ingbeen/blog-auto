@@ -16,6 +16,7 @@ from blog_auto.publisher.guard import (
     safe_click,
     safe_click_text,
     safe_select_image,
+    safe_select_sticker,
     safe_toggle_ai_mark,
 )
 
@@ -372,6 +373,47 @@ def test_picture_inside_link_is_blocked(page: Page) -> None:
 
     with pytest.raises(PublishGuardError, match="버튼 · 링크 안"):
         safe_select_image(page.locator(IMAGES))
+
+    assert _clicked(page) == []
+
+
+def _sticker_component(data_id: str, picture: str | None = None) -> str:
+    default = (
+        f'<img class="se-sticker-image" data-id="{data_id}-img" onclick="window.clicked.push(this.dataset.id)"'
+        ' src="data:," width="100" height="100">'
+    )
+    return (
+        '<div class="se-component se-sticker"><div class="se-section se-section-sticker se-section-align-left">'
+        f'<div class="se-module se-module-sticker">{picture or default}</div></div></div>'
+    )
+
+
+def test_select_sticker_clicks_only_that_picture(page: Page) -> None:
+    """스티커 고르기는 그 컴포넌트의 그림 하나만 누른다 — 정렬 도구 막대를 띄우려고 (D57).
+
+    Given: 스티커 컴포넌트 2개
+    When: 두 번째로 safe_select_sticker 하면
+    Then: 두 번째 그림만 한 번 눌림
+    """
+    _show(page, _sticker_component("first"), _sticker_component("second"))
+
+    safe_select_sticker(page.locator(".se-component.se-sticker").nth(1))
+
+    assert _clicked(page) == ["second-img"]
+
+
+def test_sticker_picture_inside_link_is_blocked(page: Page) -> None:
+    """스티커 그림이 링크 안이면 누르지 않는다 — 글 화면처럼 링크로 감싼 모양이면 (P13).
+
+    Given: 링크로 감싼 스티커 그림
+    When: safe_select_sticker 하면
+    Then: PublishGuardError(버튼 · 링크 안), 눌리지 않음
+    """
+    linked = '<a href="#" data-id="x-link"><img class="se-sticker-image" src="data:," width="100" height="100"></a>'
+    _show(page, _sticker_component("x", picture=linked))
+
+    with pytest.raises(PublishGuardError, match="버튼 · 링크 안"):
+        safe_select_sticker(page.locator(".se-component.se-sticker"))
 
     assert _clicked(page) == []
 

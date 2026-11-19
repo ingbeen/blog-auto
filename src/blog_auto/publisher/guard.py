@@ -18,6 +18,8 @@ AI_MARK_TEXT = ".se-set-ai-mark-button-text"
 AI_MARK_TOGGLE = "button.se-set-ai-mark-button-toggle"
 AI_MARK_LABEL = "AI 활용 설정"
 IMAGE_RESOURCE = "img.se-image-resource"
+# 스티커 컴포넌트 안 그림 — 에디터에서는 링크 · 버튼 밖이다 (poc/out P12 에디터 원문)
+STICKER_IMAGE = "img.se-sticker-image"
 
 
 class PublishGuardError(Exception):
@@ -62,15 +64,24 @@ def safe_toggle_ai_mark(image: Locator, rules: PublisherConfig) -> None:
 
 
 def safe_select_image(image: Locator) -> None:
-    """이미지 컴포넌트 하나의 그림을 눌러 선택한다 — 비어 있는 사진 설명 칸은 선택해야 나타난다 (D101).
+    """이미지 컴포넌트 하나의 그림을 눌러 선택한다 — 비어 있는 사진 설명 칸 · 정렬 도구 막대는 선택해야 나타난다 (D101).
 
     그림이 버튼 · 링크 안이면 누르지 않는다. 그림 가운데를 다른 요소가 가리면 Playwright 가 누르지 않고 기다리다 실패.
     """
-    _require_one(image, "이미지 컴포넌트")
-    pictures = image.locator(IMAGE_RESOURCE)
-    _require_one(pictures, "이미지 컴포넌트 안 그림")
+    _select_picture(image, IMAGE_RESOURCE, "이미지")
+
+
+def safe_select_sticker(sticker: Locator) -> None:
+    """스티커 컴포넌트 하나의 그림을 눌러 선택한다 — 정렬 도구 막대는 선택해야 나타난다 (D57)."""
+    _select_picture(sticker, STICKER_IMAGE, "스티커")
+
+
+def _select_picture(component: Locator, picture_selector: str, what: str) -> None:
+    _require_one(component, f"{what} 컴포넌트")
+    pictures = component.locator(picture_selector)
+    _require_one(pictures, f"{what} 컴포넌트 안 그림")
     if pictures.evaluate(f"el => el.closest({json.dumps(INTERACTIVE_SELECTOR)}) !== null"):
-        raise PublishGuardError("그림이 버튼 · 링크 안에 있어 누르지 않았습니다")
+        raise PublishGuardError(f"{what} 그림이 버튼 · 링크 안에 있어 누르지 않았습니다")
     pictures.click()
 
 

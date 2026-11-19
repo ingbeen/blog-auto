@@ -39,6 +39,9 @@ TABLE = "se-table"
 IMAGE = "se-image"
 STICKER = "se-sticker"
 COUNTED_COMPONENTS = (SECTION_TITLE, QUOTATION, HORIZONTAL_LINE, TABLE, IMAGE, STICKER)
+# 이미지 · 스티커는 가운데, 본문은 왼쪽 (D57). 넣으면 앞 문단의 정렬(왼쪽)을 따라 들어가 — 글을 다 쓴 뒤 하나씩
+# 골라 도구 막대의 「가운데 정렬」을 누른다
+PICTURE_ALIGN = "center"
 
 
 # ---------------------------------------------------------------- 블록 순서 규칙 (07 검사와 같이 씀)
@@ -133,7 +136,15 @@ class MarkAi:
     image: int
 
 
-Action = TypeTitle | FocusBody | PasteImage | PasteHtml | TypeHeading | InsertSticker | FillCaption | MarkAi
+@dataclass(frozen=True)
+class AlignPicture:
+    kind: Literal["image", "sticker"]
+    ordinal: int  # 그 종류 안의 순번 — 이미지 0 은 제목 카드
+
+
+Action = (
+    TypeTitle | FocusBody | PasteImage | PasteHtml | TypeHeading | InsertSticker | FillCaption | MarkAi | AlignPicture
+)
 
 
 @dataclass(frozen=True)
@@ -184,6 +195,9 @@ class _Builder:
     # 숨는다 ([실측] 2026-11-19 시험 패키지) — P12 는 토글 → 설명 순서로 시험했다
     ai_marks: list[Action] = field(default_factory=list)
     captions: list[Action] = field(default_factory=list)
+    # 사진 설명까지 넣은 뒤 — 고르는 동작이 사진 설명 칸 · 토글을 건드리지 않게 맨 끝
+    aligns: list[Action] = field(default_factory=list)
+    stickers: int = 0
     lines: list[str] = field(default_factory=list)
     blanks: int = 0
     counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(COUNTED_COMPONENTS, 0))
@@ -219,7 +233,8 @@ class _Builder:
             blanks=self.blanks + trailing,
             images=tuple(self.images),
         )
-        return EditorPlan(actions=(*self.actions, *self.ai_marks, *self.captions), expected=expected, problems=())
+        actions = (*self.actions, *self.ai_marks, *self.captions, *self.aligns)
+        return EditorPlan(actions=actions, expected=expected, problems=())
 
     def _image(self, key: str, *, caption: str, ai: bool) -> None:
         ordinal = len(self.images)
@@ -229,6 +244,7 @@ class _Builder:
             self.captions.append(FillCaption(ordinal, caption))
         if ai:
             self.ai_marks.append(MarkAi(ordinal))
+        self.aligns.append(AlignPicture("image", ordinal))
 
     def _picture(self, index: int, block: Block) -> None:
         if self.cursor != "text":
@@ -238,6 +254,8 @@ class _Builder:
         if isinstance(block, StickerBlock):
             self.actions.append(InsertSticker(index, block.emotion))
             self.counts[STICKER] += 1
+            self.aligns.append(AlignPicture("sticker", self.stickers))
+            self.stickers += 1
         else:
             self.actions.append(PasteImage(str(index)))
             # 이미지 표의 캡션은 그림 안에 그려져 있다 (D101)

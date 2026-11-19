@@ -15,7 +15,7 @@ from typing import Any
 from blog_auto.config import Topic
 from blog_auto.gates.banned import Rule, check_banned
 from blog_auto.gates.numbers import NumberFlag
-from blog_auto.gates.similarity import check_similarity
+from blog_auto.gates.similarity import check_reference_overlap, check_similarity
 from blog_auto.gates.sources import check_block_sources
 from blog_auto.gates.structure import check_structure
 from blog_auto.models import FactCheck, Finding, NumberReview, PostDraft, Research
@@ -32,6 +32,7 @@ class DraftLimits:
     length_min: int
     length_max: int
     similarity_max: float
+    reference_overlap_min_chars: int
 
 
 def published_text(draft: PostDraft) -> str:
@@ -54,6 +55,7 @@ def mechanical_failures(
     chart_series: Collection[str],
     sticker_emotions: Collection[str],
     recent_bodies: Sequence[tuple[str, str]],
+    references: Sequence[tuple[str, str]],
 ) -> list[str]:
     """숫자 대조를 뺀 기계 검사 — 숫자는 AI 판정을 거친 뒤 합친다."""
     reasons = check_structure(
@@ -68,6 +70,7 @@ def mechanical_failures(
     reasons += check_banned(published_text(draft), rules)
     reasons += check_block_sources(draft, {source.id for source in research.sources}, allowed)
     reasons += check_similarity(body_text(draft), recent_bodies, limits.similarity_max)
+    reasons += check_reference_overlap(published_text(draft), references, limits.reference_overlap_min_chars)
     return reasons
 
 

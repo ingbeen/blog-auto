@@ -40,9 +40,10 @@ from blog_auto.publisher.save import (
     save_posts,
 )
 from blog_auto.runlog import RunLog, new_run_key
+from blog_auto.style.sample import load_reference_texts
 from blog_auto.writer.assemble import ChromePainter, Painter
 from blog_auto.writer.caller import StepCaller, call_with_retry
-from blog_auto.writer.drafting import chart_series_info, load_style
+from blog_auto.writer.drafting import STYLE_PACKS_DIR, chart_series_info, load_style
 from blog_auto.writer.post import STOP_KINDS, PostOutcome, WriteRun, write_post
 from blog_auto.writer.recent import load_recent
 from blog_auto.writer.select import (
@@ -184,6 +185,9 @@ def _write(
     texts, problems = load_recent(settings.paths.runs_dir, recent)
     for problem in problems:
         run_log.event("write", "recent_unreadable", problem=problem)
+    references, reference_problems = load_reference_texts(STYLE_PACKS_DIR)
+    for problem in reference_problems:
+        run_log.event("write", "reference_unreadable", problem=problem)
     with httpx.Client(
         follow_redirects=True,
         timeout=settings.gates.url_timeout_seconds,
@@ -204,6 +208,7 @@ def _write(
             rules=rules,
             charts=chart_series_info(connection, settings.collector.ecos_series),
             recent=texts,
+            references=references,
             topic_policy=policy,
             painter=painter,
         )

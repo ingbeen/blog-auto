@@ -1,7 +1,7 @@
 """`blog` 명령 — doctor 는 점검 결과대로 종료 코드를 내고, chrome login 은 전용 프로필 크롬을 연다.
 trends 는 DB 의 후보를 보여 주고, db export 는 파일을 쓰고, collect 는 빠진 키를 알려 주고,
 write 는 잘못된 옵션을 거부하고 결과(미리보기 · 검토 · 사용량 · 임시저장)를 보여 주고,
-save 는 글 패키지 하나를 임시저장한다."""
+save 는 글 패키지 하나를 임시저장하고, style extract 는 잘못된 옵션을 거부한다."""
 
 import json
 import sqlite3
@@ -434,3 +434,33 @@ def test_db_backup_of_missing_db_is_refused(
 
     assert result.exit_code == 1
     assert not db_file.exists()
+
+
+# ---------------------------------------------------------------- blog style extract
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["style", "extract", "--name", "pack1"],
+        ["style", "extract", "--name", "pack1", "--blog-id", "a_blog"],
+        ["style", "extract", "--name", "pack1", "--count", "3", "--urls", "urls.txt"],
+        ["style", "extract", "--name", "pack1", "--blog-id", "a_blog", "--count", "3", "--urls", "urls.txt"],
+    ],
+    ids=["no_source", "blog_without_count", "count_with_urls", "both_sources"],
+)
+def test_style_extract_refuses_bad_options_before_running(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    """글을 고르는 길은 「--blog-id + --count」나 「--urls」 하나 — 어기면 브라우저를 띄우기 전에 거부한다.
+
+    Given: 옵션 조합을 어긴 명령
+    When: blog style extract 를 부르면
+    Then: 종료 코드 2, 고칠 방법, 추출은 시작하지 않음
+    """
+    monkeypatch.setattr(cli, "run_extract", lambda *args, **kwargs: pytest.fail("실행되면 안 됨"))
+
+    result = runner.invoke(cli.app, args)
+
+    assert result.exit_code == 2
+    assert "--urls 만" in result.output

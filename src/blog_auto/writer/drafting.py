@@ -156,6 +156,8 @@ def write_variables(
     banned_md: str,
     length_min: int,
     length_max: int,
+    line_chars_max: int,
+    block_lines_max: int,
     rewrite_feedback: Sequence[str] = (),
     previous: PostDraft | None = None,
 ) -> dict[str, Any]:
@@ -176,6 +178,8 @@ def write_variables(
         "banned_md": banned_md,
         "length_min": length_min,
         "length_max": length_max,
+        "line_chars_max": line_chars_max,
+        "block_lines_max": block_lines_max,
         "rewrite_feedback": "\n".join(f"- {reason}" for reason in rewrite_feedback),
         "previous_draft_json": "" if previous is None else previous.model_dump_json(indent=2),
     }

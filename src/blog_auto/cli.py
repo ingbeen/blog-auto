@@ -25,13 +25,17 @@ from blog_auto.db.maintenance import backup as backup_db
 from blog_auto.db.maintenance import export_table
 from blog_auto.publisher.command import run_save
 from blog_auto.publisher.save import SaveReport
+from blog_auto.style.command import ExtractRequest, run_analyze, run_extract, run_sticker_check
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
+from blog_auto.writer.drafting import STYLE_PACKS_DIR
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 chrome_app = typer.Typer(no_args_is_help=True, help="블로그 전용 크롬 프로필")
 app.add_typer(chrome_app, name="chrome")
 db_app = typer.Typer(no_args_is_help=True, help="DB 백업 · 내보내기")
 app.add_typer(db_app, name="db")
+style_app = typer.Typer(no_args_is_help=True, help="스타일 팩 — 남의 글 추출 · 분석")
+app.add_typer(style_app, name="style")
 
 TOPICS = ("policy", "economy", "finance")
 STATUSES = ("NEW", "USED", "SKIPPED", "EXCLUDED", "ALL")
@@ -377,6 +381,103 @@ def _growth(multiple: float | None) -> str:
 def _count(value: int | None) -> str:
     # NULL = 검색광고가 '< 10' 으로 준 값 (D77)
     return "< 10" if value is None else f"{value:,}"
+
+
+@style_app.command("extract")
+def style_extract(
+    name: Annotated[str, typer.Option(help="팩 이름 — 샘플은 style_packs/<이름>/samples/ (git 제외)")],
+    blog_id: Annotated[str | None, typer.Option(help="이 블로그 RSS 의 최근 글 (--count 와 함께)")] = None,
+    count: Annotated[int | None, typer.Option(min=1, help="최근 몇 편 — 이미 샘플이 있는 글은 다시 읽지 않음")] = None,
+    urls: Annotated[Path | None, typer.Option(help="글 주소 파일 — 한 줄에 하나, # 은 주석")] = None,
+    screenshot: Annotated[bool, typer.Option("--screenshot", help="글마다 전체 화면 스크린샷도 남김")] = False,
+) -> None:
+    """남의 블로그 글을 읽기만 해서 본문을 블록 순서대로 샘플로 남긴다 — 로그인 없는 임시 프로필 크롬, 글 사이 대기."""
+    console = Console()
+    if (blog_id is None) == (urls is None) or (blog_id is None) != (count is None):
+        console.print(
+            "--blog-id 와 --count 를 함께 주거나, --urls 만 주세요 (예: blog style extract --name smy375 "
+            "--blog-id smy375 --count 30)"
+        )
+        raise typer.Exit(code=2)
+    request = ExtractRequest(name=name, blog_id=blog_id, count=count or 0, urls_file=urls)
+    try:
+        outcome = run_extract(
+            load_settings(), request, packs_dir=STYLE_PACKS_DIR, screenshot=screenshot, trigger_type="MANUAL"
+        )
+    except (ConfigError, DatabaseError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    report = outcome.report
+    if report is not None:
+        console.print(
+            Text(
+                f"새로 남김 {len(report.saved)} · 이미 있음 {len(report.existing)} · 건너뜀 {len(report.skipped)}"
+                f" — 샘플: {outcome.samples_dir}"
+            )
+        )
+        for log_no, reason in report.skipped:
+            console.print(Text(f"  [건너뜀] {log_no}: {reason}"))
+        if report.stopped is not None:
+            console.print(Text(f"[멈춤] {report.stopped}"))
+    if outcome.error is not None:
+        console.print(Text(outcome.error))
+    if outcome.run_dir is not None:
+        console.print(Text(f"실행 폴더: {outcome.run_dir}"))
+    raise typer.Exit(code=outcome.exit_code)
+
+
+@style_app.command("analyze")
+def style_analyze(
+    name: Annotated[str, typer.Option(help="팩 이름 — style_packs/<이름>/samples/ 의 샘플을 잰다")],
+) -> None:
+    """샘플에서 말투 · 가독성 · 스티커 수치를 재 profile.json 에 쓴다 (원문 문장은 넣지 않음)."""
+    console = Console()
+    try:
+        outcome = run_analyze(name, packs_dir=STYLE_PACKS_DIR)
+    except ValueError as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    profile = outcome.profile
+    endings = " · ".join(f"{kind} {item['share']:.0%}" for kind, item in profile["endings"]["classes"].items())
+    lines, blocks, stickers = profile["lines"], profile["blocks"], profile["stickers"]
+    console.print(Text(f"글 {profile['posts']['count']}편 · 문장 {profile['sentences']['count']}개 — 끝말: {endings}"))
+    console.print(
+        Text(
+            f"줄 글자 수 중앙값 {lines['length_chars'].get('median')} · p90 {lines['length_chars'].get('p90')}"
+            f" / 블록 줄 수 중앙값 {blocks['lines_summary'].get('median')} · p90 {blocks['lines_summary'].get('p90')}"
+            f" / 스티커 글당 평균 {stickers['per_post'].get('mean')}"
+        )
+    )
+    console.print(Text(f"profile: {outcome.profile_path}"))
+    console.print(Text(f"스티커 앞뒤 줄(원문 — git 제외): {outcome.contexts_path}"))
+
+
+@style_app.command("stickers")
+def style_stickers(
+    name: Annotated[str, typer.Option(help="팩 이름 — style_packs/<이름>/sticker_map.json 을 확인")],
+) -> None:
+    """매핑한 스티커가 내 에디터 패널에 있는지 보고 내 팩 목록을 남긴다 — 전용 크롬, 글은 쓰지 않음."""
+    console = Console()
+    try:
+        outcome = run_sticker_check(load_settings(), name, packs_dir=STYLE_PACKS_DIR, trigger_type="MANUAL")
+    except (ConfigError, DatabaseError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    report = outcome.report
+    if report is not None:
+        if report.entry != "ready":
+            console.print(Text(f"[멈춤] 글쓰기 화면이 아닙니다({report.entry}) — 아무것도 누르지 않았습니다"))
+        found = [item for item in outcome.mapped if item not in report.missing]
+        console.print(Text(f"매핑한 스티커 {len(outcome.mapped)}개 중 패널에 있음 {len(found)}개"))
+        for item in report.missing:
+            console.print(Text(f"  [없음] {item} — sticker_map.json 에서 빼거나 내 패널에 있는 스티커로 바꾸세요"))
+        packs = " · ".join(f"{pack}({count})" for pack, count in report.packs.items())
+        console.print(Text(f"내 팩: {packs or '-'}"))
+    if outcome.error is not None:
+        console.print(Text(outcome.error))
+    if outcome.run_dir is not None:
+        console.print(Text(f"실행 폴더(팩마다 패널 화면): {outcome.run_dir}"))
+    raise typer.Exit(code=outcome.exit_code)
 
 
 @db_app.command("backup")

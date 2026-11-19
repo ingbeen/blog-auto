@@ -7,7 +7,9 @@
   dismissed_numbers  숫자 대조에 걸렸지만 AI 가 관용 표현 · 글 구성으로 넘긴 숫자
   notes              검사 응답 문제 · 검증 실패 경고 · 빼고 조립한 블록
   rewrites           재작성 횟수
-빈 줄은 임시저장이 블록 사이에만 넣는다(D100) — 여기서는 블록 간격으로 흉내 내고 블록 안 줄은 붙인다. 폭은 모바일(390px)이 기본.
+빈 줄은 임시저장이 블록 사이에만 넣는다(D100) — 여기서는 블록 간격으로 흉내 내고 블록 안 줄은 붙인다. 폭은 모바일이 기본 —
+네이버 모바일 글 화면(화면 390px)의 본문 폭 335px · 줄 간격 1.8 과, 우리 문단(에디터 기본 크기 15)의 모바일 글자
+크기 16px 에 맞춘다 (docs/POC.md P13).
 #}
 <!doctype html>
 <html lang="ko">
@@ -19,7 +21,8 @@
 body { margin: 0; padding: 24px 16px; background: #EEF0F3; color: #222222; line-height: 1.8;
        font-family: -apple-system, "Apple SD Gothic Neo", sans-serif; }
 .page { margin: 0 auto 24px; padding: 20px; background: #FFFFFF; border-radius: 8px; }
-.mobile .page { max-width: 390px; }
+.mobile .page { max-width: 335px; }
+.mobile .post { font-size: 16px; word-break: break-word; }
 .desktop .page { max-width: 720px; }
 .switch { text-align: center; margin-bottom: 12px; }
 .switch button { padding: 6px 14px; border: 1px solid #999999; border-radius: 999px; background: #FFFFFF; }

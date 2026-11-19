@@ -23,13 +23,16 @@ from blog_auto.publisher.guard import (
     safe_click,
     safe_click_text,
     safe_select_image,
+    safe_select_sticker,
     safe_toggle_ai_mark,
 )
 from blog_auto.publisher.plan import (
     COUNTED_COMPONENTS,
     IMAGE,
+    PICTURE_ALIGN,
     SECTION_TITLE,
     STICKER,
+    AlignPicture,
     EditorPlan,
     Expected,
     FillCaption,
@@ -55,12 +58,39 @@ SHOT_SETTLE_SECONDS = 0.5
 MAX_SHOTS = 40
 
 IMAGE_COMPONENTS = "article.se-components-wrap > .se-component.se-image"
+STICKER_COMPONENTS = "article.se-components-wrap > .se-component.se-sticker"
+# 그림을 고르면 뜨는 도구 막대의 정렬 — 고른 동안 정확히 1개 (P12)
+ALIGN_CENTER = "가운데 정렬"
+SECTION = ".se-section"
+ALIGN_PREFIX = "se-section-align-"
 # 올라간 그림 — 업로드가 끝나면 이 주소가 된다 (P6)
 UPLOADED_IMAGE = 'img.se-image-resource[src^="https://blogfiles.pstatic.net/"]'
 CAPTION_PLACEHOLDER = "사진 설명을 입력하세요."
 STICKER_OPEN = "스티커 추가"
 # 스티커 패널 · 라이브러리 사이드바의 닫기 — 둘이 같은 이름표다 (P12)
 SIDEBAR_CLOSE = "팝업 닫기"
+# 팩 탭 줄 — 패널 폭보다 탭이 많아 「이전」 · 「다음」으로 넘기는 줄. 줄 밖으로 밀린 탭은 다른 요소에 가려
+# 눌리지 않는다 ([실측] 2026-11-19, docs/POC.md P13)
+PACK_TAB_STRIP = ".se-panel-tab-sticker"
+PACK_TAB_PREV = "이전"
+PACK_TAB_NEXT = "다음"
+PACK_TAB_MAX_MOVES = 10
+PACK_TAB_SETTLE_SECONDS = 0.5
+PACK_TAB_STILL_SECONDS = 0.2
+# 탭 · 화살표는 이름표(숨은 글자)로 찾는다 — 셋의 위치와 화살표가 꺼졌는지를 같은 순간에
+PACK_GEOMETRY_JS = """(strip, [pack, prevLabel, nextLabel]) => {
+  const find = (name) => [...strip.querySelectorAll('button')].filter((b) => b.textContent.trim() === name);
+  const [tabs, prevs, nexts] = [find(pack), find(prevLabel), find(nextLabel)];
+  if (tabs.length !== 1 || prevs.length !== 1 || nexts.length !== 1) return null;
+  const tab = tabs[0].getBoundingClientRect();
+  return {
+    center: tab.left + tab.width / 2,
+    left: prevs[0].getBoundingClientRect().right,
+    right: nexts[0].getBoundingClientRect().left,
+    prevDisabled: prevs[0].disabled,
+    nextDisabled: nexts[0].disabled,
+  };
+}"""
 HEADING_MENU = "문단 서식 변경"
 HEADING_ITEM = "소제목"
 # 에디터 도움말 「스마트에디터 단축키」의 왼쪽 정렬 (P6)
@@ -103,6 +133,9 @@ PASTE_FILE_JS = """([b64, name]) => {
 SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap > .se-component')].map(c => {
   const kind = [...c.classList].find(n => n.startsWith('se-') && n !== 'se-component' && !n.startsWith('se-l-')) || '';
   const paragraphs = kind === 'se-text' ? [...c.querySelectorAll('p.se-text-paragraph')].map(p => p.innerText) : [];
+  const section = c.querySelector('.se-section');
+  const alignClass = section ? [...section.classList].find(n => n.startsWith('se-section-align-')) : null;
+  const align = alignClass ? alignClass.slice('se-section-align-'.length) : null;
   let image = null;
   if (kind === 'se-image') {
     const caption = c.querySelector('.se-caption:not(.se-is-empty) .se-text-paragraph');
@@ -112,7 +145,7 @@ SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap
       representative: c.querySelector('.se-set-rep-image-button.se-is-selected') !== null,
     };
   }
-  return {kind, text: c.innerText, paragraphs, image};
+  return {kind, text: c.innerText, paragraphs, image, align};
 })"""
 
 # 글은 페이지가 아니라 안쪽 상자에서 스크롤된다 — full_page 스크린샷에 다 안 담긴다 (P7)
@@ -153,7 +186,7 @@ class Editor:
             if not self._appears(lambda pack=pack: self._buttons(pack) == 1, STEP_TIMEOUT_SECONDS):
                 missing.update(blocks)
                 continue
-            self._click(pack)
+            self.click_pack(pack)
             items = self._page.get_by_role("button", name=re.compile("^" + re.escape(pack) + r"-\d+$"))
             self._wait(lambda items=items: items.count() > 0, STEP_TIMEOUT_SECONDS, f"스티커 팩 「{pack}」의 스티커")
             missing.update(block for block in blocks if self._buttons(choices[block].item) != 1)
@@ -179,6 +212,8 @@ class Editor:
                 self._fill_caption(action)
             elif isinstance(action, MarkAi):
                 self._mark_ai(action)
+            elif isinstance(action, AlignPicture):
+                self._align_picture(action)
             else:
                 raise RuntimeError(f"내부 불변조건 위반: 처리하지 않은 동작 {action!r}")
 
@@ -231,7 +266,7 @@ class Editor:
         if self._buttons(choice.pack) == 0:
             self._click(STICKER_OPEN)
             self._wait(lambda: self._buttons(choice.pack) == 1, STEP_TIMEOUT_SECONDS, "스티커 패널")
-        self._click(choice.pack)
+        self.click_pack(choice.pack)
         self._wait(lambda: self._buttons(choice.item) == 1, STEP_TIMEOUT_SECONDS, f"스티커 {choice.item}")
         self._click(choice.item)
         self._wait(lambda: self._count(STICKER) == before + 1, STEP_TIMEOUT_SECONDS, f"스티커 {choice.item} 넣기")
@@ -265,6 +300,70 @@ class Editor:
         self._pause()
         safe_toggle_ai_mark(image, self._rules)
         self._wait(lambda: _selected(toggle), STEP_TIMEOUT_SECONDS, f"이미지 {action.image} 의 「AI 활용 설정」 켜짐")
+
+    def _align_picture(self, action: AlignPicture) -> None:
+        component = self._image(action.ordinal) if action.kind == "image" else self._sticker(action.ordinal)
+        what = f"{'이미지' if action.kind == 'image' else '스티커'} {action.ordinal}"
+        if _align(component) == PICTURE_ALIGN:
+            return
+        _scroll_to_center(component)
+        self._pause()
+        if action.kind == "image":
+            safe_select_image(component)
+        else:
+            safe_select_sticker(component)
+        self._wait(lambda: self._buttons(ALIGN_CENTER) == 1, STEP_TIMEOUT_SECONDS, f"{what} 의 「{ALIGN_CENTER}」")
+        self._click(ALIGN_CENTER)
+        self._wait(lambda: _align(component) == PICTURE_ALIGN, STEP_TIMEOUT_SECONDS, f"{what} 가운데 정렬")
+
+    def click_pack(self, pack: str) -> None:
+        """팩 탭이 줄 밖(화살표 뒤)에 있으면 「이전」 · 「다음」으로 넘겨 보이게 한 뒤 누른다."""
+        strip = self._page.locator(PACK_TAB_STRIP)
+        if strip.count() != 1:
+            raise EditorError(f"스티커 팩 탭 줄이 {strip.count()}개라 팩 「{pack}」을 고르지 못했습니다")
+        for _ in range(PACK_TAB_MAX_MOVES):
+            side = self._pack_side(strip, pack)
+            if side is None:
+                self._pause()
+                safe_click(strip, pack, self._rules)
+                return
+            self._pause()
+            safe_click(strip, side, self._rules)
+            time.sleep(PACK_TAB_SETTLE_SECONDS)
+        raise EditorError(f"스티커 팩 탭 「{pack}」을 {PACK_TAB_MAX_MOVES}번 넘겨도 보이지 않습니다")
+
+    def _pack_side(self, strip: Locator, pack: str) -> str | None:
+        """탭 가운데(누르는 자리)가 두 화살표 사이면 None, 아니면 눌러야 할 화살표의 이름표.
+
+        세 위치는 한 번에, 패널이 밀려 들어오거나 줄이 넘어가는 동안이 아닐 때 읽는다 — 따로 읽은 위치가 섞여
+        다 보이는 탭에서 「다음」을 고른 적이 있다 ([실측] 2026-11-19 P14).
+        """
+        geometry = self._still(lambda: strip.evaluate(PACK_GEOMETRY_JS, [pack, PACK_TAB_PREV, PACK_TAB_NEXT]))
+        if geometry is None:
+            raise EditorError(f"스티커 팩 탭 「{pack}」 · 「이전」 · 「다음」이 줄에 하나씩 있지 않습니다")
+        if geometry["center"] < geometry["left"]:
+            side, disabled = PACK_TAB_PREV, geometry["prevDisabled"]
+        elif geometry["center"] > geometry["right"]:
+            side, disabled = PACK_TAB_NEXT, geometry["nextDisabled"]
+        else:
+            return None
+        if disabled:
+            raise EditorError(
+                f"스티커 팩 탭 「{pack}」이 줄 밖인데 「{side}」이 꺼져 있어 넘길 수 없습니다 — {geometry}"
+            )
+        return side
+
+    def _still(self, read: Callable[[], Any]) -> Any:
+        """두 번 연달아 같은 값을 읽을 때까지 — 움직이는 동안의 위치로 판정하지 않게."""
+        deadline = time.monotonic() + STEP_TIMEOUT_SECONDS
+        last = read()
+        while time.monotonic() < deadline:
+            time.sleep(PACK_TAB_STILL_SECONDS)
+            current = read()
+            if current == last:
+                return current
+            last = current
+        raise EditorError(f"스티커 패널이 {STEP_TIMEOUT_SECONDS:g}초 안에 멈추지 않았습니다")
 
     # ------------------------------------------------------------ 기본 동작
 
@@ -307,6 +406,12 @@ class Editor:
             raise EditorError(f"이미지 컴포넌트가 {images.count()}개라 {ordinal}번째를 찾지 못했습니다")
         return images.nth(ordinal)
 
+    def _sticker(self, ordinal: int) -> Locator:
+        stickers = self._page.locator(STICKER_COMPONENTS)
+        if stickers.count() <= ordinal:
+            raise EditorError(f"스티커 컴포넌트가 {stickers.count()}개라 {ordinal}번째를 찾지 못했습니다")
+        return stickers.nth(ordinal)
+
     def _count(self, kind: str) -> int:
         return self._page.locator(f"article.se-components-wrap > .se-component.{kind}").count()
 
@@ -340,6 +445,14 @@ def _selected(locator: Locator) -> bool:
     return SELECTED in (locator.get_attribute("class") or "").split()
 
 
+def _align(component: Locator) -> str | None:
+    sections = component.locator(SECTION)
+    if sections.count() != 1:
+        return None
+    classes = (sections.get_attribute("class") or "").split()
+    return next((name.removeprefix(ALIGN_PREFIX) for name in classes if name.startswith(ALIGN_PREFIX)), None)
+
+
 # ---------------------------------------------------------------- 저장 전 대조
 
 
@@ -357,6 +470,7 @@ class Snapshot:
     components: Mapping[str, int]
     blanks: int
     images: tuple[ImageState, ...]
+    picture_aligns: tuple[tuple[str, str | None], ...]  # 이미지 · 스티커마다 (종류, 정렬) — 화면 순서
 
 
 def read_snapshot(page: Page) -> Snapshot:
@@ -396,7 +510,8 @@ def snapshot_from_components(components: Sequence[Mapping[str, Any]]) -> Snapsho
         if c["kind"] == IMAGE and c["image"] is not None
     )
     counts = {kind: sum(1 for c in components if c["kind"] == kind) for kind in COUNTED_COMPONENTS}
-    return Snapshot(title=title, lines=lines, components=counts, blanks=blanks, images=images)
+    aligns = tuple((str(c["kind"]), c.get("align")) for c in components if c["kind"] in (IMAGE, STICKER))
+    return Snapshot(title=title, lines=lines, components=counts, blanks=blanks, images=images, picture_aligns=aligns)
 
 
 def compare(expected: Expected, snapshot: Snapshot) -> list[str]:
@@ -423,6 +538,13 @@ def compare(expected: Expected, snapshot: Snapshot) -> list[str]:
     if snapshot.blanks != expected.blanks:
         problems.append(f"빈 문단 수가 다릅니다 — 넣으려던 {expected.blanks}개, 에디터 {snapshot.blanks}개")
     problems += _image_problems(expected, snapshot)
+    misaligned = [
+        f"{kind} {position}: {align}"
+        for position, (kind, align) in enumerate(snapshot.picture_aligns)
+        if align != PICTURE_ALIGN
+    ]
+    if misaligned:
+        problems.append(f"가운데 정렬이 아닌 이미지 · 스티커가 있습니다 (D57) — {misaligned}")
     return problems
 
 

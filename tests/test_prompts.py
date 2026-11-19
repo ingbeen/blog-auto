@@ -102,6 +102,8 @@ def _builders() -> dict[str, dict[str, Any]]:
             banned_md="- 금지",
             length_min=1500,
             length_max=3500,
+            line_chars_max=50,
+            block_lines_max=5,
         ),
         "factcheck.md": factcheck_variables(
             today=TODAY,

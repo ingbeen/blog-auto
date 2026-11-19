@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- 시험용 합성 글 화면 — 클래스 구조는 docs/POC.md P13 의 모바일 글 화면을 따르고, 글자는 시험용으로 새로 쓴 것 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<style>
+body { margin: 0; }
+.se-main-container { width: 335px; padding: 0 27px; font-size: 17px; line-height: 1.8; word-break: break-word; }
+p { margin: 0; }
+</style>
+</head>
+<body>
+<div class="se-title-text">시험용 제목입니다</div>
+<div class="se-main-container">
+  <div class="se-component se-text se-l-default">
+    <div class="se-component-content"><div class="se-section se-section-text se-l-default"><div class="se-module se-module-text">
+      <p class="se-text-paragraph se-text-paragraph-align-right "><span class="se-fs-fs16 se-inline-image"><img src="data:," width="40" height="20" alt=""></span></p>
+      <p class="se-text-paragraph se-text-paragraph-align-center "><span class="se-fs-fs16">&#8203;</span></p>
+      <p class="se-text-paragraph se-text-paragraph-align-center "><span class="se-fs-fs16">첫 줄은 짧게 씁니다</span></p>
+      <p class="se-text-paragraph se-text-paragraph-align- "><span class="se-fs-fs16">이 줄은 화면 폭보다 훨씬 길어서 모바일 화면에서는 적어도 두 줄 넘게 접혀 보여야 하는 시험용 문장입니다</span></p>
+    </div></div></div>
+  </div>
+  <div class="se-component se-sticker se-l-default">
+    <div class="se-component-content"><div class="se-section se-section-sticker se-section-align-center"><div class="se-module se-module-sticker">
+      <a href="#" onclick="return false;" class="__se_sticker_link __se_link" data-linktype="sticker" data-linkdata='{"src" : "", "packCode" : "ogq_0123abc", "seq" : "7", "width" : "", "height" : ""}'><img class="se-sticker-image" src="data:," alt=""></a>
+    </div></div></div>
+  </div>
+  <div class="se-component se-quotation se-l-quotation_line">
+    <blockquote class="se-quotation-container"><div class="se-module se-module-text se-quote">
+      <p class="se-text-paragraph se-text-paragraph-align- "><span>인용한 한 줄</span></p>
+    </div></blockquote>
+  </div>
+  <div class="se-component se-image se-l-default">
+    <div class="se-module se-module-image"><img src="data:," width="100" height="60" alt=""></div>
+    <div class="se-caption"><p class="se-text-paragraph se-text-paragraph-align-center "><span>사진 설명 글자</span></p></div>
+  </div>
+  <div class="se-component se-table se-l-default">
+    <table><tr><th>항목</th><th>값</th></tr><tr><td>가</td><td>나</td></tr></table>
+  </div>
+  <div class="se-component se-text se-l-default">
+    <p class="se-text-paragraph se-text-paragraph-align-left "><span>링크가 든 줄 <a href="https://example.com/a">여기</a></span></p>
+  </div>
+  <div class="se-component se-somethingNew se-l-default"><p>처음 보는 컴포넌트</p></div>
+  <div class="not-a-component">덧붙은 요소</div>
+</div>
+</body>
+</html>

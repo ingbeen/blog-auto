@@ -24,6 +24,7 @@ from blog_auto.models import (
 from blog_auto.publisher.plan import (
     BLANK,
     TITLE_CARD_KEY,
+    AlignPicture,
     FillCaption,
     FocusBody,
     ImageExpectation,
@@ -39,6 +40,8 @@ from blog_auto.publisher.plan import (
 
 TITLE = "제목"
 START = (TypeTitle(TITLE), FocusBody(), PasteImage(TITLE_CARD_KEY))
+# 글을 다 쓴 뒤 이미지 · 스티커를 가운데로 (D57) — 제목 카드는 모든 글에 있다
+TITLE_ALIGN = AlignPicture("image", 0)
 TITLE_CARD = ImageExpectation(TITLE_CARD_KEY, caption="", ai=False)
 
 
@@ -89,7 +92,7 @@ def test_first_paragraph_goes_right_after_title_card() -> None:
     """
     plan = plan_editor(TITLE, [_p("가\n나")])
 
-    assert plan.actions == (*START, _paste("<p>가</p><p>나</p>", "가\n나", enter=False))
+    assert plan.actions == (*START, _paste("<p>가</p><p>나</p>", "가\n나", enter=False), TITLE_ALIGN)
     assert plan.expected is not None
     assert plan.expected.lines == ("가", "나")
     assert plan.expected.blanks == 0
@@ -109,6 +112,7 @@ def test_blank_line_between_blocks() -> None:
         _paste("<p>앞</p>", "앞", enter=False),
         TypeHeading("소제목", enter_before=True, left_first=False, blank_before=True),
         _paste(f"{BLANK}<p>뒤</p>", "뒤", enter=True),
+        TITLE_ALIGN,
     )
     assert plan.expected is not None
     assert plan.expected.blanks == 2
@@ -123,8 +127,7 @@ def test_table_caption_and_following_paragraph_in_one_paste() -> None:
     """
     plan = plan_editor(TITLE, [_p("앞"), _table(caption="표 설명"), _p("뒤")])
 
-    group = plan.actions[-1]
-    assert isinstance(group, PasteHtml)
+    group = [action for action in plan.actions if isinstance(action, PasteHtml)][-1]
     assert group.html.startswith(f"{BLANK}<table")
     assert '</table><p><span style="color:#777777">표 설명</span></p>' in group.html
     assert group.html.endswith(f"{BLANK}<p>뒤</p>")
@@ -146,8 +149,9 @@ def test_centered_paragraph_then_back_to_left() -> None:
     assert paragraph.actions[3:] == (
         _paste('<p style="text-align:center">가운데</p>', "가운데", enter=False),
         _paste(f"{BLANK}<p>왼쪽</p>", "왼쪽", enter=True, left=True),
+        TITLE_ALIGN,
     )
-    assert heading.actions[-1] == TypeHeading("소제목", enter_before=True, left_first=True, blank_before=True)
+    assert heading.actions[-2] == TypeHeading("소제목", enter_before=True, left_first=True, blank_before=True)
 
 
 def test_divider_then_heading_pasted_together_without_blank_after_divider() -> None:
@@ -162,6 +166,7 @@ def test_divider_then_heading_pasted_together_without_blank_after_divider() -> N
     assert plan.actions[3:] == (
         _paste(f"<p>앞</p>{BLANK}<hr><p>소제목</p>", "앞\n소제목", enter=False, heading=True),
         _paste(f"{BLANK}<p>뒤</p>", "뒤", enter=True),
+        TITLE_ALIGN,
     )
     assert plan.expected is not None
     assert plan.expected.components["se-horizontalLine"] == 1
@@ -178,16 +183,17 @@ def test_divider_between_paragraphs_keeps_blanks_on_both_sides() -> None:
     """
     plan = plan_editor(TITLE, [_p("앞"), DIVIDER, _p("뒤")])
 
-    assert plan.actions[3:] == (_paste(f"<p>앞</p>{BLANK}<hr>{BLANK}<p>뒤</p>", "앞\n뒤", enter=False),)
+    assert plan.actions[3:] == (_paste(f"<p>앞</p>{BLANK}<hr>{BLANK}<p>뒤</p>", "앞\n뒤", enter=False), TITLE_ALIGN)
 
 
 def test_pictures_without_enter_or_blank_and_finishing_steps_last() -> None:
-    """이미지 · 스티커는 문단 뒤에 Enter · 빈 줄 없이, 글을 다 쓴 뒤 AI 활용 설정 → 사진 설명 (P6 · P12 · D41 · D101).
+    """이미지 · 스티커는 문단 뒤에 Enter · 빈 줄 없이, 글을 다 쓴 뒤 AI 활용 설정 → 사진 설명 → 가운데 정렬
+    (P6 · P12 · D41 · D101 · D57).
 
     Given: 문단 → 캡션 있는 일러스트 → 소제목 → 문단 → 스티커 → 문단 → 캡션 없는 차트 → 문단
     When: 계획하면
     Then: 그림 뒤 블록은 Enter 없이, 끝에 일러스트(이미지 1)의 AI 활용 설정 다음 사진 설명
-          (설명 칸에 커서가 있으면 그 토글이 숨는다 — [실측] 2026-11-19)
+          (설명 칸에 커서가 있으면 그 토글이 숨는다 — [실측] 2026-11-19), 그 뒤 이미지 · 스티커를 넣은 순서대로 가운데
     """
     blocks: list[Block] = [
         _p("앞"),
@@ -213,6 +219,10 @@ def test_pictures_without_enter_or_blank_and_finishing_steps_last() -> None:
         _paste("<p>다</p>", "다", enter=False),
         MarkAi(1),
         FillCaption(1, "설명"),
+        TITLE_ALIGN,
+        AlignPicture("image", 1),
+        AlignPicture("sticker", 0),
+        AlignPicture("image", 2),
     )
     assert plan.expected is not None
     assert plan.expected.images == (
@@ -262,11 +272,11 @@ def test_empty_post_has_only_title_and_title_card() -> None:
 
     Given: 블록 0개
     When: 계획하면
-    Then: 시작 동작 셋, 본문 줄 없음, 빈 문단 1
+    Then: 시작 동작 셋과 제목 카드 가운데 정렬, 본문 줄 없음, 빈 문단 1
     """
     plan = plan_editor(TITLE, [])
 
-    assert plan.actions == START
+    assert plan.actions == (*START, TITLE_ALIGN)
     assert plan.expected is not None
     assert plan.expected.lines == ()
     assert plan.expected.blanks == 1

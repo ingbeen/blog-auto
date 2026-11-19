@@ -189,6 +189,8 @@ class WriterConfig(_Section):
     length_min: PositiveInt
     length_max: PositiveInt
     illustration_max: NonNegativeInt
+    line_chars_max: PositiveInt
+    block_lines_max: PositiveInt
     official_domains: tuple[str, ...]
     select_candidate_days: PositiveInt
     select_recent_days: PositiveInt
@@ -206,6 +208,7 @@ class GatesConfig(_Section):
     policy_min_official: NonNegativeInt
     similarity_max: UnitInterval
     similarity_recent_days: PositiveInt
+    reference_overlap_min_chars: PositiveInt
     url_timeout_seconds: PositiveFloat
 
 
@@ -213,6 +216,18 @@ class StyleConfig(_Section):
     tone: str
     format_pack: str
     sticker_missing: Literal["skip"]
+    extract_wait_seconds_min: NonNegativeFloat
+    extract_wait_seconds_max: NonNegativeFloat
+
+    @model_validator(mode="after")
+    def _check_wait_range(self) -> Self:
+        _require_not_greater(
+            self.extract_wait_seconds_min,
+            self.extract_wait_seconds_max,
+            "extract_wait_seconds_min",
+            "extract_wait_seconds_max",
+        )
+        return self
 
 
 class ImagesConfig(_Section):

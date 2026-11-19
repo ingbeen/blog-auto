@@ -40,6 +40,8 @@ from blog_auto.models import (
     TableBlock,
 )
 from blog_auto.publisher.save import DriverResult, PostDriver, SaveStop, SaveTarget
+from blog_auto.style.sample import Sample, SampleComponent, SampleLine, samples_dir, write_sample
+from blog_auto.writer import command
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
 
 WriteConfig = Callable[[dict[str, str]], Path]
@@ -227,6 +229,14 @@ def settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
     return loaded
 
 
+@pytest.fixture(autouse=True)
+def reference_packs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # 참고 샘플은 git 제외 로컬 파일 — 실제 style_packs/*/samples/ 를 읽지 않게
+    packs = tmp_path / "packs"
+    monkeypatch.setattr(command, "STYLE_PACKS_DIR", packs)
+    return packs
+
+
 @pytest.fixture
 def db(settings: Settings) -> Iterator[sqlite3.Connection]:
     opened = connect(settings.paths.db_file)
@@ -328,6 +338,66 @@ def test_banned_phrase_triggers_one_rewrite_with_the_reason(settings: Settings, 
     assert "직접 신청해 보니" in rewrite_prompt  # 고칠 앞 초안
     assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 1)
     assert (outcome.posts[0].post_dir / "draft-rewrite-1.json").is_file()
+
+
+def test_sentence_copied_from_reference_sample_triggers_rewrite(settings: Settings, reference_packs: Path) -> None:
+    """참고 샘플(남의 글)의 문장을 그대로 옮긴 초안은 재작성으로 간다 — 사유에 샘플 이름과 겹친 조각 (D53).
+
+    Given: 참고 샘플 「ref1/1」에 첫 초안의 첫 문장이 있음, 재작성은 다른 문장
+    When: blog write --pick 1
+    Then: 재작성 프롬프트에 「ref1/1」과 겹친 조각, DRAFTED · 재작성 1
+    """
+    directory = samples_dir(reference_packs, "ref1")
+    directory.mkdir(parents=True)
+    line = SampleLine(text="근로장려금은 일하는 가구를 돕는 제도예요.", align="center", visual_lines=1)
+    component = SampleComponent(type="text", classes="se-text", lines=[line], caption=None, sticker=None, links=[])
+    sample = Sample(
+        blog_id="b",
+        log_no="1",
+        url="u",
+        title=None,
+        published_at=None,
+        category=None,
+        extracted_at="t",
+        viewport_width=390,
+        font=None,
+        components=[component],
+    )
+    write_sample(directory, sample, "")
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [_draft("일하는 가구를 위한 근로장려금, 최대 330만 원까지 받을 수 있어요.")],
+            "FACTCHECK": [PASS, PASS],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    rewrite_prompt = caller.prompts("REWRITE")[0]
+    assert "참고 샘플 「ref1/1」" in rewrite_prompt
+    assert "「근로장려금은 일하는 가구를 돕는 제도예요.」" in rewrite_prompt
+    assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 1)
+
+
+def test_long_line_is_a_note_not_a_rewrite(settings: Settings) -> None:
+    """문단 한 줄이 상한(예시 설정 50자)을 넘으면 알림만 붙고 재작성으로 가지 않는다 (D37).
+
+    Given: 첫 문단이 한 줄 60자 넘는 초안, 검증 통과
+    When: blog write --pick 1
+    Then: 재작성 없이 DRAFTED, 알림에 「[가독성] 블록 0」
+    """
+    long_line = "근로장려금은 일하는 가구를 돕는 제도이고 최대 330만 원까지 받을 수 있으며 정기 신청은 5월에 해요."
+    caller = FakeCaller(
+        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft(long_line)], "FACTCHECK": [PASS]}
+    )
+
+    outcome = _run(settings, caller)
+
+    assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 0)
+    assert any(note.startswith("[가독성] 블록 0") for note in outcome.posts[0].notes)
 
 
 def test_must_fix_from_factcheck_triggers_rewrite(settings: Settings) -> None:
@@ -721,7 +791,7 @@ def test_drafted_post_has_package_preview_and_title_card(settings: Settings) -> 
     preview = (outcome.posts[0].post_dir / "preview.html").read_text(encoding="utf-8")
     assert [source.id for source in package.sources] == ["s1", "s2"]
     assert package.images == {"title_card": "images/title-card.png"}
-    assert (package.format, package.search_intent, package.tone) == ("policy", "c1 신청 방법", "default")
+    assert (package.format, package.search_intent, package.tone) == ("policy", "c1 신청 방법", settings.style.tone)
     assert package.variation
     assert painter.drawn[0] == ("title_card:정책 정보:2026년 11월 기준", "title-card.png")
     assert "근로장려금 신청 정리" in preview

@@ -1,8 +1,8 @@
-"""유사도 — 최근 내 글과 문자 5-gram 자카드 유사도가 상한을 넘으면 실패 (DESIGN §7.3, D30)."""
+"""유사도 — 최근 내 글과 5-gram 자카드가 상한을 넘거나, 참고 샘플과 그대로 겹치는 조각이 있으면 실패 (D30 · D53)."""
 
 import pytest
 
-from blog_auto.gates.similarity import char_ngrams, check_similarity, jaccard
+from blog_auto.gates.similarity import char_ngrams, check_reference_overlap, check_similarity, jaccard
 
 TEXT = "근로장려금은 정기 신청 기간에 홈택스에서 신청하고 지급일은 국세청이 안내한다."
 
@@ -55,3 +55,49 @@ def test_text_shorter_than_ngram_is_not_similar() -> None:
     Then: 0.0
     """
     assert jaccard(char_ngrams("가나다라"), char_ngrams("가나다라")) == 0.0
+
+
+SAMPLE = "주차 걱정 스트레스 전혀 없어 좋아요\n큰 길가에서 조금 들어선 마을 초입에 있어요"
+
+
+def test_copied_sentence_is_found_despite_spacing() -> None:
+    """참고 샘플 문장을 띄어쓰기만 바꿔 옮겨도 잡고, 사유에는 내 글의 원문 띄어쓰기로 보인다 (D53).
+
+    Given: 샘플 줄 하나를 띄어쓰기만 바꿔 넣은 글
+    When: 겹침 상한 10자로 검사하면
+    Then: 사유 하나 — 샘플 이름과 내 글의 그 조각
+    """
+    text = "신청은 간단해요. 주차걱정 스트레스 전혀없어 좋아요 그다음은 서류예요."
+
+    reasons = check_reference_overlap(text, [("smy375/1", SAMPLE)], 10)
+
+    assert len(reasons) == 1
+    assert "「smy375/1」" in reasons[0]
+    assert "「주차걱정 스트레스 전혀없어 좋아요」" in reasons[0]
+
+
+def test_overlap_at_limit_fails_and_below_passes() -> None:
+    """경계: 공백 빼고 정확히 min_chars 자가 겹치면 걸리고, 하나 모자라면 통과.
+
+    Given: 샘플과 공백 빼고 8자(「주차걱정스트레스」)가 겹치는 글
+    When: 상한 8 · 9 로 검사하면
+    Then: 8 이면 사유 하나(8자), 9 면 없음
+    """
+    text = "가 주차 걱정 스트레스 나"
+
+    at_limit = check_reference_overlap(text, [("s", SAMPLE)], 8)
+
+    assert len(at_limit) == 1 and "8자" in at_limit[0]
+    assert check_reference_overlap(text, [("s", SAMPLE)], 9) == []
+
+
+def test_each_separate_fragment_is_reported() -> None:
+    """떨어진 두 조각은 따로 — 무엇을 고칠지 조각마다 보인다.
+
+    Given: 샘플의 두 줄에서 10자 넘게 따로 옮긴 글
+    When: 상한 10 으로 검사하면
+    Then: 사유 둘
+    """
+    text = "첫째로 스트레스 전혀 없어 좋아요 그리고 조금 들어선 마을 초입에 있어요"
+
+    assert len(check_reference_overlap(text, [("s", SAMPLE)], 10)) == 2
