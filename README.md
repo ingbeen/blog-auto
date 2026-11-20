@@ -12,6 +12,7 @@
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 결정 사항과 이유 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 설계 |
 | [docs/SETUP.md](docs/SETUP.md) | 사람이 준비할 것 (API 키, 토큰, 크롬 프로필 등) |
+| [docs/COMMANDS.md](docs/COMMANDS.md) | 실행 명령어 |
 | [docs/POC.md](docs/POC.md) | PoC 항목과 결과 기록 |
 | [docs/GLOBAL_INVENTORY.md](docs/GLOBAL_INVENTORY.md) | 전역 `~/.claude` 설정 중 이 저장소로 옮길 것과 그 결정 |
 | [prompts/claude-code/](prompts/claude-code/) | VS Code Claude Code 에 단계별로 보낼 프롬프트 |

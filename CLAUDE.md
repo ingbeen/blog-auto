@@ -26,14 +26,9 @@
 
 ## 명령어
 
-```bash
-uv sync                          # 의존성 설치
-uv run blog --help               # CLI
-scripts/check.sh                 # 전체 검사
-uv run ruff format .             # 포맷 적용
-```
+실행 명령어는 `docs/COMMANDS.md` 에만 둔다 — 명령이나 옵션이 바뀌면 거기를 함께 고친다.
 
-단계를 마치기 전에 **전체 검사가 통과**해야 한다.
+단계를 마치기 전에 **전체 검사**(`docs/COMMANDS.md` 「개발」)가 통과해야 한다.
 
 ## 절대 규칙 (코드로도 막는다)
 
