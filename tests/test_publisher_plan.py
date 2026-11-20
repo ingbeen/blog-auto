@@ -136,6 +136,23 @@ def test_table_caption_and_following_paragraph_in_one_paste() -> None:
     assert plan.expected.components["se-table"] == 1
 
 
+def test_table_right_after_heading_has_no_blank_line_before_it() -> None:
+    """소제목 바로 뒤 에디터 표는 빈 줄 없이 붙인다 — 표 뒤 · 다른 블록 사이 빈 줄은 그대로 (D117).
+
+    Given: 문단 → 소제목 → 캡션 있는 에디터 표 → 문단
+    When: 계획하면
+    Then: 표 묶음은 Enter 뒤 빈 문단 없이 표로 시작, 표 뒤 문단 앞에는 빈 문단, 빈 문단은 소제목 앞 · 표 뒤 둘
+    """
+    plan = plan_editor(TITLE, [_p("앞"), _h("표로 보기"), _table(caption="표 설명"), _p("뒤")])
+
+    group = [action for action in plan.actions if isinstance(action, PasteHtml)][-1]
+    assert group.enter_before is True
+    assert group.html.startswith("<table")
+    assert group.html.endswith(f"{BLANK}<p>뒤</p>")
+    assert plan.expected is not None
+    assert plan.expected.blanks == 2
+
+
 def test_centered_paragraph_then_back_to_left() -> None:
     """가운데 정렬은 다음 문단으로 이어져 새 문단을 왼쪽으로 되돌린 뒤 쓴다 — 문단 · 소제목 모두 (P6).
 
@@ -350,10 +367,11 @@ def _editor_lines(block: Block) -> list[str]:
 
 
 def _blanks_by_rule(blocks: list[Block]) -> int:
-    # D100 — 이웃한 두 블록 사이마다 하나, 그림 앞뒤와 「구분선 → 소제목」은 없음
+    # D100 — 이웃한 두 블록 사이마다 하나, 그림 앞뒤와 「구분선 → 소제목」 · 「소제목 → 에디터 표」(D117)는 없음
     between = sum(
         not (_is_picture(before) or _is_picture(after))
         and not (isinstance(before, DividerBlock) and isinstance(after, HeadingBlock))
+        and not (isinstance(before, HeadingBlock) and isinstance(after, TableBlock))
         for before, after in itertools.pairwise(blocks)
     )
     # 그림(제목 카드 포함)으로 끝나면 커서가 있던 빈 문단이 남는다 (poc/editor_notes.md 7절)

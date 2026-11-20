@@ -368,6 +368,9 @@ def _blank_between(before: Block, after: Block) -> bool:
     """블록 사이 빈 문단 (D100). 이미지 · 스티커 앞뒤에는 넣지 않는다 — 앞뒤 빈 줄은 시험하지 않았다."""
     if _picture(before) or _picture(after):
         return False
+    # 소제목 바로 뒤 에디터 표 — 빈 줄이 있으면 소제목과 표가 떨어져 보임 (D117)
+    if isinstance(before, HeadingBlock) and isinstance(after, TableBlock):
+        return False
     # 구분선 바로 뒤 빈 문단 + 소제목은 「소제목」을 적용하면 빈 문단이 사라진다 (P12)
     return not (isinstance(before, DividerBlock) and isinstance(after, HeadingBlock))
 
