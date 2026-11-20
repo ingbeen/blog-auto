@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser import chrome
 from blog_auto.clock import iso, now_kst
-from blog_auto.config import Settings
+from blog_auto.config import BrowserConfig, Settings
 from blog_auto.db.posts import STATUS_SAVED, find_post_by_dir, mark_post_save_failed, mark_post_saved
 from blog_auto.db.saves import (
     RESULT_DECLINED,
@@ -100,7 +100,7 @@ class SaveOutcome:
     reason: str | None = None
     shots_dir: Path | None = None
     notes: tuple[str, ...] = ()
-    # 사람이 팝업을 정리하기 전에는 다음 실행도 같은 자리에서 멈춘다 (D107) — 알림의 「조치 필요」
+    # 「취소」 뒤에도 이어쓰기 팝업이 남음 — 사람이 정리하기 전에는 다음 실행도 멈춤 (알림의 「조치 필요」)
     blocks_next_run: bool = False
 
 
@@ -108,6 +108,8 @@ class SaveOutcome:
 class SaveReport:
     outcomes: list[SaveOutcome] = field(default_factory=list)
     error: str | None = None  # 크롬을 띄우거나 닫지 못한 것처럼 글 하나에 속하지 않는 실패
+    # 사람이 켜 둔 전용 크롬을 끄고 저장함 (D119) — 그 창의 저장 안 한 수정은 사라졌을 수 있음
+    closed_chrome: bool = False
 
     @property
     def all_saved(self) -> bool:
@@ -147,6 +149,8 @@ class PostDriver(Protocol):
 
 
 DriverFactory = Callable[[Settings], AbstractContextManager[PostDriver]]
+# 켜져 있는 전용 크롬을 끄고 그 프로세스 번호를 돌려줌 — 실제는 chrome.quit_running, 테스트는 가짜
+ChromeQuitter = Callable[[BrowserConfig], int]
 
 
 # ---------------------------------------------------------------- 브라우저 전 검사
@@ -212,7 +216,9 @@ def save_posts(
     confirm: Confirm | None,
     driver_factory: DriverFactory | None = None,
     now: Callable[[], datetime] = now_kst,
+    chrome_quitter: ChromeQuitter | None = None,
 ) -> SaveReport:
+    """chrome_quitter — 사람이 켜 둔 전용 크롬을 끌 함수. 예약 실행만 넘기고, None 이면 켜져 있을 때 멈춘다 (D119)."""
     report = SaveReport()
     if not targets:
         return report
@@ -221,6 +227,10 @@ def save_posts(
         _not_started(report, targets, FailureKind.LIMIT, _limit_reason(limit))
         return report
     try:
+        if chrome_quitter is not None and chrome.profile_in_use(settings.browser.profile_dir):
+            pid = chrome_quitter(settings.browser)
+            report.closed_chrome = True
+            run_log.event("save", "closed_running_chrome", pid=pid)
         with (driver_factory or chrome_driver)(settings) as driver:
             for target in targets:
                 if _clicks_today(connection, now) >= limit:
@@ -425,7 +435,7 @@ class ChromeDriver:
         try:
             page, entry = self._open(dialogs)
             if entry is Entry.RESUME:
-                page, entry = self._cancel_own_resume(page, own_resume, dialogs, notes)
+                page, entry = self._cancel_resume(page, own_resume, dialogs, notes)
             _check_entry(entry, page)
             editor = Editor(page, rules, self._pause)
             missing = editor.check_stickers(chosen)
@@ -496,24 +506,17 @@ class ChromeDriver:
         page.on("dialog", lambda dialog: _dismiss(dialog, dialogs))
         return page, entry
 
-    def _cancel_own_resume(
+    def _cancel_resume(
         self, page: Page, own_resume: Callable[[datetime], bool], dialogs: list[str], notes: list[str]
     ) -> tuple[Page, Entry]:
-        """이어쓰기 팝업 — 보관 시각이 이 프로그램의 앞선 저장 시도 동안이면 「취소」하고 새 탭으로 다시 들어간다.
+        """이어쓰기 팝업은 누구의 보관이든 「취소」하고 새 탭으로 다시 들어간다 (D118).
 
-        그 시간에는 전용 프로필을 이 프로그램이 잡고 있어 사람이 쓴 글일 수 없다 (D107). 아니면 누르지 않고 멈춘다.
+        보관은 계정에 남아 사람이 어느 브라우저에서 글을 열었다 닫아도 뜬다 — 멈추면 그날 저장을 잃는다.
+        사람의 보관이면 저장하지 않은 수정이 사라졌을 수 있다고 알린다.
         """
         text = read_resume_text(page)
         moment = None if text is None else parse_resume_time(text, now_kst())
-        if moment is None or not own_resume(moment):
-            raise SaveStop(
-                FailureKind.OTHER,
-                f"「작성 중인 글이 있습니다」({text or '시각을 읽지 못함'}) — 이 프로그램의 저장 시도 시각이 아니라"
-                " 사람이 쓰던 글일 수 있어 누르지 않고 멈췄습니다 (D107). blog chrome login 으로 글쓰기 화면을 열어"
-                " 확인한 뒤, 버려도 되면 「취소」하세요(임시저장 글은 지워지지 않음)",
-                input_started=False,
-                blocks_next_run=True,
-            )
+        ours = moment is not None and own_resume(moment)
         self._pause()
         safe_click(page, RESUME_CANCEL, self._settings.publisher)
         # 누르자마자 탭을 닫으면 「취소」가 반영되지 않아 새 탭에 팝업이 또 떴다 ([실측] 2026-11-19)
@@ -523,7 +526,7 @@ class ChromeDriver:
         while popup.count() > 0 and time.monotonic() < deadline:
             time.sleep(POLL_SECONDS)
         time.sleep(RESUME_CANCEL_SETTLE_SECONDS)
-        notes.append(f"앞선 저장 시도({moment:%m-%d %H:%M})가 남긴 이어쓰기 보관을 「취소」했습니다 (D107)")
+        notes.append(resume_note(moment, ours=ours))
         # 아무것도 입력하지 않은 탭 — 닫아도 보관 내용이 생기지 않는다
         page.close(run_before_unload=False)
         return self._open(dialogs)
@@ -556,6 +559,14 @@ class ChromeDriver:
     def _pause(self) -> None:
         browser = self._settings.browser
         time.sleep(self._rng.randint(browser.delay_ms_min, browser.delay_ms_max) / 1000)
+
+
+def resume_note(moment: datetime | None, *, ours: bool) -> str:
+    """「취소」한 이어쓰기 보관의 알림 — 이 프로그램의 앞선 시도인지 사람의 것인지 가른다 (D107 · D118)."""
+    when = "시각을 읽지 못함" if moment is None else f"{moment:%m-%d %H:%M}"
+    if ours:
+        return f"앞선 저장 시도({when})가 남긴 이어쓰기 보관을 「취소」했습니다"
+    return f"사람이 남긴 이어쓰기 보관({when})을 「취소」했습니다 — 저장하지 않은 수정이 있었다면 사라졌습니다"
 
 
 def _check_entry(entry: Entry, page: Page) -> None:

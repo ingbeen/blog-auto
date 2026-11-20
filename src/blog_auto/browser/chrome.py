@@ -4,7 +4,7 @@ import os
 import socket
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -92,6 +92,74 @@ def chrome_session(playwright: Playwright, config: BrowserConfig) -> Iterator[Br
 def profile_in_use(profile_dir: Path) -> bool:
     # lexists — 잠금은 대상이 없는 링크라 exists() 로는 안 보임
     return os.path.lexists(profile_dir / PROFILE_LOCK_NAME)
+
+
+def quit_running(
+    config: BrowserConfig,
+    *,
+    read_command: Callable[[int], str | None] | None = None,
+    request_quit: Callable[[int], None] | None = None,
+    wait_seconds: float = SHUTDOWN_TIMEOUT_SECONDS,
+) -> int:
+    """사람이 열어 둔 전용 프로필 크롬을 ⌘Q 처럼 끄고 그 프로세스 번호를 돌려준다 (D119).
+
+    잠금 링크가 가리키는 프로세스가 이 프로필로 띄운 크롬일 때만 끈다 — 남은 잠금의 번호를 다른 프로그램이
+    물려받았을 수 있다. 정해진 시간 안에 닫히지 않아도(나가기 확인 창 등) 강제로 끄지 않는다 — 강제 종료는
+    잠금 파일을 남겨 다음 실행이 크롬을 띄우지 못한다.
+    """
+    pid = lock_owner(config.profile_dir)
+    if pid is None:
+        raise ChromeError(
+            f"전용 프로필의 {PROFILE_LOCK_NAME} 에서 프로세스 번호를 읽지 못해 크롬을 끄지 않았습니다\n"
+            "→ 전용 크롬 창을 ⌘Q 로 닫은 뒤 blog save 로 저장하세요"
+        )
+    command = (read_command or _process_command)(pid)
+    if command is None or f"--user-data-dir={config.profile_dir}" not in command:
+        raise ChromeError(
+            f"전용 프로필 잠금의 프로세스({pid})가 이 프로필로 띄운 크롬이 아니라 끄지 않았습니다\n"
+            "→ 열린 크롬이 없으면 이전 크롬이 비정상 종료된 것이니 "
+            f"{config.profile_dir / PROFILE_LOCK_NAME} 를 확인하세요"
+        )
+    (request_quit or _request_app_quit)(pid)
+    deadline = time.monotonic() + wait_seconds
+    while profile_in_use(config.profile_dir):
+        if time.monotonic() >= deadline:
+            raise ChromeError(
+                f"켜져 있던 전용 크롬(프로세스 {pid})이 {wait_seconds:g}초 안에 닫히지 않았습니다"
+                " — 강제로 끄지 않았습니다\n"
+                "→ 전용 크롬 창을 ⌘Q 로 닫은 뒤 blog save 로 저장하세요"
+            )
+        time.sleep(POLL_INTERVAL_SECONDS)
+    return pid
+
+
+def lock_owner(profile_dir: Path) -> int | None:
+    # 잠금 링크의 대상은 「호스트 이름-프로세스 번호」 ([실측] 2026-11-20 macOS 크롬)
+    try:
+        target = os.readlink(profile_dir / PROFILE_LOCK_NAME)
+    except OSError:
+        return None
+    _, _, number = target.rpartition("-")
+    return int(number) if number.isdigit() else None
+
+
+def _request_app_quit(pid: int) -> None:
+    # SIGTERM 은 macOS 크롬이 정상 종료로 받지 않아 잠금 파일이 남음 (P16) → 그 프로세스의 앱에만 「종료」 요청
+    script = f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).terminate"
+    result = subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, text=True)
+    if result.returncode != 0 or result.stdout.strip() != "true":
+        raise ChromeError(
+            f"전용 크롬(프로세스 {pid})에 종료 요청을 보내지 못했습니다: {(result.stderr or result.stdout).strip()}\n"
+            "→ 전용 크롬 창을 ⌘Q 로 닫은 뒤 blog save 로 저장하세요"
+        )
+
+
+def _process_command(pid: int) -> str | None:
+    # -ww — 긴 실행 줄이 잘리지 않게
+    result = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
 
 
 def port_in_use(port: int) -> bool:

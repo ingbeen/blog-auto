@@ -20,8 +20,9 @@ from pydantic import BaseModel
 
 from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
+from blog_auto.browser.chrome import PROFILE_LOCK_NAME
 from blog_auto.clock import KST
-from blog_auto.config import Settings, StepConfig, load_settings
+from blog_auto.config import BrowserConfig, Settings, StepConfig, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.lock import lock_path, run_lock
@@ -141,6 +142,20 @@ class FakeSender:
         self.sent.append((text, silent))
 
 
+@dataclass
+class FakeQuitter:
+    """켜 둔 전용 크롬 끄기 — 잠금이 있으면 지운다(크롬이 닫히듯)."""
+
+    lock: Path | None = None
+    calls: int = 0
+
+    def __call__(self, config: BrowserConfig) -> int:
+        self.calls += 1
+        if self.lock is not None:
+            self.lock.unlink()
+        return 4321
+
+
 class NoPhrases:
     def top_phrases(self, titles: Iterable[str], queries: Sequence[str], top_n: int) -> list[str]:
         return []
@@ -231,6 +246,8 @@ def _settings(write_config: WriteConfig, tmp_path: Path, *, env: dict[str, str],
         'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
         'home_dir = "~/.blog-auto"': f'home_dir = "{home}"',
         'token_file = "~/.blog-auto/keys/claude-oauth-token"': f'token_file = "{token}"',
+        # 실제 전용 프로필이 아니라 — 켜져 있는 사람의 크롬을 테스트가 건드리지 않게 (D119)
+        'profile_dir = "~/.blog-auto/chrome-profile"': f'profile_dir = "{tmp_path / "chrome-profile"}"',
         "length_min = 1500": "length_min = 20",
         **lines,
     }
@@ -278,6 +295,7 @@ def _run(
     naver: Callable[[httpx.Request], httpx.Response] = _naver,
     environ: dict[str, str] | None = None,
     painter_factory: Callable[..., Any] | None = None,
+    quitter: FakeQuitter | None = None,
 ) -> RunOutcome:
     used_driver = driver or FakeDriver()
 
@@ -285,6 +303,8 @@ def _run(
         return contextlib.nullcontext(used_driver)
 
     deps = RunDeps(
+        # 진짜 끄기(chrome.quit_running)는 프로세스에 신호를 보낸다 — 테스트는 늘 가짜
+        chrome_quitter=quitter or FakeQuitter(),
         now=lambda: NOW,
         sender_factory=lambda _: sender,
         collect_transport=httpx.MockTransport(naver),
@@ -342,6 +362,27 @@ def test_scheduled_run_collects_writes_saves_and_notifies_once(settings: Setting
     assert silent is True
     assert text.splitlines()[0].endswith("예약 실행")
     assert text.splitlines()[1] == "임시저장 1 / 목표 2편"
+
+
+@pytest.mark.parametrize(("request_", "closes"), [(SCHEDULE, True), (MANUAL_ONE, False)], ids=["schedule", "manual"])
+def test_only_scheduled_run_quits_the_running_dedicated_chrome(
+    settings: Settings, request_: RunRequest, closes: bool
+) -> None:
+    """사람이 켜 둔 전용 크롬은 예약 실행만 끄고 저장한다 — 낮의 수동 실행은 그 창을 쓰는 중일 수 있다 (D119).
+
+    Given: 잠긴 전용 프로필(켜 둔 크롬), 가짜 끄기
+    When: 예약 실행 · 수동 실행
+    Then: 예약은 끄기 한 번 + 알림에 「[경고] 켜져 있던 전용 크롬을 닫고 저장했습니다」, 수동은 끄지 않음
+    """
+    settings.browser.profile_dir.mkdir(parents=True)
+    lock = settings.browser.profile_dir / PROFILE_LOCK_NAME
+    lock.symlink_to("host.local-4321")
+    quitter, sender = FakeQuitter(lock), FakeSender()
+
+    _run(settings, request_, sender=sender, quitter=quitter)
+
+    assert quitter.calls == (1 if closes else 0)
+    assert ("[경고] 켜져 있던 전용 크롬을 닫고 저장했습니다" in sender.sent[0][0]) is closes
 
 
 def test_notify_failure_does_not_change_the_result(settings: Settings) -> None:

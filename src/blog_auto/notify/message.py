@@ -27,6 +27,7 @@ SHOULD_FIX_CHARS = 100
 READABILITY_PREFIX = "[가독성]"
 TRIGGER_NAMES = {"MANUAL": "수동", "SCHEDULE": "예약"}
 SAVE_STATES = {"FAILED": "저장 실패", "NOT_STARTED": "저장 안 함", "DECLINED": "누르지 않음"}
+CLOSED_CHROME_ALERT = "켜져 있던 전용 크롬을 닫고 저장했습니다 — 그 창에서 저장하지 않은 수정은 사라졌을 수 있습니다"
 
 
 @dataclass(frozen=True)
@@ -132,6 +133,8 @@ def _alerts(report: RunReport) -> list[str]:
             alerts.append(f"[조치 필요] 다음 실행도 여기서 멈춥니다 — {_first_line(outcome.reason)}")
     if write.saves is not None and write.saves.error is not None:
         alerts.append(f"[저장 안 됨] 브라우저 문제 — {_first_line(write.saves.error)}")
+    if write.saves is not None and write.saves.closed_chrome:
+        alerts.append(f"[경고] {CLOSED_CHROME_ALERT}")
     return alerts
 
 

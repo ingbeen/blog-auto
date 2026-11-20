@@ -17,6 +17,7 @@ from typing import Any, Literal
 import httpx
 
 from blog_auto.agent.billing_guard import BillingGuardError, ensure_no_api_key
+from blog_auto.browser.chrome import quit_running
 from blog_auto.clock import iso, now_kst
 from blog_auto.collector.command import AgentFactory, collect_in_run, require_collect_keys
 from blog_auto.collector.phrases import PhraseExtractor
@@ -31,7 +32,7 @@ from blog_auto.masking import mask_secrets
 from blog_auto.notify.message import CollectReport, RunReport, crash_message, refusal_message, summary_message
 from blog_auto.notify.quiet import quiet_window
 from blog_auto.notify.telegram import NotifyError, Sender, telegram_sender
-from blog_auto.publisher.save import DriverFactory
+from blog_auto.publisher.save import ChromeQuitter, DriverFactory
 from blog_auto.runlog import RunLog, new_run_key
 from blog_auto.writer.command import (
     CallerFactory,
@@ -68,6 +69,7 @@ class RunDeps:
     caller_factory: CallerFactory | None = None
     painter_factory: PainterFactory | None = None
     driver_factory: DriverFactory | None = None
+    chrome_quitter: ChromeQuitter = quit_running
     link_transport: httpx.BaseTransport | None = None
     rng: random.Random | None = None
 
@@ -164,6 +166,8 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                 transport=deps.link_transport,
                 now=now,
                 rng=deps.rng,
+                # 밤에는 사람이 창을 쓰지 않는다고 보고 켜 둔 전용 크롬을 끔 — 낮의 수동 실행은 멈춤 (D119)
+                chrome_quitter=deps.chrome_quitter if request.trigger == "SCHEDULE" else None,
             )
             outcome.write = write
         except Exception as exc:

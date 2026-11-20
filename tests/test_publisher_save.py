@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 
 from blog_auto.agent.failures import FailureKind
-from blog_auto.browser.chrome import ChromeError
+from blog_auto.browser.chrome import PROFILE_LOCK_NAME, ChromeError
 from blog_auto.clock import KST, iso
-from blog_auto.config import Settings, load_settings
+from blog_auto.config import BrowserConfig, Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import ensure_keyword
 from blog_auto.db.posts import insert_post, update_post
@@ -24,6 +24,7 @@ from blog_auto.db.runs import start_run
 from blog_auto.db.saves import count_clicks_since, mark_clicked, start_save
 from blog_auto.models import HeadingBlock, ImageBlock, ParagraphBlock, PostPackage
 from blog_auto.publisher.save import (
+    ChromeQuitter,
     DriverResult,
     PostDriver,
     SaveReport,
@@ -31,6 +32,7 @@ from blog_auto.publisher.save import (
     SaveTarget,
     TargetError,
     load_target,
+    resume_note,
     save_posts,
 )
 from blog_auto.runlog import RunLog
@@ -47,6 +49,8 @@ def _settings(write_config: WriteConfig, tmp_path: Path, *, limit: int = 10) -> 
             'data_dir = "data"': f'data_dir = "{tmp_path / "data"}"',
             'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
             'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
+            # 실제 전용 프로필이 아니라 — 켜져 있는 사람의 크롬을 테스트가 건드리지 않게 (D119)
+            'profile_dir = "~/.blog-auto/chrome-profile"': f'profile_dir = "{tmp_path / "chrome-profile"}"',
             "daily_save_limit = 10": f"daily_save_limit = {limit}",
         }
     )
@@ -156,7 +160,12 @@ class Opened:
 
 
 def _save(
-    settings: Settings, db: sqlite3.Connection, post_dirs: list[Path], driver: PostDriver, opened: Opened | None = None
+    settings: Settings,
+    db: sqlite3.Connection,
+    post_dirs: list[Path],
+    driver: PostDriver,
+    opened: Opened | None = None,
+    chrome_quitter: ChromeQuitter | None = None,
 ) -> SaveReport:
     run_id = start_run(db, run_key="save-run", command="SAVE", trigger_type="MANUAL", started_at=iso(NOW))
     run_log = RunLog(settings.paths.runs_dir, "save-run", known_secrets=(), now=lambda: NOW)
@@ -176,6 +185,7 @@ def _save(
         confirm=None,
         driver_factory=factory,
         now=lambda: NOW,
+        chrome_quitter=chrome_quitter,
     )
 
 
@@ -246,9 +256,9 @@ def test_failure_before_input_keeps_post_drafted(settings: Settings, db: sqlite3
     assert _post(db, post_id)[0] == "DRAFTED"
 
 
-@pytest.mark.parametrize("blocks", [True, False], ids=["foreign_popup", "other_stop"])
+@pytest.mark.parametrize("blocks", [True, False], ids=["popup_stays", "other_stop"])
 def test_stop_that_blocks_next_run_is_marked(settings: Settings, db: sqlite3.Connection, blocks: bool) -> None:
-    """남이 쓰던 글의 이어쓰기 팝업처럼 사람이 정리해야 다음 실행이 도는 멈춤만 표시된다 (D107 · 알림의 「조치 필요」).
+    """「취소」 뒤에도 남는 이어쓰기 팝업처럼 사람이 정리해야 다음 실행이 도는 멈춤만 표시된다 (알림의 「조치 필요」).
 
     Given: DRAFTED 글 하나, 진입에서 멈추는 드라이버 (다음 실행을 막는 멈춤 / 그 밖의 멈춤)
     When: 저장하면
@@ -260,6 +270,120 @@ def test_stop_that_blocks_next_run_is_marked(settings: Settings, db: sqlite3.Con
     report = _save(settings, db, [post_dir], driver)
 
     assert [outcome.blocks_next_run for outcome in report.outcomes] == [blocks]
+
+
+@pytest.mark.parametrize(
+    ("moment", "ours", "expected"),
+    [
+        (
+            datetime(2026, 11, 20, 10, 58, tzinfo=KST),
+            True,
+            "앞선 저장 시도(11-20 10:58)가 남긴 이어쓰기 보관을 「취소」",
+        ),
+        (datetime(2026, 11, 20, 10, 44, tzinfo=KST), False, "사람이 남긴 이어쓰기 보관(11-20 10:44)을 「취소」"),
+        (None, False, "사람이 남긴 이어쓰기 보관(시각을 읽지 못함)을 「취소」"),
+    ],
+    ids=["ours", "human", "unreadable_time"],
+)
+def test_resume_note_tells_whose_draft_was_cancelled(moment: datetime | None, ours: bool, expected: str) -> None:
+    """이어쓰기 팝업은 누구 것이든 「취소」하고, 사람의 보관이면 저장 안 한 수정이 사라졌을 수 있다고 알린다 (D118).
+
+    보관은 계정에 남아 다른 브라우저에서 글을 열었다 닫아도 뜬다 ([실측] 2026-11-20 10:44).
+
+    Given: 이 프로그램의 앞선 시도 시각 · 사람의 시각 · 읽지 못한 시각
+    When: 알림 문구를 만들면
+    Then: 우리 것은 「앞선 저장 시도」, 사람 것 · 모르는 것은 「사람이 남긴 … 사라졌습니다」
+    """
+    note = resume_note(moment, ours=ours)
+
+    assert note.startswith(expected)
+    assert ("저장하지 않은 수정이 있었다면 사라졌습니다" in note) is not ours
+
+
+@dataclass
+class FakeQuitter:
+    """켜 둔 전용 크롬 끄기 — closes 면 잠금을 지우고, 아니면 끄지 못했다고 실패한다."""
+
+    lock: Path
+    closes: bool = True
+    calls: int = 0
+
+    def __call__(self, config: BrowserConfig) -> int:
+        self.calls += 1
+        if not self.closes:
+            raise ChromeError("켜져 있던 전용 크롬이 닫히지 않았습니다 — 강제로 끄지 않았습니다")
+        self.lock.unlink()
+        return 4321
+
+
+def _lock_profile(settings: Settings) -> Path:
+    settings.browser.profile_dir.mkdir(parents=True, exist_ok=True)
+    lock = settings.browser.profile_dir / PROFILE_LOCK_NAME
+    lock.symlink_to("host.local-4321")
+    return lock
+
+
+def test_running_chrome_is_quit_before_saving_when_asked(settings: Settings, db: sqlite3.Connection) -> None:
+    """끄는 함수를 받았고(예약 실행) 전용 크롬이 켜져 있으면 끄고 저장한다 — 결과에 끈 사실이 남는다 (D119).
+
+    Given: 잠긴 전용 프로필, 잠금을 지우는 가짜 끄기, 저장하는 드라이버
+    When: 저장하면
+    Then: 끄기 한 번, closed_chrome, 글 SAVED, run.jsonl 에 closed_running_chrome
+    """
+    post_dir, _ = _drafted_post(db, settings, "post-01-k1")
+    quitter = FakeQuitter(_lock_profile(settings))
+
+    report = _save(settings, db, [post_dir], FakeDriver([saved]), chrome_quitter=quitter)
+
+    assert quitter.calls == 1
+    assert report.closed_chrome is True
+    assert [outcome.result for outcome in report.outcomes] == ["SAVED"]
+    events = (settings.paths.runs_dir / "save-run" / "run.jsonl").read_text(encoding="utf-8")
+    assert '"closed_running_chrome"' in events
+
+
+@pytest.mark.parametrize(("locked", "with_quitter"), [(True, False), (False, True)], ids=["manual", "not_running"])
+def test_chrome_is_left_alone_without_a_quitter_or_a_lock(
+    settings: Settings, db: sqlite3.Connection, locked: bool, with_quitter: bool
+) -> None:
+    """끄는 함수가 없으면(수동 실행) 켜져 있어도 끄지 않고, 잠금이 없으면 끄는 함수가 있어도 부르지 않는다.
+
+    Given: ① 잠긴 프로필 + 끄는 함수 없음 ② 잠금 없음 + 가짜 끄기
+    When: 저장하면
+    Then: 끄지 않고 closed_chrome 은 False
+    """
+    post_dir, _ = _drafted_post(db, settings, "post-01-k1")
+    lock = _lock_profile(settings) if locked else settings.browser.profile_dir / PROFILE_LOCK_NAME
+    quitter = FakeQuitter(lock)
+
+    report = _save(settings, db, [post_dir], FakeDriver([saved]), chrome_quitter=quitter if with_quitter else None)
+
+    assert (report.closed_chrome, quitter.calls) == (False, 0)
+
+
+def test_chrome_that_will_not_close_stops_saving(settings: Settings, db: sqlite3.Connection) -> None:
+    """켜진 전용 크롬을 끄지 못하면 저장하지 않는다 — 글 하나에 속하지 않는 브라우저 실패로 남긴다.
+
+    Given: 잠긴 프로필, 끄지 못하는 가짜 끄기, DRAFTED 글 하나
+    When: 저장하면
+    Then: report.error 에 「강제로 끄지 않았습니다」, 글은 NOT_STARTED, 드라이버는 열지 않음
+    """
+    post_dir, _ = _drafted_post(db, settings, "post-01-k1")
+    opened = Opened()
+
+    report = _save(
+        settings,
+        db,
+        [post_dir],
+        FakeDriver([saved]),
+        opened=opened,
+        chrome_quitter=FakeQuitter(_lock_profile(settings), closes=False),
+    )
+
+    assert report.error is not None and "강제로 끄지 않았습니다" in report.error
+    assert [outcome.result for outcome in report.outcomes] == ["NOT_STARTED"]
+    assert opened.count == 0
+    assert report.closed_chrome is False
 
 
 def test_click_then_crash_still_counts_toward_the_limit(settings: Settings, db: sqlite3.Connection) -> None:

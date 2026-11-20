@@ -232,6 +232,26 @@ def test_auth_stops_and_blocking_popup_are_flagged_at_the_top(tmp_path: Path) ->
     ]
 
 
+def test_closing_a_running_chrome_is_flagged_at_the_top(tmp_path: Path) -> None:
+    """켜져 있던 전용 크롬을 끄고 저장했으면 머리 바로 아래에 경고 — 그 창의 저장 안 한 수정이 사라졌을 수 있다 (D119).
+
+    Given: 크롬을 끄고 저장한 글 하나
+    When: 요약을 만들면
+    Then: 셋째 줄이 「[경고] 켜져 있던 전용 크롬을 닫고 저장했습니다 — …」
+    """
+    run_dir = tmp_path / "20261120-0030-abcd"
+    post = _post(run_dir, 1)
+    write = _write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")])
+    assert write.saves is not None
+    write.saves.closed_chrome = True
+
+    lines = summary_message(_report(write, run_dir)).splitlines()
+
+    assert lines[2] == (
+        "[경고] 켜져 있던 전용 크롬을 닫고 저장했습니다 — 그 창에서 저장하지 않은 수정은 사라졌을 수 있습니다"
+    )
+
+
 def test_collect_failure_is_flagged_and_writing_continued(tmp_path: Path) -> None:
     """수집 실패는 맨 위에 — 키 · 인증 문제는 [긴급], 그 밖은 [수집 실패]. 이전 후보로 썼다고 알린다 (D112).
 

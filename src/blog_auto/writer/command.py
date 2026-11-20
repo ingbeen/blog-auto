@@ -31,6 +31,7 @@ from blog_auto.gates.sources import UrlChecker
 from blog_auto.masking import mask_secrets
 from blog_auto.models import SelectResult
 from blog_auto.publisher.save import (
+    ChromeQuitter,
     DriverFactory,
     SaveOutcome,
     SaveReport,
@@ -161,8 +162,12 @@ def write_in_run(
     transport: httpx.BaseTransport | None = None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
+    chrome_quitter: ChromeQuitter | None = None,
 ) -> None:
-    """열린 실행 기록 안에서 선정 · 글마다 작성 · 다 쓴 뒤 임시저장 — 결과는 outcome 에 채운다. `blog run` 도 부른다."""
+    """열린 실행 기록 안에서 선정 · 글마다 작성 · 다 쓴 뒤 임시저장 — 결과는 outcome 에 채운다. `blog run` 도 부른다.
+
+    chrome_quitter — 사람이 켜 둔 전용 크롬을 끌 함수. 예약 실행만 넘긴다 (D119).
+    """
     make_caller = caller_factory or _claude_caller(settings)
     try:
         painter = (painter_factory or ChromePainter)(settings, connection)
@@ -172,7 +177,9 @@ def write_in_run(
             painter.close()
         if request.save:
             # 쓰기가 한도 · 인증으로 멈췄어도 이미 완성된 글은 저장한다 (D102)
-            outcome.saves = _save_drafted(settings, connection, run_id, run_log, outcome.posts, driver_factory, now)
+            outcome.saves = _save_drafted(
+                settings, connection, run_id, run_log, outcome.posts, driver_factory, now, chrome_quitter
+            )
     except AgentStepError as exc:
         outcome.error = mask_secrets(f"선정 단계 실패({exc.kind}) — {exc}", settings.secret_values())
         outcome.stop_kind = exc.kind
@@ -341,6 +348,7 @@ def _save_drafted(
     posts: list[PostOutcome],
     driver_factory: DriverFactory | None,
     now: Callable[[], datetime],
+    chrome_quitter: ChromeQuitter | None,
 ) -> SaveReport:
     targets: list[SaveTarget] = []
     refused: list[SaveOutcome] = []
@@ -366,6 +374,7 @@ def _save_drafted(
         confirm=None,
         driver_factory=driver_factory,
         now=now,
+        chrome_quitter=chrome_quitter,
     )
     report.outcomes = refused + report.outcomes
     return report
@@ -374,6 +383,7 @@ def _save_drafted(
 def _saves_summary(report: SaveReport) -> dict[str, Any]:
     return {
         "error": report.error,
+        "closed_chrome": report.closed_chrome,
         "outcomes": [
             {"title": outcome.title, "result": outcome.result, "failure": outcome.failure, "reason": outcome.reason}
             for outcome in report.outcomes
