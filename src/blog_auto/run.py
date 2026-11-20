@@ -188,6 +188,7 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                     usage=write.usage,
                     backup=outcome.backup,
                     warnings=tuple(outcome.warnings),
+                    categories=settings.blog.categories,
                 )
                 outcome.notify_error = _notify(sender, settings, lambda: summary_message(report), now)
             elif crash is not None:

@@ -311,6 +311,7 @@ class _PostFlow:
             apply_number_reviews(flagged, None if factcheck is None else factcheck.number_reviews),
             factcheck,
             error,
+            blocks=draft.blocks,
         )
         # 가독성은 재작성 사유가 아니라 사람이 볼 알림 (D56)
         readability = readability_notes(
@@ -355,6 +356,7 @@ class _PostFlow:
         write_package(
             assembled,
             self._dir,
+            category=run.settings.blog.categories[pick.format],
             should_fix=review.should_fix,
             dismissed_numbers=review.dismissed_numbers,
             notes=review.notes,

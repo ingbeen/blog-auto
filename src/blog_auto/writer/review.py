@@ -6,7 +6,7 @@
 """
 
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -14,14 +14,25 @@ from typing import Any
 
 from blog_auto.config import Topic
 from blog_auto.gates.banned import Rule, check_banned
+from blog_auto.gates.location import block_location
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.gates.similarity import check_reference_overlap, check_similarity
 from blog_auto.gates.sources import check_block_sources
 from blog_auto.gates.structure import check_structure
-from blog_auto.models import FactCheck, Finding, NumberReview, PostDraft, Research
+from blog_auto.models import Block, FactCheck, Finding, NumberReview, PostDraft, Research
 
 STEP_FACTCHECK = "FACTCHECK"
 DISMISSIBLE_VERDICTS = frozenset({"idiom", "structure"})
+TITLE_AREA = "제목 · 요약 · 태그"
+# 검토 항목(should_fix)에 붙이는 종류 이름 — 사람이 읽는 말 (D116). 재작성 사유는 영어 코드 그대로
+KIND_LABELS: Mapping[str, str] = {
+    "misleading": "오해 소지",
+    "overclaim": "과장 · 단정",
+    "unsupported": "근거 없음",
+    "mismatch": "자료와 다름",
+    "wrong_source": "출처 틀림",
+    "policy": "주제 정책 위반",
+}
 
 
 @dataclass(frozen=True)
@@ -168,6 +179,8 @@ def combine(
     numbers: NumberOutcome,
     factcheck: FactCheck | None,
     factcheck_error: str | None,
+    *,
+    blocks: Sequence[Block],
 ) -> Review:
     findings = [] if factcheck is None else factcheck.findings
     notes = list(numbers.problems)
@@ -180,7 +193,7 @@ def combine(
         )
     return Review(
         failures=(*mechanical, *(item.flag.reason() for item in numbers.remaining), *map(finding_text, must_fix)),
-        should_fix=tuple(finding_text(finding) for finding in findings if finding.severity == "should_fix"),
+        should_fix=tuple(review_text(finding, blocks) for finding in findings if finding.severity == "should_fix"),
         dismissed_numbers=tuple(
             f"「{item.flag.text}」 — {item.flag.where}: {review.verdict} ({review.note})"
             for item, review in numbers.dismissed
@@ -190,5 +203,10 @@ def combine(
 
 
 def finding_text(finding: Finding) -> str:
-    where = "제목 · 요약 · 태그" if finding.block_index < 0 else f"블록 {finding.block_index}"
+    where = TITLE_AREA if finding.block_index < 0 else f"블록 {finding.block_index}"
     return f"[검증 · {finding.kind}] {where}: 「{finding.quote}」 — {finding.reason} → {finding.fix}"
+
+
+def review_text(finding: Finding, blocks: Sequence[Block]) -> str:
+    where = TITLE_AREA if finding.block_index < 0 else block_location(blocks, finding.block_index)
+    return f"[{KIND_LABELS[finding.kind]}] {where}: 「{finding.quote}」 — {finding.reason} → {finding.fix}"

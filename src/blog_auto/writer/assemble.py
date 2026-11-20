@@ -206,6 +206,7 @@ def write_package(
     assembled: Assembled,
     post_dir: Path,
     *,
+    category: str,
     should_fix: Sequence[str],
     dismissed_numbers: Sequence[str],
     notes: Sequence[str],
@@ -219,6 +220,7 @@ def write_package(
     page = environment.get_template("preview.html").render(
         post=package.model_dump(mode="json"),
         format_label=FORMAT_LABELS[package.format],
+        category=category,
         should_fix=list(should_fix),
         dismissed_numbers=list(dismissed_numbers),
         notes=[*notes, *assembled.omitted],

@@ -149,7 +149,15 @@ def main() -> None:
     finally:
         painter.close()
         connection.close()
-    write_package(assembled, post_dir, should_fix=(), dismissed_numbers=(), notes=(), rewrites=0)
+    write_package(
+        assembled,
+        post_dir,
+        category=settings.blog.categories["policy"],
+        should_fix=(),
+        dismissed_numbers=(),
+        notes=(),
+        rewrites=0,
+    )
     # 미리 확인에서 빠질 스티커(15 · 17)를 뺀 계획 — 실제 실행과 같아야 한다
     plan = plan_editor(draft.title, assembled.package.blocks, skip={15, 17})
     expected = plan.expected

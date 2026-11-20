@@ -3,6 +3,7 @@
 변수:
   post               글 패키지 (PostPackage 를 JSON 꼴로)
   format_label       형식 꼬리표 (예: 정책 정보)
+  category           발행 창에서 고를 카테고리 이름 (설정 [blog.categories])
   should_fix         AI 검증이 「고치면 낫다」로 낸 것 — 사람이 본다
   dismissed_numbers  숫자 대조에 걸렸지만 AI 가 관용 표현 · 글 구성으로 넘긴 숫자
   notes              검사 응답 문제 · 검증 실패 경고 · 빼고 조립한 블록
@@ -70,6 +71,8 @@ body { margin: 0; padding: 24px 16px; background: #EEF0F3; color: #222222; line-
   <p>{{ post.summary }}</p>
   <h2>제목 후보</h2>
   <ul>{% for item in post.title_candidates %}<li>{{ item }}</li>{% endfor %}</ul>
+  <h2>카테고리</h2>
+  <p>{{ category }}</p>
   <h2>태그</h2>
   <p>{{ post.tags | join(", ") }}</p>
   <h2>구성 변주</h2>

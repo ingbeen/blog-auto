@@ -1,11 +1,12 @@
 """요약 알림 문구 — 저장한 글 · 건너뛴 글(사유) · 사람이 볼 것(D110) · 긴급 · 조치 필요 · 사용량 · 실패 갈래
-(DESIGN §7.8)."""
+(DESIGN §7.8). 폰에서 읽게 묶음마다 이름 줄, 값은 한 줄에 하나 (D116)."""
 
 from datetime import datetime
 from pathlib import Path
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
+from blog_auto.config import Topic
 from blog_auto.db.runs import AgentCallUsage
 from blog_auto.notify.message import (
     SHOULD_FIX_CHARS,
@@ -21,8 +22,10 @@ from blog_auto.writer.post import PostOutcome
 
 STARTED = datetime(2026, 11, 20, 0, 30, tzinfo=KST)  # 금요일
 COLLECTED = CollectReport(stored=120, warnings=(), error=None, urgent=False)
+CATEGORIES: dict[Topic, str] = {"policy": "정책 · 지원금 · 세금", "economy": "경제 지표", "finance": "재테크"}
 LONG_SHOULD_FIX = (
-    "[검증 · misleading] 블록 30: 「은행이 돈을 조달하는 비용에\n먼저 영향을 주고, 그게 다시\n"
+    "[근거 없음] 소제목 「대출 금리는 왜 따라 오를까」 아래: "
+    "「은행이 돈을 조달하는 비용에\n먼저 영향을 주고, 그게 다시\n"
     "대출·예금 금리로 이어지는 구조거든요.」 — 기준금리가 은행 조달비용을 거쳐 대출·예금 금리로"
     " 이어진다는 경로 설명이 리서치 어디에도 없다 → 문장을 빼거나 근거를 단다"
 )
@@ -60,6 +63,7 @@ def _report(write: WriteOutcome, run_dir: Path, **fields: object) -> RunReport:
         "usage": [],
         "backup": None,
         "warnings": (),
+        "categories": CATEGORIES,
     }
     values.update(fields)
     return RunReport(**values)  # type: ignore[arg-type]
@@ -73,15 +77,60 @@ def _write(run_dir: Path, posts: list[PostOutcome], saves: list[SaveOutcome] | N
     return outcome
 
 
+def test_headline_is_two_lines_and_each_section_has_a_name_line(tmp_path: Path) -> None:
+    """머리는 두 줄(시각 · 종류 / 결과), 글 · 수집 · 실행 폴더는 빈 줄로 나뉜 묶음이다 (D116).
+
+    Given: 저장된 글 하나
+    When: 요약을 만들면
+    Then: 첫 두 줄이 머리, 그 뒤 빈 줄 · 글 묶음, 수집 묶음, 맨 끝 「실행 폴더」 + 들여 쓴 경로
+    """
+    run_dir = tmp_path / "20261120-0030-abcd"
+    post = _post(run_dir, 1)
+
+    lines = summary_message(
+        _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir)
+    ).splitlines()
+
+    assert lines[:4] == ["[blog-auto] 11-20(금) 00:30 예약 실행", "임시저장 1 / 목표 1편", "", "1. 제목 1"]
+    assert lines[lines.index("수집") + 1] == "   후보 120개 저장 · 경고 0"
+    assert lines[-2:] == ["실행 폴더", f"   {run_dir}"]
+
+
+def test_post_block_shows_category_keyword_rewrites_and_state(tmp_path: Path) -> None:
+    """글 묶음은 제목 줄 아래에 카테고리(설정의 이름) · 키워드, 재작성이 있으면 그 횟수, 상태를 한 줄씩 둔다 (D116).
+
+    Given: 재작성 1번 하고 저장된 finance 글
+    When: 요약을 만들면
+    Then: 「카테고리: 재테크 · 키워드: 키워드1」 · 「재작성 1번」 · 「상태: 임시저장」 이 차례로
+    """
+    run_dir = tmp_path / "20261120-0030-abcd"
+    post = _post(run_dir, 1, format="finance", rewrites=1)
+
+    lines = summary_message(
+        _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir)
+    ).splitlines()
+
+    start = lines.index("1. 제목 1")
+    assert lines[start + 1 : start + 4] == [
+        "   카테고리: 재테크 · 키워드: 키워드1",
+        "   재작성 1번",
+        "   상태: 임시저장",
+    ]
+
+
 def test_saved_post_shows_review_items_shortened_and_readability_as_count(tmp_path: Path) -> None:
     """저장한 글: should_fix 는 항목마다 앞 100자(줄바꿈은 공백으로), [가독성] 은 개수만, 그 밖 알림은 전문 (D110).
 
     Given: 저장된 글 하나 — should_fix 1건(긴 것), [가독성] 2건, AI 검증 실패 경고 1건, 스티커를 뺀 저장 알림 1건
     When: 요약을 만들면
-    Then: 머리줄에 날짜 · 예약 · 임시저장 1 / 목표 1편, 검토는 100자 + 「…」, 가독성 2건, 경고 · 저장 알림 전문
+    Then: 검토는 100자 + 「…」, 가독성 2건, 경고 · 저장 알림 전문, 가독성 본문은 없음
     """
     run_dir = tmp_path / "20261120-0030-abcd"
-    notes = ("[가독성] 블록 3: 한 줄이 61자", "[가독성] 블록 5: 6줄", "AI 검증 실패 — 기계 검사만으로 판정했습니다")
+    notes = (
+        "[가독성] 도입부: 한 줄이 61자",
+        "[가독성] 소제목 「가」 아래: 6줄",
+        "AI 검증 실패 — 기계 검사만으로 판정했습니다",
+    )
     post = _post(run_dir, 1, should_fix=(LONG_SHOULD_FIX,), notes=notes)
     saved = SaveOutcome(
         post.post_dir, "제목 1", "SAVED", notes=("블록 7: 스티커 cafe_001-3 를 패널에서 찾지 못해 뺐습니다",)
@@ -90,8 +139,7 @@ def test_saved_post_shows_review_items_shortened_and_readability_as_count(tmp_pa
     text = summary_message(_report(_write(run_dir, [post], [saved]), run_dir))
 
     flat = " ".join(LONG_SHOULD_FIX.split())
-    assert text.splitlines()[0] == "[blog-auto] 11-20(금) 00:30 예약 실행 — 임시저장 1 / 목표 1편"
-    assert "1. 「제목 1」 policy · 키워드1 — 임시저장" in text
+    assert "   검토 1건" in text
     assert f"   - {flat[:SHOULD_FIX_CHARS]}…" in text
     assert "   가독성 2건 (미리보기 맨 위)" in text
     assert "   [알림] AI 검증 실패 — 기계 검사만으로 판정했습니다" in text
@@ -121,35 +169,36 @@ def test_unsaved_post_gets_the_save_command(tmp_path: Path) -> None:
 
     text = summary_message(_report(_write(run_dir, [first, second], saves), run_dir, count=2))
 
-    assert "1. 「제목 1」 policy · 키워드1 — 저장 실패(other): 저장 전 대조가 다릅니다" in text
-    assert "2. 「제목 2」 policy · 키워드2 — 저장 안 함(other): 앞 글에서 멈춰 저장하지 않았습니다" in text
+    assert "   상태: 저장 실패(other): 저장 전 대조가 다릅니다" in text
+    assert "   상태: 저장 안 함(other): 앞 글에서 멈춰 저장하지 않았습니다" in text
     assert f"   → blog save --post-dir {first.post_dir}" in text
     assert f"   → blog save --post-dir {second.post_dir}" in text
     assert "실패 갈래: other 1" in text
 
 
 def test_skipped_post_shows_status_and_reason(tmp_path: Path) -> None:
-    """검사에 끝내 걸린 글은 건너뛴 글로 상태 · 갈래 · 사유를 보인다.
+    """검사에 끝내 걸린 글은 건너뛴 글로 상태 · 갈래 · 사유를 보인다 — 제목이 없으면 키워드를 제목 줄에.
 
-    Given: GATE_FAILED 글 하나
+    Given: 제목 없이 GATE_FAILED 로 끝난 글 하나
     When: 요약을 만들면
-    Then: 「건너뜀 GATE_FAILED(quality): 사유」, blog save 줄 없음
+    Then: 제목 줄은 키워드, 「상태: 건너뜀 GATE_FAILED(quality): 사유」, blog save 줄 없음
     """
     run_dir = tmp_path / "20261120-0030-abcd"
     post = _post(run_dir, 1, status="GATE_FAILED", failure=FailureKind.QUALITY, reason="본문이 짧습니다", title=None)
 
     text = summary_message(_report(_write(run_dir, [post], []), run_dir))
 
-    assert "1. 「키워드1」 policy · 키워드1 — 건너뜀 GATE_FAILED(quality): 본문이 짧습니다" in text
+    assert "1. 키워드1\n" in text
+    assert "   상태: 건너뜀 GATE_FAILED(quality): 본문이 짧습니다" in text
     assert "blog save" not in text
 
 
 def test_auth_stops_and_blocking_popup_are_flagged_at_the_top(tmp_path: Path) -> None:
-    """인증으로 멈춘 작성 · 저장은 [긴급], 다음 실행을 막는 이어쓰기 팝업은 [조치 필요] — 머리줄 바로 아래.
+    """인증으로 멈춘 작성 · 저장은 [긴급], 다음 실행을 막는 이어쓰기 팝업은 [조치 필요] — 머리 두 줄 바로 아래.
 
     Given: 작성이 auth 로 멈춤, 저장 하나는 auth(로그인 화면), 하나는 남의 팝업
     When: 요약을 만들면
-    Then: 둘째 줄부터 [긴급] 작성 · [긴급] 임시저장 · [조치 필요]
+    Then: 셋째 줄부터 [긴급] 작성 · [긴급] 임시저장 · [조치 필요]
     """
     run_dir = tmp_path / "20261120-0030-abcd"
     first, second = _post(run_dir, 1), _post(run_dir, 2)
@@ -176,7 +225,7 @@ def test_auth_stops_and_blocking_popup_are_flagged_at_the_top(tmp_path: Path) ->
 
     lines = summary_message(_report(write, run_dir, count=3)).splitlines()
 
-    assert lines[1:4] == [
+    assert lines[2:5] == [
         "[긴급] auth 실패로 남은 글을 멈췄습니다 — invalid auth token",
         "[긴급] 임시저장: 로그인 화면으로 넘어갔습니다",
         "[조치 필요] 다음 실행도 여기서 멈춥니다 — 「작성 중인 글이 있습니다」 — blog chrome login 으로 …",
@@ -188,26 +237,26 @@ def test_collect_failure_is_flagged_and_writing_continued(tmp_path: Path) -> Non
 
     Given: API 인증 실패로 끝난 수집, 글 하나는 저장됨
     When: 요약을 만들면
-    Then: 둘째 줄이 [긴급] 수집 … 이전에 수집한 후보로 이어서 썼습니다, 수집 줄은 「끝나지 못함」
+    Then: 셋째 줄이 [긴급] 수집 … 이전에 수집한 후보로 이어서 썼습니다, 수집 묶음은 「끝나지 못함」
     """
     run_dir = tmp_path / "20261120-0030-abcd"
     post = _post(run_dir, 1)
     collect = CollectReport(stored=None, warnings=(), error="인증에 실패해 수집을 멈췄습니다", urgent=True)
 
-    text = summary_message(
+    lines = summary_message(
         _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir, collect=collect)
-    )
+    ).splitlines()
 
-    assert text.splitlines()[1] == "[긴급] 수집: 인증에 실패해 수집을 멈췄습니다 — 이전에 수집한 후보로 이어서 썼습니다"
-    assert "수집: 끝나지 못함" in text
+    assert lines[2] == "[긴급] 수집: 인증에 실패해 수집을 멈췄습니다 — 이전에 수집한 후보로 이어서 썼습니다"
+    assert lines[lines.index("수집") + 1] == "   끝나지 못함"
 
 
-def test_usage_line_sums_cost_and_shows_first_and_last_rates(tmp_path: Path) -> None:
-    """사용량은 비용 합계 · 호출 수 · 5시간과 7일 사용률의 처음 → 끝 (값이 없는 호출은 건너뜀).
+def test_usage_block_sums_cost_and_shows_first_and_last_rates(tmp_path: Path) -> None:
+    """사용량은 비용 합계(API 가격 환산) · 호출 수, 한도 사용률은 5시간과 7일의 처음 → 끝 — 값이 없는 호출은 건너뜀.
 
     Given: 호출 셋 — 비용 0.05 · 1.7 · 없음, 5시간 0.49 · 없음 · 0.72, 7일 0.81 · 0.82 · 0.83
     When: 요약을 만들면
-    Then: 「사용량: 1.75 USD · AI 호출 3번 · 5시간 49% → 72% · 7일 81% → 83%」
+    Then: 사용량 묶음과 한도 사용률 묶음이 한 줄에 한 값씩
     """
     run_dir = tmp_path / "20261120-0030-abcd"
     post = _post(run_dir, 1)
@@ -217,15 +266,42 @@ def test_usage_line_sums_cost_and_shows_first_and_last_rates(tmp_path: Path) -> 
         AgentCallUsage(1, "WRITE", "m", "high", None, 60.0, 0.72, 0.83, "other"),
     ]
 
-    text = summary_message(
+    lines = summary_message(
         _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir, usage=usage)
+    ).splitlines()
+
+    start = lines.index("사용량")
+    assert lines[start : start + 7] == [
+        "사용량",
+        "   비용 1.75 USD (API 가격 환산 · 구독 청구액 아님)",
+        "   AI 호출 3번",
+        "",
+        "한도 사용률 (계정 전체 · 이 실행 처음 → 끝)",
+        "   5시간 49% → 72%",
+        "   7일 81% → 83%",
+    ]
+
+
+def test_usage_block_without_any_call(tmp_path: Path) -> None:
+    """경계: AI 호출이 하나도 없으면 비용 0 · 호출 0번 · 사용률은 「-」.
+
+    Given: 사용 기록 0건
+    When: 요약을 만들면
+    Then: 「비용 0.00 USD …」 · 「AI 호출 0번」 · 「5시간 -」 · 「7일 -」
+    """
+    run_dir = tmp_path / "20261120-0030-abcd"
+    post = _post(run_dir, 1)
+
+    text = summary_message(
+        _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir, usage=[])
     )
 
-    assert "사용량: 1.75 USD · AI 호출 3번 · 5시간 49% → 72% · 7일 81% → 83%" in text
+    assert "   비용 0.00 USD (API 가격 환산 · 구독 청구액 아님)\n   AI 호출 0번" in text
+    assert "   5시간 -\n   7일 -" in text
 
 
 def test_no_save_run_counts_packages(tmp_path: Path) -> None:
-    """저장하지 않는 실행은 머리줄이 글 패키지 수.
+    """저장하지 않는 실행은 머리 둘째 줄이 글 패키지 수.
 
     Given: --no-save 실행, DRAFTED 글 하나
     When: 요약을 만들면
@@ -234,10 +310,10 @@ def test_no_save_run_counts_packages(tmp_path: Path) -> None:
     run_dir = tmp_path / "20261120-0030-abcd"
     post = _post(run_dir, 1)
 
-    text = summary_message(_report(_write(run_dir, [post], None), run_dir, save=False, trigger="MANUAL"))
+    lines = summary_message(_report(_write(run_dir, [post], None), run_dir, save=False, trigger="MANUAL")).splitlines()
 
-    assert text.splitlines()[0] == "[blog-auto] 11-20(금) 00:30 수동 실행 — 글 패키지 1 / 목표 1편 (저장 안 함)"
-    assert "blog save" not in text
+    assert lines[:2] == ["[blog-auto] 11-20(금) 00:30 수동 실행", "글 패키지 1 / 목표 1편 (저장 안 함)"]
+    assert not any("blog save" in line for line in lines)
 
 
 def test_refusal_and_crash_messages(tmp_path: Path) -> None:
@@ -292,8 +368,8 @@ def test_save_reasons_show_only_the_first_line(tmp_path: Path) -> None:
     text = summary_message(_report(write, run_dir, count=2))
 
     shortened = "저장 실패(other): Locator.click: Timeout 30000ms exceeded. … (전문은 run.jsonl)"
-    assert f"1. 「제목 1」 policy · 키워드1 — {shortened}" in text
-    assert "2. 「제목 2」 policy · 키워드2 — 저장 안 함(other): 앞 글에서 멈춰 저장하지 않았습니다" in text
+    assert f"   상태: {shortened}" in text
+    assert "   상태: 저장 안 함(other): 앞 글에서 멈춰 저장하지 않았습니다" in text
     assert (
         "[저장 안 됨] 브라우저 문제 — BrowserType.connect_over_cdp: connect ECONNREFUSED … (전문은 run.jsonl)" in text
     )

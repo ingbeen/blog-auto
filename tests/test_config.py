@@ -112,9 +112,23 @@ def test_unknown_key_is_rejected(write_config: WriteConfig, tmp_path: Path) -> N
         load_settings(config_file, tmp_path / ".env")
 
 
+def test_every_format_needs_a_category_name(write_config: WriteConfig, tmp_path: Path) -> None:
+    """형식마다 카테고리 이름이 있어야 한다 — 빠지면 알림이 그 글의 카테고리를 보일 수 없다 (D116).
+
+    Given: [blog.categories] 에서 finance 를 뺀 설정
+    When: 설정을 읽으면
+    Then: 메시지에 위치 blog.categories 와 빠진 형식 finance
+    """
+    config_file = write_config({'finance = "재테크"\n': ""})
+
+    with pytest.raises(ConfigError, match=r"blog\.categories: .*finance"):
+        load_settings(config_file, tmp_path / ".env")
+
+
 @pytest.mark.parametrize(
     ("old", "new", "location"),
     [
+        ('economy = "경제 지표"', 'economy = ""', "blog.categories.economy"),
         ("backup_weekday = 7", "backup_weekday = 8", "run.backup_weekday"),
         ('system_prompt_mode = "append"', 'system_prompt_mode = "merge"', "agent.system_prompt_mode"),
         (

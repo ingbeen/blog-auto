@@ -340,7 +340,8 @@ def test_scheduled_run_collects_writes_saves_and_notifies_once(settings: Setting
     assert len(sender.sent) == 1
     text, silent = sender.sent[0]
     assert silent is True
-    assert "예약 실행 — 임시저장 1 / 목표 2편" in text.splitlines()[0]
+    assert text.splitlines()[0].endswith("예약 실행")
+    assert text.splitlines()[1] == "임시저장 1 / 목표 2편"
 
 
 def test_notify_failure_does_not_change_the_result(settings: Settings) -> None:
@@ -366,14 +367,14 @@ def test_missing_naver_keys_flag_urgent_and_write_from_earlier_candidates(no_key
 
     Given: 네이버 키 없는 .env, 어제 수집한 후보 둘
     When: blog run --count 1
-    Then: 글 하나 임시저장, 알림 둘째 줄이 [긴급] 수집, 종료 코드 1
+    Then: 글 하나 임시저장, 알림 머리 두 줄 바로 아래가 [긴급] 수집, 종료 코드 1
     """
     sender, driver = FakeSender(), FakeDriver()
 
     outcome = _run(no_keys, MANUAL_ONE, sender=sender, driver=driver)
 
     assert driver.saved == ["근로장려금 신청 정리"]
-    assert sender.sent[0][0].splitlines()[1].startswith("[긴급] 수집: .env 에 값이 없습니다")
+    assert sender.sent[0][0].splitlines()[2].startswith("[긴급] 수집: .env 에 값이 없습니다")
     assert outcome.exit_code == 1
 
 

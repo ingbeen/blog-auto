@@ -6,6 +6,7 @@
 
 from collections.abc import Sequence
 
+from blog_auto.gates.location import block_location
 from blog_auto.models import Block, ParagraphBlock
 
 QUOTE_CHARS = 20
@@ -17,14 +18,16 @@ def readability_notes(blocks: Sequence[Block], *, line_chars_max: int, block_lin
         if not isinstance(block, ParagraphBlock):
             continue
         lines = block.text_lines()
+        where = block_location(blocks, index)
         if len(lines) > block_lines_max:
             notes.append(
-                f"[가독성] 블록 {index}: {len(lines)}줄 — 상한 {block_lines_max}줄을 넘어 화면에서 덩어리가 큽니다"
+                f"[가독성] {where}: {len(lines)}줄 — 상한 {block_lines_max}줄을 넘어 화면에서 덩어리가 큽니다 "
+                f"「{lines[0][:QUOTE_CHARS]}…」"
             )
         for line in lines:
             if len(line) > line_chars_max:
                 notes.append(
-                    f"[가독성] 블록 {index}: 한 줄이 {len(line)}자 — 상한 {line_chars_max}자(모바일 두 줄)를 넘습니다: "
+                    f"[가독성] {where}: 한 줄이 {len(line)}자 — 상한 {line_chars_max}자(모바일 두 줄)를 넘습니다: "
                     f"「{line[:QUOTE_CHARS]}…」"
                 )
     return notes

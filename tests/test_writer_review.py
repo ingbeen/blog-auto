@@ -1,10 +1,18 @@
-"""검사 묶음 — 열리지 않는 출처 빼기, AI 숫자 판정은 좁은 문으로만, 검증 결과 합치기 (D36 · D95)."""
+"""검사 묶음 — 열리지 않는 출처 빼기, AI 숫자 판정은 좁은 문으로만, 검증 결과 합치기 (D36 · D95 · D116)."""
+
+from typing import Any, get_args
 
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.gates.sources import UrlCheck, UrlStatus
-from blog_auto.models import Fact, FactCheck, Finding, NumberReview, Research, Source
+from blog_auto.models import Fact, FactCheck, Finding, HeadingBlock, NumberReview, ParagraphBlock, Research, Source
 from blog_auto.writer.research import drop_dead_sources
-from blog_auto.writer.review import apply_number_reviews, combine, number_ids
+from blog_auto.writer.review import KIND_LABELS, apply_number_reviews, combine, number_ids
+
+BLOCKS: list[Any] = [
+    ParagraphBlock(type="paragraph", text="도입", align="left", source_ids=[]),
+    HeadingBlock(type="heading", text="누가 받나요"),
+    ParagraphBlock(type="paragraph", text="모두 받습니다", align="left", source_ids=[]),
+]
 
 FLAGGED = number_ids(
     [
@@ -59,7 +67,7 @@ def test_failed_factcheck_keeps_every_flagged_number() -> None:
     When: 판정을 적용하고 합치면
     Then: 숫자 3개가 재작성 사유, 경고에 「AI 검증 실패」
     """
-    review = combine([], apply_number_reviews(FLAGGED, None), None, "other — 시간 초과")
+    review = combine([], apply_number_reviews(FLAGGED, None), None, "other — 시간 초과", blocks=BLOCKS)
 
     assert len(review.failures) == 3
     assert any("AI 검증 실패" in note for note in review.notes)
@@ -81,12 +89,45 @@ def test_must_fix_fails_and_should_fix_is_shown_only() -> None:
     ]
     factcheck = FactCheck(findings=findings, number_reviews=[], verdict="fail")
 
-    review = combine(["본문이 10자입니다"], apply_number_reviews([], []), factcheck, None)
+    review = combine(["본문이 10자입니다"], apply_number_reviews([], []), factcheck, None, blocks=BLOCKS)
 
     assert len(review.failures) == 2
     assert "제목 · 요약 · 태그" in review.failures[1]
     assert len(review.should_fix) == 1
     assert review.notes == ()
+
+
+def test_review_item_names_heading_and_kind_but_rewrite_reason_keeps_block_number() -> None:
+    """사람이 볼 검토 항목은 소제목 위치 · 우리말 종류로, 재작성 사유는 블록 번호 · 영어 코드 그대로 (D116).
+
+    재작성 AI 는 블록 번호로 고칠 자리를 찾는다 — 사람용 표기를 거기까지 바꾸면 고칠 자리를 잃는다.
+
+    Given: 소제목 「누가 받나요」 아래 블록 2 의 should_fix 하나와 must_fix 하나
+    When: 합치면
+    Then: should_fix 는 「[오해 소지] 소제목 「누가 받나요」 아래: …」, must_fix 사유는 「[검증 · overclaim] 블록 2: …」
+    """
+    findings = [
+        Finding(block_index=2, quote="모두", kind="misleading", severity="should_fix", reason="두 곳만", fix="줄이기"),
+        Finding(block_index=2, quote="받습니다", kind="overclaim", severity="must_fix", reason="예정", fix="예정으로"),
+    ]
+    factcheck = FactCheck(findings=findings, number_reviews=[], verdict="fail")
+
+    review = combine([], apply_number_reviews([], []), factcheck, None, blocks=BLOCKS)
+
+    assert review.should_fix == ("[오해 소지] 소제목 「누가 받나요」 아래: 「모두」 — 두 곳만 → 줄이기",)
+    assert review.failures == ("[검증 · overclaim] 블록 2: 「받습니다」 — 예정 → 예정으로",)
+
+
+def test_every_finding_kind_has_a_label() -> None:
+    """검증 응답이 낼 수 있는 종류는 모두 우리말 이름이 있다 — 빠지면 알림을 만들다 죽는다.
+
+    Given: Finding.kind 의 선택지 전부
+    When: 이름표를 찾으면
+    Then: 빠진 것이 없고 남는 것도 없다
+    """
+    kinds = set(get_args(Finding.model_fields["kind"].annotation))
+
+    assert set(KIND_LABELS) == kinds
 
 
 def _source(source_id: str, url: str) -> Source:

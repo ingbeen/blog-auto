@@ -387,7 +387,7 @@ def test_long_line_is_a_note_not_a_rewrite(settings: Settings) -> None:
 
     Given: 첫 문단이 한 줄 60자 넘는 초안, 검증 통과
     When: blog write --pick 1
-    Then: 재작성 없이 DRAFTED, 알림에 「[가독성] 블록 0」
+    Then: 재작성 없이 DRAFTED, 알림에 「[가독성] 도입부」(첫 소제목 앞 문단, D116)
     """
     long_line = "근로장려금은 일하는 가구를 돕는 제도이고 최대 330만 원까지 받을 수 있으며 정기 신청은 5월에 해요."
     caller = FakeCaller(
@@ -397,7 +397,7 @@ def test_long_line_is_a_note_not_a_rewrite(settings: Settings) -> None:
     outcome = _run(settings, caller)
 
     assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 0)
-    assert any(note.startswith("[가독성] 블록 0") for note in outcome.posts[0].notes)
+    assert any(note.startswith("[가독성] 도입부") for note in outcome.posts[0].notes)
 
 
 def test_must_fix_from_factcheck_triggers_rewrite(settings: Settings) -> None:

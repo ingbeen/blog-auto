@@ -100,7 +100,15 @@ def main() -> None:
     finally:
         painter.close()
         connection.close()
-    write_package(assembled, post_dir, should_fix=(), dismissed_numbers=(), notes=(), rewrites=0)
+    write_package(
+        assembled,
+        post_dir,
+        category=settings.blog.categories["policy"],
+        should_fix=(),
+        dismissed_numbers=(),
+        notes=(),
+        rewrites=0,
+    )
     plan = plan_editor(draft.title, assembled.package.blocks)
     if plan.expected is None:
         raise SystemExit(f"계획이 없습니다: {plan.problems}")

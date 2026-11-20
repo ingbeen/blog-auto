@@ -2,17 +2,18 @@
 
 요약의 「사람이 볼 것」: AI 검증 should_fix 는 항목마다 앞부분만, [가독성] 은 개수만, 그 밖 경고는 전문 —
 알림은 아침에 무엇부터 볼지 고르는 데 쓰고 전문은 미리보기 맨 위에 있다 (D110).
+폰에서 읽으므로 묶음마다 이름 줄을 두고 값은 한 줄에 하나 (D116).
 """
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
-from blog_auto.config import REPO_ROOT
+from blog_auto.config import REPO_ROOT, Topic
 from blog_auto.db.posts import STATUS_DRAFTED
 from blog_auto.db.runs import AgentCallUsage
 from blog_auto.notify.quiet import WEEKDAY_NAMES
@@ -21,6 +22,7 @@ from blog_auto.writer.command import WriteOutcome
 from blog_auto.writer.post import PostOutcome
 
 APP = "[blog-auto]"
+INDENT = "   "
 SHOULD_FIX_CHARS = 100
 READABILITY_PREFIX = "[가독성]"
 TRIGGER_NAMES = {"MANUAL": "수동", "SCHEDULE": "예약"}
@@ -48,28 +50,36 @@ class RunReport:
     usage: Sequence[AgentCallUsage]
     backup: Path | None
     warnings: tuple[str, ...]
+    categories: Mapping[Topic, str]  # 형식 → 발행 창의 카테고리 이름 (설정 [blog.categories])
 
 
 def summary_message(report: RunReport) -> str:
     write = report.write
     saves = _saves_by_dir(write)
-    lines = [_headline(report, saves), *_alerts(report)]
-    lines += [""]
+    lines = [*_headline(report, saves), *_alerts(report)]
     for post in write.posts:
-        lines += _post_lines(post, saves.get(_key(post.post_dir)), report.save)
+        lines += ["", *_post_lines(post, saves.get(_key(post.post_dir)), report)]
+    leftovers = []
     if write.not_started:
-        lines.append(f"쓰지 못한 키워드: {', '.join(write.not_started)}")
+        leftovers.append(f"쓰지 못한 키워드: {', '.join(write.not_started)}")
     if write.select_problems:
-        lines.append(f"[선정] 응답 문제 {len(write.select_problems)}건 — {_display(report.run_dir / 'select.json')}")
-    lines += [""] + _collect_lines(report.collect)
-    lines.append(_usage_line(report.usage))
+        leftovers.append(
+            f"[선정] 응답 문제 {len(write.select_problems)}건 — {_display(report.run_dir / 'select.json')}"
+        )
+    if leftovers:
+        lines += ["", *leftovers]
+    lines += ["", *_collect_lines(report.collect)]
+    lines += ["", *_usage_lines(report.usage)]
+    others = []
     kinds = _failure_kinds(write)
     if kinds:
-        lines.append("실패 갈래: " + " · ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())))
+        others.append("실패 갈래: " + " · ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())))
     if report.backup is not None:
-        lines.append(f"DB 백업: {_display(report.backup)}")
-    lines += [f"[경고] {warning}" for warning in report.warnings]
-    lines.append(f"실행 폴더: {_display(report.run_dir)}")
+        others.append(f"DB 백업: {_display(report.backup)}")
+    others += [f"[경고] {warning}" for warning in report.warnings]
+    if others:
+        lines += ["", *others]
+    lines += ["", "실행 폴더", f"{INDENT}{_display(report.run_dir)}"]
     return "\n".join(lines)
 
 
@@ -89,7 +99,7 @@ def trial_message(moment: datetime, quiet: str) -> str:
     return f"{APP} 알림 시험 — {_when(moment)} · {quiet}"
 
 
-def _headline(report: RunReport, saves: dict[str, SaveOutcome]) -> str:
+def _headline(report: RunReport, saves: dict[str, SaveOutcome]) -> list[str]:
     trigger = TRIGGER_NAMES[report.trigger]
     if report.save:
         done = sum(outcome.result == "SAVED" for outcome in saves.values())
@@ -97,7 +107,7 @@ def _headline(report: RunReport, saves: dict[str, SaveOutcome]) -> str:
     else:
         done = sum(post.status == STATUS_DRAFTED for post in report.write.posts)
         result = f"글 패키지 {done} / 목표 {report.count}편 (저장 안 함)"
-    return f"{APP} {_when(report.started_at)} {trigger} 실행 — {result}"
+    return [f"{APP} {_when(report.started_at)} {trigger} 실행", result]
 
 
 def _alerts(report: RunReport) -> list[str]:
@@ -125,24 +135,28 @@ def _alerts(report: RunReport) -> list[str]:
     return alerts
 
 
-def _post_lines(post: PostOutcome, saved: SaveOutcome | None, save: bool) -> list[str]:
-    head = f"{post.number}. 「{post.title or post.keyword}」 {post.format} · {post.keyword}"
+def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport) -> list[str]:
+    lines = [
+        f"{post.number}. {post.title or post.keyword}",
+        f"{INDENT}카테고리: {report.categories[post.format]} · 키워드: {post.keyword}",
+    ]
     if post.rewrites:
-        head += f" · 재작성 {post.rewrites}"
+        lines.append(f"{INDENT}재작성 {post.rewrites}번")
     if post.status != STATUS_DRAFTED:
-        return [f"{head} — 건너뜀 {post.status}({post.failure or '-'}): {post.reason or '-'}"]
-    lines = [f"{head} — {_save_state(saved, save)}"]
-    if save and (saved is None or saved.result != "SAVED"):
-        lines.append(f"   → blog save --post-dir {_display(post.post_dir)}")
+        lines.append(f"{INDENT}상태: 건너뜀 {post.status}({post.failure or '-'}): {post.reason or '-'}")
+        return lines
+    lines.append(f"{INDENT}상태: {_save_state(saved, report.save)}")
+    if report.save and (saved is None or saved.result != "SAVED"):
+        lines.append(f"{INDENT}→ blog save --post-dir {_display(post.post_dir)}")
     if post.should_fix:
-        lines.append(f"   검토 {len(post.should_fix)}건")
-        lines += [f"   - {_shorten(item)}" for item in post.should_fix]
+        lines.append(f"{INDENT}검토 {len(post.should_fix)}건")
+        lines += [f"{INDENT}- {_shorten(item)}" for item in post.should_fix]
     readability = [note for note in post.notes if note.startswith(READABILITY_PREFIX)]
     if readability:
-        lines.append(f"   가독성 {len(readability)}건 (미리보기 맨 위)")
-    lines += [f"   [알림] {note}" for note in post.notes if not note.startswith(READABILITY_PREFIX)]
+        lines.append(f"{INDENT}가독성 {len(readability)}건 (미리보기 맨 위)")
+    lines += [f"{INDENT}[알림] {note}" for note in post.notes if not note.startswith(READABILITY_PREFIX)]
     if saved is not None:
-        lines += [f"   [저장] {note}" for note in saved.notes]
+        lines += [f"{INDENT}[저장] {note}" for note in saved.notes]
     return lines
 
 
@@ -169,17 +183,25 @@ def _first_line(text: str | None) -> str:
 
 def _collect_lines(collect: CollectReport) -> list[str]:
     if collect.stored is None:
-        return ["수집: 끝나지 못함"]
-    lines = [f"수집: 후보 {collect.stored}개 저장 · 경고 {len(collect.warnings)}"]
-    lines += [f"   - {warning}" for warning in collect.warnings]
+        return ["수집", f"{INDENT}끝나지 못함"]
+    lines = ["수집", f"{INDENT}후보 {collect.stored}개 저장 · 경고 {len(collect.warnings)}"]
+    lines += [f"{INDENT}- {warning}" for warning in collect.warnings]
     return lines
 
 
-def _usage_line(usage: Sequence[AgentCallUsage]) -> str:
+def _usage_lines(usage: Sequence[AgentCallUsage]) -> list[str]:
     total = sum(call.cost_usd or 0.0 for call in usage)
     five = _first_last([call.five_hour_utilization for call in usage])
     seven = _first_last([call.seven_day_utilization for call in usage])
-    return f"사용량: {total:.2f} USD · AI 호출 {len(usage)}번 · 5시간 {five} · 7일 {seven}"
+    return [
+        "사용량",
+        f"{INDENT}비용 {total:.2f} USD (API 가격 환산 · 구독 청구액 아님)",
+        f"{INDENT}AI 호출 {len(usage)}번",
+        "",
+        "한도 사용률 (계정 전체 · 이 실행 처음 → 끝)",
+        f"{INDENT}5시간 {five}",
+        f"{INDENT}7일 {seven}",
+    ]
 
 
 def _first_last(values: Sequence[float | None]) -> str:

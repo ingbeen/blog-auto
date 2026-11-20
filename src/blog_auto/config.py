@@ -4,7 +4,7 @@ import re
 import tomllib
 from datetime import time
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 from pydantic import (
     AfterValidator,
@@ -70,6 +70,16 @@ class PathsConfig(_Section):
 class BlogConfig(_Section):
     blog_id: str
     rss_url: str
+    # 형식마다 발행 창에서 고를 카테고리 이름 — 알림 · 미리보기에 표시 (D116)
+    categories: dict[Topic, NonEmptyStr]
+
+    @field_validator("categories")
+    @classmethod
+    def _require_every_topic(cls, value: dict[Topic, str]) -> dict[Topic, str]:
+        missing = [topic for topic in get_args(Topic) if topic not in value]
+        if missing:
+            raise ValueError(f"카테고리 이름이 없는 형식: {', '.join(missing)} — [blog.categories] 에 적으세요")
+        return value
 
 
 class RunConfig(_Section):
