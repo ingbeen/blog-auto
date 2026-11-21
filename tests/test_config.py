@@ -1,4 +1,4 @@
-"""설정 로딩 — 예시 설정이 모델을 통과하고, 잘못된 값은 위치와 함께 거부한다 (DESIGN §5)."""
+"""설정 로딩 — 실제 설정 · 테스트 설정이 모델을 통과하고, 잘못된 값은 위치와 함께 거부한다 (DESIGN §5)."""
 
 from collections.abc import Callable
 from datetime import time
@@ -6,15 +6,27 @@ from pathlib import Path
 
 import pytest
 
-from blog_auto.config import REPO_ROOT, ConfigError, load_settings
+from blog_auto.config import DEFAULT_CONFIG_FILE, REPO_ROOT, ConfigError, load_settings
 
 WriteConfig = Callable[[dict[str, str]], Path]
 
 
-def test_example_config_loads_with_typed_values(write_config: WriteConfig, tmp_path: Path) -> None:
-    """예시 설정은 그대로 모델을 통과하고 값이 타입대로 읽힌다 — .env 가 없어도 된다.
+def test_tracked_config_loads(tmp_path: Path) -> None:
+    """저장소의 실제 설정(config/config.toml)은 모델을 통과한다 — 고친 설정이 깨진 채 커밋되지 않게.
 
-    Given: 고치지 않은 예시 설정, 없는 .env
+    Given: 저장소의 config/config.toml, 없는 .env
+    When: 설정을 읽으면
+    Then: 형식마다 카테고리 이름이 있는 설정이 된다
+    """
+    settings = load_settings(DEFAULT_CONFIG_FILE, tmp_path / ".env")
+
+    assert set(settings.blog.categories) == {"policy", "economy", "finance"}
+
+
+def test_test_config_loads_with_typed_values(write_config: WriteConfig, tmp_path: Path) -> None:
+    """테스트 설정은 그대로 모델을 통과하고 값이 타입대로 읽힌다 — .env 가 없어도 된다.
+
+    Given: 고치지 않은 테스트 설정, 없는 .env
     When: 설정을 읽으면
     Then: 시각 · 목록 · 실수 값이 모델 타입으로 읽힌다
     """
@@ -26,6 +38,20 @@ def test_example_config_loads_with_typed_values(write_config: WriteConfig, tmp_p
     assert settings.notify.weekend_quiet == (time(0, 0), time(10, 0))
     assert settings.agent.steps.research.tools == ("WebSearch", "WebFetch")
     assert settings.collector.volume_per_doc_cap == pytest.approx(5.0)
+
+
+def test_test_config_never_points_at_real_chrome_profile(write_config: WriteConfig, tmp_path: Path) -> None:
+    """테스트 설정의 크롬 프로필은 늘 tmp_path 아래다 — 켜 둔 전용 크롬을 테스트가 끄거나 잠그지 않게 (D119).
+
+    Given: 크롬 프로필 줄을 따로 바꾸지 않은 테스트 설정
+    When: 설정을 읽으면
+    Then: profile_dir 는 tmp_path/chrome-profile
+    """
+    config_file = write_config({})
+
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    assert settings.browser.profile_dir == tmp_path / "chrome-profile"
 
 
 def test_relative_paths_resolve_from_repo_root(write_config: WriteConfig, tmp_path: Path) -> None:
@@ -59,16 +85,16 @@ def test_tilde_expands_to_home(write_config: WriteConfig, tmp_path: Path, monkey
     assert settings.agent.config_dir == home / ".blog-auto" / "claude-home"
 
 
-def test_missing_config_file_tells_how_to_create(tmp_path: Path) -> None:
-    """설정 파일이 없으면 만드는 명령을 알려 준다.
+def test_missing_config_file_tells_how_to_restore(tmp_path: Path) -> None:
+    """설정 파일이 없으면 git 에서 되살리는 명령을 알려 준다 — 설정은 저장소에 들어 있다.
 
     Given: 없는 config.toml
     When: 설정을 읽으면
-    Then: ConfigError 에 복사 명령이 들어 있다
+    Then: ConfigError 에 되살리는 명령이 들어 있다
     """
     missing = tmp_path / "config.toml"
 
-    with pytest.raises(ConfigError, match="cp config/config.example.toml config/config.toml"):
+    with pytest.raises(ConfigError, match="git restore config/config.toml"):
         load_settings(missing, tmp_path / ".env")
 
 

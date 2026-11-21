@@ -65,7 +65,7 @@
 | 항목 | 종류 | 하는 일 (한 줄) | 이 프로젝트와의 관계 | 제안 조치 | 근거 | 결정 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `rules/python.md` | 경로 규칙 (`**/*.py`) | 파이썬 구현 규칙 — 불변성, 입력 `ValueError` · 불변조건 `RuntimeError`, 타입 힌트, `Path`, 이름, 로깅(`INFO` 금지), 함정 | 개발 | 전역 유지 (복사 안 함) | `.py` 를 `Read` 로 열면 자동으로 실림. 「`validate_project.py`」·「시세·수집 데이터 저장소」 절은 해당 없음 | 전역 유지 |
-| `rules/python.md` 「비율 표기」 | 경로 규칙의 절 | 접미사 `_rate`·`_ratio`·`_pct` 는 0 ~ 1 범위 | 충돌 | 충돌 — CLAUDE.md 에 우선 규칙 명시 | DESIGN §7.1 의 `ratio = volume / (doc_count + 1)` · `RATIO_CAP`, `config.example.toml` 의 `ratio_cap = 5.0`, DESIGN §6.1 의 `TREND_RATIO`(최근 7일 / 이전 21일)는 1을 넘는 값. 이름을 바꿀지 예외로 둘지 06 단계 전에 결정 | 이름을 바꾼다 (`DESIGN.md` · `config.example.toml`) — 01 단계, 설정 모델을 만들기 전 |
+| `rules/python.md` 「비율 표기」 | 경로 규칙의 절 | 접미사 `_rate`·`_ratio`·`_pct` 는 0 ~ 1 범위 | 충돌 | 충돌 — CLAUDE.md 에 우선 규칙 명시 | DESIGN §7.1 의 `ratio = volume / (doc_count + 1)` · `RATIO_CAP`, `config/config.toml` 의 `ratio_cap = 5.0`, DESIGN §6.1 의 `TREND_RATIO`(최근 7일 / 이전 21일)는 1을 넘는 값. 이름을 바꿀지 예외로 둘지 06 단계 전에 결정 | 이름을 바꾼다 (`DESIGN.md` · `config/config.toml`) — 01 단계, 설정 모델을 만들기 전 |
 | `rules/python-tests.md` | 경로 규칙 (테스트 파일) | Given-When-Then, 경계 조건, 결정적(시간 고정 · `tmp_path`), 외부 호출 금지 | 개발 | 전역 유지 (복사 안 함) | 저장소 규칙(외부 호출은 주입 가능한 인터페이스, 녹화된 응답)과 같은 방향 | 전역 유지 |
 | `rules/java.md` | 경로 규칙 (`**/*.java`) | 자바 규칙 | 불필요 | 버림 | 자바 코드 없음 | 버림 |
 
@@ -129,7 +129,7 @@
 | 항목 | 종류 | 하는 일 (한 줄) | 이 프로젝트와의 관계 | 제안 조치 | 근거 | 결정 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `env` 키 2개: `SSH_ASKPASS` · `SSH_ASKPASS_REQUIRE` | 환경변수 | 세션 셸의 ssh 암호 입력 방식 | 개발 | 전역 유지 (복사 안 함) | 파이프라인은 환경변수 화이트리스트라 넘어가지 않음 (DESIGN §4.1). 값은 싣지 않음 | 전역 유지 |
-| `model` · `effortLevel` · `modelSettings` (`claude-opus-5-5` 항목) | 모델 설정 | 개발 세션 기본 모델 · effort | 개발 | 전역 유지 (복사 안 함) | 파이프라인은 단계별 전체 모델 ID · effort 를 인자로 넘김 (D25, `config.example.toml` 의 `[agent.steps.*]`) | 전역 유지 |
+| `model` · `effortLevel` · `modelSettings` (`claude-opus-5-5` 항목) | 모델 설정 | 개발 세션 기본 모델 · effort | 개발 | 전역 유지 (복사 안 함) | 파이프라인은 단계별 전체 모델 ID · effort 를 인자로 넘김 (D25, `config/config.toml` 의 `[agent.steps.*]`) | 전역 유지 |
 | `ultracode` · `enableWorkflows` | 기능 스위치 | 워크플로 · Ultracode | 개발 | 전역 유지 (복사 안 함) | | 전역 유지 |
 | `autoMode` (`allow` 4건 · `environment` 4건) | auto 분류기 설정 | 회사 DB · Redis 조회 상시 승인 등 | 불필요 | 버림 | 회사 업무용 | 버림 |
 | `language` · `theme` · `tui` · `autoCompactEnabled` · `switchModelsOnFlag` · `remoteControlAtStartup` · `inputNeededNotifEnabled` · `agentPushNotifEnabled` | 화면 · 알림 설정 | 응답 언어 · 화면 · 알림 | 개발 | 전역 유지 (복사 안 함) | 파이프라인 출력 언어는 프롬프트가 정함 | 전역 유지 |

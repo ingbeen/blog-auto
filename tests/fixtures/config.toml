@@ -1,0 +1,233 @@
+# 테스트 전용 설정 — 실제 설정은 config/config.toml. 테스트는 tests/conftest.py 의 write_config 로 문자열을 바꿔 쓴다
+# 설정 칸은 모두 필수라 실제 설정에 키를 더하거나 빼면 여기도 같이 고친다
+
+[paths]
+data_dir = "data"
+db_file = "data/blog.db"
+runs_dir = "runs"
+home_dir = "~/.blog-auto"                       # 저장소 밖
+log_dir = "~/Library/Logs/blog-auto"
+
+[blog]
+blog_id = ""                                    # 쓸 블로그 ID (D07)
+rss_url = ""                                    # (11 단계에서 확인) 비우면 blog_id 로 만든다
+
+[blog.categories]                               # 형식마다 발행 창에서 고를 카테고리 이름 — 알림 · 미리보기에 보인다 (D116). 블로그에서 이름을 바꾸면 여기도
+policy = "정책 · 지원금 · 세금"
+economy = "경제 지표"
+finance = "재테크"
+
+[run]
+daily_drafts = 2                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다
+schedule_time = "00:30"                         # launchd 실행 시각 (KST, D113 — 날짜가 바뀌는 00:00 을 피함). 바꾼 뒤 `blog schedule install`
+max_rewrites = 1                                # 검사 실패 시 재작성 횟수
+max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수
+other_max_retries = 2                           # 'other' 실패 재시도 횟수
+backup_weekday = 7                              # 1=월 … 7=일. 이 요일 첫 실행 때 DB 백업
+candidate_multiplier = 3                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값 (전체 점수순이면 한 주제가 독차지함)
+
+# ---------------------------------------------------------------- 에이전트
+[agent]
+claude_bin = "claude"
+config_dir = "~/.blog-auto/claude-home"         # CLAUDE_CONFIG_DIR
+token_file = "~/.blog-auto/keys/claude-oauth-token"
+cwd = "agent"                                   # 저장소 기준
+system_prompt_file = "agent/prompts/system.md"
+system_prompt_mode = "append"                   # append | replace — append 로 확정 (D27)
+timeout_seconds = 1800
+
+# 모델은 전체 ID 로 적는다 (별칭 금지). 값은 (PoC) 사용량을 보고 조정
+# budget_usd 는 과금 방지가 아니라 폭주 감지용 — 정상 사용량보다 살짝 크게
+[agent.steps.select]
+model = "claude-opus-5-5"
+effort = "high"
+tools = []
+budget_usd = 1.5                                # opus 로 바꿈 — 실측 전 추정값
+max_turns = 5
+
+[agent.steps.research]
+model = "claude-opus-5-5"
+effort = "high"
+tools = ["WebSearch", "WebFetch"]
+budget_usd = 3.0
+max_turns = 40
+
+[agent.steps.write]
+model = "claude-opus-5-5"
+effort = "high"
+tools = []
+budget_usd = 2.0
+max_turns = 5
+
+[agent.steps.rewrite]
+model = "claude-opus-5-5"
+effort = "medium"
+tools = []
+budget_usd = 1.5
+max_turns = 5
+
+[agent.steps.factcheck]                         # 작성과 다른 세션에서 리서치만 근거로 검증 (D36)
+model = "claude-opus-5-5"
+effort = "xhigh"
+tools = []
+budget_usd = 1.5                                # P11 실측 0.29 ~ 0.32 USD
+max_turns = 5
+
+[agent.steps.illustration]
+model = "claude-opus-5-5"                       # sonnet 은 뜻이 틀리거나 깨진 SVG 가 섞였다 (D48)
+effort = "medium"
+tools = []
+budget_usd = 0.5
+max_turns = 3
+
+[agent.steps.news_keywords]                     # 뉴스 제목에서 검색어 고르기 — 수집 (D95)
+model = "claude-opus-5-5"
+effort = "low"
+tools = []
+budget_usd = 1.0                                # sonnet 0.14 USD(2026-11-18)의 약 4배 추정 — 실측 뒤 조정
+max_turns = 3
+
+[agent.steps.keyword_review]                    # 후보 키워드가 주제 정책에 맞는지 검토 — 수집 (D95)
+model = "claude-opus-5-5"
+effort = "low"
+tools = []
+budget_usd = 2.0                                # sonnet 0.30 USD(2026-11-18)의 약 4배 추정 — 실측 뒤 조정
+max_turns = 3
+
+# ---------------------------------------------------------------- 수집
+[collector]
+topics = ["policy", "economy", "finance"]
+volume_per_doc_cap = 5.0                        # 점수식의 「월간 검색수 / 블로그 문서 수」 상한
+datalab_top_n = 100                             # 검색량 증가율을 잴 후보 수 — 뉴스 키워드 먼저, 월간 검색수가 비슷한 것끼리 5개씩 요청 1회 (D79)
+doc_count_top_n = 60                            # 주제마다 블로그 문서 수를 조회할 후보 수 (검색 호출 = 이 값 × 주제 수)
+news_display = 100                              # 뉴스 질의당 받을 기사 수 (1 ~ 100, 호출 1회)
+news_phrase_pool = 40                           # 주제마다 AI 에 보여 줄 뉴스 키워드 후보 수 (kiwi 빈도순)
+news_phrase_top_n = 20                          # 주제마다 AI 가 고를 뉴스 키워드 수 — 고른 것만 검색광고로 월간 검색수 확인
+review_top_n = 200                              # 주제마다 AI 검토에 보낼 후보 수 (제외 키워드 1차 거름 뒤 월간 검색수 순)
+review_valid_days = 30                          # AI 검토 판정을 다시 묻지 않고 쓰는 일수
+trend_recent_days = 7                           # 검색량 증가율 = 최근 이 일수 평균 / 그 앞 trend_base_days 일 평균
+trend_base_days = 21
+trend_multiple_cap = 5.0                        # 검색량 증가율 상한 (배) — 앞 기간이 0 인데 최근에 생긴 키워드도 이 값 (1 이상)
+request_timeout_seconds = 30                    # API 요청 하나의 시간 제한
+exclude_terms = [                             # 제외 키워드 — 걸리면 EXCLUDED (AI 검토 전 1차 거름). 운영하며 조정
+    "정당", "의원", "후보", "선거", "탄핵", "여당", "야당",
+    "연예인", "열애", "사망", "사고", "범죄",
+    "치료", "질병", "종목 추천", "코인 전망",
+    "주가", "시세", "선물", "코인", "종목",
+]
+
+[collector.seeds]
+policy = ["지원금", "청년 지원", "신청 방법", "바우처", "환급", "연말정산", "근로장려금", "월세 지원", "출산 지원"]
+economy = ["기준금리", "환율", "소비자물가", "경제성장률", "고용동향", "수출"]
+finance = ["예금 금리", "적금", "청약통장", "ISA", "연금저축", "IRP", "파킹통장"]
+
+[collector.news_queries]
+policy = ["지원금 신청", "지급 대상"]
+economy = ["기준금리 발표", "소비자물가 발표"]
+finance = ["예금 금리", "청약 제도"]
+
+[collector.limits]                              # 코드가 세는 호출 상한 (KST 날짜 · 달, D76). 콘솔 한도보다 낮게 두어 코드가 먼저 멈춘다
+search_per_day = 800                            # 네이버 검색 블로그 + 뉴스 합산. API HUB 콘솔: 일 1,000 · 월 20,000
+search_per_month = 18000
+datalab_per_day = 25                            # API HUB 콘솔: 월 1,000 (일 한도 없음)
+datalab_per_month = 900
+searchad_per_day = 300                          # 공개된 일 한도 없음 — 폭주 방지용
+searchad_interval_seconds = 1.0                 # 키워드 도구는 다른 기능보다 느리게 제한됨 (검색광고 API 공지 2020-12-18)
+searchad_retry_wait_seconds = 60                # 429 를 받으면 이만큼 쉬고 1번만 다시 요청
+ecos_per_day = 100                              # 공개된 일 한도 없음. 3분 300회를 넘으면 30분 제한 (ECOS Q&A 2026-11-16)
+
+[[collector.ecos_series]]                       # 차트용 지표 (D04). 코드는 ECOS StatisticItemList 로 확인
+id = "base_rate"
+name = "한국은행 기준금리"
+stat_code = "722Y001"
+item_code = "0101000"
+cycle = "M"
+lookback = 36                                   # 오늘부터 거슬러 받을 기간 수 (주기 단위)
+chart_style = "step"                            # 차트 모양 line | step — 금통위가 정한 날에만 바뀌는 값이라 계단
+
+[[collector.ecos_series]]
+id = "usd_krw"
+name = "원/달러 환율"
+stat_code = "731Y001"
+item_code = "0000001"                           # 원/미국달러(매매기준율)
+cycle = "D"
+lookback = 365
+chart_style = "line"
+
+[[collector.ecos_series]]
+id = "cpi"
+name = "소비자물가지수"
+stat_code = "901Y009"
+item_code = "0"                                 # 총지수 (2020=100)
+cycle = "M"
+lookback = 36
+chart_style = "line"
+
+# ---------------------------------------------------------------- 작성·검사
+[writer]
+length_min = 1500                               # 본문 글자 수 (표·이미지 제외)
+length_max = 3500
+illustration_max = 1
+line_chars_max = 50                             # 문단 한 줄(공백 포함) 상한 — 모바일 두 줄. 넘으면 알림만 (D56)
+block_lines_max = 5                             # 문단 블록 하나의 줄 수 상한 — 넘으면 알림만 (D56)
+official_domains = [                            # 도메인 경계로 판정 — 정확히 같거나 .<도메인> 으로 끝남
+    ".go.kr", "korea.kr", "bok.or.kr", "fss.or.kr", "kdic.or.kr",
+    "nps.or.kr", "nhis.or.kr", "kosis.kr", "kinfa.or.kr",
+]
+select_candidate_days = 7                       # 선정 후보로 볼 수집 결과의 일수 (오늘 포함)
+select_recent_days = 30                         # 선정이 겹치지 않게 볼 최근 내 글의 일수
+avoid_recent_count = 5                          # 작성이 제목 · 소제목 · 첫 문장을 피할 최근 내 글 수 (D34)
+
+[gates]
+min_queries = 3
+min_sources = 3
+policy_min_official = 1
+similarity_max = 0.30                           # 문자 5-gram 자카드 유사도 상한
+similarity_recent_days = 90
+reference_overlap_min_chars = 15                # 참고 샘플(남의 글)과 공백 빼고 이만큼 이어서 같으면 실패 (D55) — 07 글의 우연한 겹침은 최대 11자(날짜)
+url_timeout_seconds = 10
+
+# ---------------------------------------------------------------- 스타일·이미지
+[style]
+tone = "smy375"                                 # style_packs/<tone>/tone.md — 09 에서 만든 말투 팩
+format_pack = "default"                         # style_packs/<format_pack>/formats/
+sticker_missing = "skip"                        # 매핑 없는 감정: skip
+extract_wait_seconds_min = 10                   # 스타일 추출 — 남의 글 사이 사람 속도 대기 (초, 이 범위에서 무작위)
+extract_wait_seconds_max = 30
+
+[images]
+table_render = "native"                         # native(에디터 표) | image — 기본은 에디터 표 (D45)
+font_dir = "assets/fonts"
+font_family = "Pretendard"
+width = 960
+height = 540
+palette = ["#1F3A5F", "#4A90C2", "#F2C14E", "#E8E8E8", "#333333"]
+
+# ---------------------------------------------------------------- 브라우저·임시저장
+[browser]
+chrome_path = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+profile_dir = "/nonexistent/blog-auto-test/chrome-profile"   # 실제 전용 프로필이 아님 — write_config 가 tmp_path 아래로 바꾼다
+debug_port = 9222
+delay_ms_min = 400                              # 동작 사이 무작위 대기
+delay_ms_max = 1500
+
+[publisher]
+daily_save_limit = 10                           # 하루 임시저장 상한 (수동 포함)
+forbidden_click_pattern = "발행|공개|게시|등록|삭제"
+allowed_click_texts = ["임시저장"]
+
+# ---------------------------------------------------------------- 알림
+[notify]
+enabled = true
+weekday_quiet = ["00:00", "08:00"]              # 이 구간엔 무음 발송
+weekend_quiet = ["00:00", "10:00"]              # 토·일·공휴일
+holidays_country = "KR"
+
+# ---------------------------------------------------------------- 모니터링
+[monitor]
+min_age_days = 2
+max_age_days = 14
+top_n = 30
+window_days = 14
+min_samples = 5
+missing_ratio = 0.5

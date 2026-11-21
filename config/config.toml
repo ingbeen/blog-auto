@@ -1,4 +1,4 @@
-# blog-auto 설정 예시 — `cp config/config.example.toml config/config.toml` 후 수정
+# blog-auto 설정 — git 으로 추적한다 (D123). 테스트는 tests/fixtures/config.toml 을 쓴다
 # 비밀값(API 키, 텔레그램 토큰)은 여기가 아니라 .env 에. Claude 토큰은 키 파일에.
 # "(PoC)" 표시는 PoC 결과로 확정할 값이다.
 
@@ -10,7 +10,7 @@ home_dir = "~/.blog-auto"                       # 저장소 밖
 log_dir = "~/Library/Logs/blog-auto"
 
 [blog]
-blog_id = ""                                    # 쓸 블로그 ID (D07)
+blog_id = "dbzoqltm6"                           # 쓸 블로그 ID (D07)
 rss_url = ""                                    # (11 단계에서 확인) 비우면 blog_id 로 만든다
 
 [blog.categories]                               # 형식마다 발행 창에서 고를 카테고리 이름 — 알림 · 미리보기에 보인다 (D116). 블로그에서 이름을 바꾸면 여기도
@@ -19,7 +19,7 @@ economy = "경제 지표"
 finance = "재테크"
 
 [run]
-daily_drafts = 2                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다
+daily_drafts = 1                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다. 11-24 00:30 전에 2 로 (D111)
 schedule_time = "00:30"                         # launchd 실행 시각 (KST, D113 — 날짜가 바뀌는 00:00 을 피함). 바꾼 뒤 `blog schedule install`
 max_rewrites = 1                                # 검사 실패 시 재작성 횟수
 max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수

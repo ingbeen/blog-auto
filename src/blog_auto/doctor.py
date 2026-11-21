@@ -102,7 +102,7 @@ def _check_api_key(environ: Mapping[str, str]) -> Outcome:
 
 def _check_env_file(env_file: Path) -> Outcome:
     if not env_file.exists():
-        return Status.OK, "파일 없음 — 비밀값이 필요한 단계 전에 만든다 (docs/SETUP.md 「설정 파일 만들기」)"
+        return Status.OK, "파일 없음 — 비밀값이 필요한 단계 전에 만든다 (docs/SETUP.md 「설정 파일과 .env」)"
     return _check_mode(env_file, PRIVATE_FILE_MODE)
 
 

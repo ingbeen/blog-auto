@@ -246,8 +246,6 @@ def _settings(write_config: WriteConfig, tmp_path: Path, *, env: dict[str, str],
         'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
         'home_dir = "~/.blog-auto"': f'home_dir = "{home}"',
         'token_file = "~/.blog-auto/keys/claude-oauth-token"': f'token_file = "{token}"',
-        # 실제 전용 프로필이 아니라 — 켜져 있는 사람의 크롬을 테스트가 건드리지 않게 (D119)
-        'profile_dir = "~/.blog-auto/chrome-profile"': f'profile_dir = "{tmp_path / "chrome-profile"}"',
         "length_min = 1500": "length_min = 20",
         **lines,
     }

@@ -45,7 +45,7 @@ scripts/save-claude-token.sh      # 안내가 뜬 «뒤에» 화면의 토큰(sk
 
 - 명령을 먼저 실행하고 토큰은 그다음에 복사한다 — 토큰을 먼저 복사하면 명령을 복사할 때 클립보드가 덮인다
 - 붙여 넣은 값은 화면에 보이지 않는다. 공백 · 줄바꿈을 떼어(줄바꿈으로 끊긴 복사도 이어 붙임) 토큰 형태일 때만 키 파일을 바꾸고 권한을 600 으로 둔다. 형태가 아니면 기존 파일을 그대로 둔다
-- 키 파일 위치는 `config.toml` 의 `[agent] token_file` 이라 설정 파일이 먼저 있어야 한다 (아래 「설정 파일 만들기」)
+- 키 파일 위치는 `config/config.toml` 의 `[agent] token_file` 이다 (아래 「설정 파일과 .env」)
 
 확인:
 
@@ -149,10 +149,28 @@ claude auth status
 
 3. 10 단계 이후 `uv run blog notify test` 로 확인한다
 
-## 설정 파일 만들기
+## 설정 파일과 .env
+
+설정 `config/config.toml` 은 저장소에 들어 있다 (D123) — 비밀값이 아닌 값만 둔다. 블로그 ID 는 5절, 바꾼 곳은 `git diff config/config.toml` 로 본다.
+
+비밀값은 `.env`(git 제외, 권한 600)에 둔다:
 
 ```bash
-cp config/config.example.toml config/config.toml
-cp .env.example .env
-chmod 600 .env
+touch .env && chmod 600 .env
 ```
+
+넣을 키 — 값은 7 ~ 10절에서 받는다:
+
+```text
+NAVER_CLIENT_ID=
+NAVER_CLIENT_SECRET=
+NAVER_AD_CUSTOMER_ID=
+NAVER_AD_API_KEY=
+NAVER_AD_SECRET_KEY=
+ECOS_API_KEY=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+```
+
+- Claude 토큰은 `.env` 가 아니라 키 파일(3절)에 둔다
+- `ANTHROPIC_API_KEY` 는 넣지 않는다 — 설정이 모르는 키로 거부하고(DESIGN §5), 환경에 있으면 시작을 거부한다(D20)

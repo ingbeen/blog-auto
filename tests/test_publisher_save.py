@@ -49,8 +49,6 @@ def _settings(write_config: WriteConfig, tmp_path: Path, *, limit: int = 10) -> 
             'data_dir = "data"': f'data_dir = "{tmp_path / "data"}"',
             'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
             'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
-            # 실제 전용 프로필이 아니라 — 켜져 있는 사람의 크롬을 테스트가 건드리지 않게 (D119)
-            'profile_dir = "~/.blog-auto/chrome-profile"': f'profile_dir = "{tmp_path / "chrome-profile"}"',
             "daily_save_limit = 10": f"daily_save_limit = {limit}",
         }
     )

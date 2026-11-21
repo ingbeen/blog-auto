@@ -39,8 +39,7 @@ blog-auto/
 ├── CLAUDE.md                 개발 세션 규칙
 ├── pyproject.toml / uv.lock / .python-version
 ├── config/
-│   └── config.example.toml   설정 예시 (실제 config.toml 은 git 제외)
-├── .env.example              비밀값 예시 (실제 .env 는 git 제외)
+│   └── config.toml           설정 — git 으로 추적, 비밀값 없음 (테스트는 tests/fixtures/config.toml)
 ├── src/blog_auto/
 │   ├── cli.py                `blog` 명령 (typer)
 │   ├── config.py             설정 로딩·검증 (pydantic)
@@ -181,12 +180,12 @@ cwd: <repo>/agent
 
 ## 5. 설정
 
-- `config/config.toml` (git 제외, 예시는 `config/config.example.toml`) — 비밀이 아닌 값
+- `config/config.toml` (git 으로 추적, D123) — 비밀이 아닌 값. 테스트는 `tests/fixtures/config.toml` 을 고쳐 쓴다 — 크롬 프로필은 늘 임시 폴더 (`tests/conftest.py`)
 - `.env` (git 제외) — API 키, 텔레그램 토큰
 - Claude 토큰은 `.env` 가 아니라 **키 파일**에서 읽는다 (경로만 설정에)
 - `config.py` 가 **pydantic-settings** 로 `config.toml` 과 `.env` 를 한 모델로 읽어 검증한다 (D16). 잘못되면 시작을 거부하고 어디가 왜 틀렸는지(`agent.steps.research.model: 값이 없습니다` 꼴) 출력한다
   - 읽는 출처는 `config.toml`(tomllib 로 읽어 init 인자로 넘김) > `.env` 둘뿐이다. **환경변수는 읽지 않는다** (D17) — `settings_customise_sources` 로 고정. 기본 순서는 환경변수가 파일보다 앞서, 같은 이름의 환경변수가 설정을 조용히 덮어쓴다
-  - 설정 칸에는 기본값이 없다 — `config.toml` 의 키는 모두 필수이고 모르는 키는 거부한다. `.env` 의 모르는 키(`ANTHROPIC_API_KEY`, Claude 토큰 등)도 거부한다. 예시 파일이 모델을 통과하는지는 테스트가 고정한다
+  - 설정 칸에는 기본값이 없다 — `config.toml` 의 키는 모두 필수이고 모르는 키는 거부한다. `.env` 의 모르는 키(`ANTHROPIC_API_KEY`, Claude 토큰 등)도 거부한다. 실제 설정과 테스트 설정이 모델을 통과하는지는 테스트가 고정한다
   - 상대 경로는 저장소 루트 기준, `~` 는 홈으로 펼친다
   - 비밀값은 `SecretStr` 로 받는다 (로그·`repr` 에 값이 찍히지 않게). 빈 값은 없음(`None`)으로 보고, 그 값을 쓰는 단계가 있는지 확인한다. 오류 메시지에는 입력값을 싣지 않는다
 - `daily_drafts = 0` 이면 자동 실행(`blog run --trigger schedule`)이 시작을 거부한다 (하루 편수는 D84)
@@ -553,7 +552,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 
 - `CLAUDE.md` 의 절대 규칙 표가 기준이다
 - 로그·알림·실행 폴더에 토큰·API 키가 들어가지 않게 마스킹 함수 하나(`masking.py`)를 공용으로 쓴다. 테스트로 고정한다
-- `.gitignore`: `.env`, `config/config.toml`, `data/`, `runs/`, `style_packs/*/samples/`, `.venv/`
+- `.gitignore`: `.env`, `data/`, `runs/`, `style_packs/*/samples/`, `.venv/`
 
 ## 11. PoC 로 정할 것
 

@@ -68,7 +68,7 @@ STYLE = Style(tone="default", tone_md="말투", format_pack="default", sticker_e
 
 
 def _builders() -> dict[str, dict[str, Any]]:
-    settings = load_settings(REPO_ROOT / "config" / "config.example.toml", REPO_ROOT / "config" / "missing.env")
+    settings = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env")
     return {
         "illustration.md": illustration_variables("신청 절차 3단계", settings),
         "select.md": select_variables(

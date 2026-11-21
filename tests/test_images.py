@@ -33,8 +33,8 @@ GOOD_SVG = (
 
 @pytest.fixture(scope="module")
 def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
-    # 예시 설정 그대로 — 크롬 한 번으로 여러 테스트를 돌리려고 모듈 범위 (write_config 는 함수 범위)
-    return load_settings(REPO_ROOT / "config" / "config.example.toml", tmp_path_factory.mktemp("env") / ".env")
+    # 테스트 설정 그대로 — 크롬 한 번으로 여러 테스트를 돌리려고 모듈 범위 (write_config 는 함수 범위)
+    return load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", tmp_path_factory.mktemp("env") / ".env")
 
 
 @pytest.fixture(scope="module")

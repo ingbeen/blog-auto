@@ -32,6 +32,7 @@ class Machine:
     """tmp_path 안에 꾸민 PC — HOME · 저장소 밖 폴더 · 키 파일 · 크롬 · claude."""
 
     home: Path
+    profile_dir: Path  # 테스트 설정의 크롬 프로필 — tmp_path/chrome-profile (tests/conftest.py)
     config_file: Path
     env_file: Path
     bin_dir: Path
@@ -69,8 +70,8 @@ def _make_executable(path: Path) -> None:
 @pytest.fixture
 def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig) -> Machine:
     home = tmp_path / "home"
-    for name in ("claude-home", "chrome-profile", "keys"):
-        folder = home / ".blog-auto" / name
+    profile_dir = tmp_path / "chrome-profile"
+    for folder in (home / ".blog-auto" / "claude-home", home / ".blog-auto" / "keys", profile_dir):
         folder.mkdir(parents=True)
         folder.chmod(0o700)
     key_file = home / ".blog-auto" / "keys" / "claude-oauth-token"
@@ -85,6 +86,7 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_config: Write
     config_file = write_config({EXAMPLE_CHROME_LINE: f'chrome_path = "{chrome}"'})
     return Machine(
         home=home,
+        profile_dir=profile_dir,
         config_file=config_file,
         env_file=tmp_path / ".env",
         bin_dir=bin_dir,
@@ -159,7 +161,7 @@ def test_private_folder_problems_fail(machine: Machine, problem: str) -> None:
     When: 점검하면
     Then: 크롬 프로필 항목이 실패
     """
-    folder = machine.blog_home / "chrome-profile"
+    folder = machine.profile_dir
     if problem == "missing":
         folder.rmdir()
     else:

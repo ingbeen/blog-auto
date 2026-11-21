@@ -364,7 +364,7 @@ def load_settings(config_file: Path = DEFAULT_CONFIG_FILE, env_file: Path = DEFA
     if not config_file.is_file():
         raise ConfigError(
             f"설정 파일이 없습니다: {config_file}\n"
-            "→ cp config/config.example.toml config/config.toml 로 만든 뒤 값을 채우세요"
+            "→ 설정은 저장소에 들어 있습니다 — git restore config/config.toml 로 되살리세요"
         )
     try:
         data = tomllib.loads(config_file.read_text(encoding="utf-8"))
@@ -390,7 +390,7 @@ def _describe_validation_error(exc: ValidationError) -> str:
     errors = exc.errors(include_url=False, include_input=False)
     lines = [f"설정 값 {len(errors)}건이 올바르지 않습니다 (config/config.toml · .env)"]
     lines += [f"- {_describe_location(error)}: {_describe_problem(error)}" for error in errors]
-    lines.append("→ config/config.example.toml 과 비교해 고치세요")
+    lines.append("→ 위 위치를 고치세요 (config.toml 에서 바꾼 곳은 git diff config/config.toml 로 볼 수 있습니다)")
     return "\n".join(lines)
 
 
