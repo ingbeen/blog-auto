@@ -15,10 +15,10 @@
 | [docs/COMMANDS.md](docs/COMMANDS.md) | 실행 명령어 |
 | [docs/POC.md](docs/POC.md) | PoC 항목과 결과 기록 |
 | [docs/GLOBAL_INVENTORY.md](docs/GLOBAL_INVENTORY.md) | 전역 `~/.claude` 설정 중 이 저장소로 옮길 것과 그 결정 |
-| [prompts/claude-code/](prompts/claude-code/) | VS Code Claude Code 에 단계별로 보낼 프롬프트 |
+| [prompts/claude-code/](prompts/claude-code/) | VS Code Claude Code 에 단계별로 보낼 프롬프트 (끝난 단계 것은 지운다) |
 
 ## 시작
 
 1. `docs/SETUP.md` 의 준비물을 갖춘다 (단계별로 필요한 것만 먼저 해도 된다)
-2. VS Code 에서 이 폴더를 열고 Claude Code 에 `prompts/claude-code/00-kickoff.md` 내용을 보낸다
+2. VS Code 에서 이 폴더를 열고 Claude Code 에 `docs/ROADMAP.md` 「현재 단계」의 프롬프트 내용을 보낸다
 3. 이후 `docs/ROADMAP.md` 순서대로 진행한다

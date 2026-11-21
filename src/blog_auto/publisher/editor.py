@@ -1,7 +1,7 @@
 """에디터 실행기 — 동작 계획(`publisher.plan`)을 브라우저에서 수행하고, 저장 전 대조할 화면을 읽는다 (DESIGN §7.6).
 
 모든 클릭은 가드(`publisher.guard`)를 지난다. 크롬 창을 앞으로 가져오지 않는다 — 사람이 다른 앱에 치던 글자가
-에디터로 들어간다 (P6). 입력 방식 · 이름표 · 셀렉터의 근거는 poc/editor_notes.md.
+에디터로 들어간다 (P6). 입력 방식 · 이름표 · 셀렉터의 근거는 docs/EDITOR_NOTES.md.
 """
 
 import base64

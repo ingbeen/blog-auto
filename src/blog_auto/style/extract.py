@@ -50,7 +50,7 @@ MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
 SETTLE_SECONDS = 3
 
 # 클래스 → 종류. 앞의 여덟은 글 화면에서 봤고(P13 · smy375 30편),
-# 소제목 · 구분선 · 표 · 링크 카드는 에디터 클래스(poc/editor_notes.md 4절) — 글 화면에서는 아직 못 봄
+# 소제목 · 구분선 · 표 · 링크 카드는 에디터 클래스(docs/EDITOR_NOTES.md 4절) — 글 화면에서는 아직 못 봄
 COMPONENT_TYPES: Mapping[str, ComponentType] = {
     "se-text": "text",
     "se-quotation": "quote",

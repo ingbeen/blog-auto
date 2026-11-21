@@ -52,7 +52,7 @@ class Answer(BaseModel):
     count: int
 
 
-# 녹화본(poc/agent_p3_schema.py 의 실제 응답)의 출력 모델 — PoC 모델과 같은 모양
+# 녹화본(docs/POC.md P3 의 실제 응답)의 출력 모델 — PoC 모델과 같은 모양
 FIXTURES = Path(__file__).parent / "fixtures" / "agent"
 
 

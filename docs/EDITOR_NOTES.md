@@ -1,6 +1,6 @@
-# 에디터 노트 — 08 단계(임시저장 운영 코드)의 입력
+# 에디터 노트 — 임시저장 운영 코드(`publisher/`)의 근거
 
-03 PoC 에서 확인한 셀렉터 · 순서 · 대기를 08 이 바로 쓸 수 있게 모은 것이다. 근거와 실측 경위는 `docs/POC.md` P5 ~ P8 · P11 · P12.
+PoC 에서 확인한 셀렉터 · 순서 · 대기를 모은 것이다. 근거와 실측 경위는 `docs/POC.md` P5 ~ P8 · P11 · P12. 이 노트가 가리키는 `poc/` 스크립트는 2026-11-21 에 지웠다 — 그때의 측정 수단이고 코드는 git 이력에 있다 (D123).
 실측 2026-11-17 · 2026-11-19(P12) — Google Chrome 157.0.8103.79 · playwright 1.65.2 · 네이버 스마트에디터(그날 배포본). 에디터가 바뀌면 이 노트부터 다시 잰다.
 
 ## 1. 크롬 · 연결
@@ -20,7 +20,7 @@
 
 - `https://blog.naver.com/{blog_id}/postwrite` — `wait_until="load"` 뒤 약 3초
 - 첫 진입에만 「도움말」 패널이 열린다. 닫지 않아도 입력에 지장 없다(패널의 「닫기」는 같은 이름표가 2개라 가드가 막는다)
-- 이어쓰기 팝업 「작성 중인 글이 있습니다 …」(「취소」 · 「확인」): 저장하지 않은 작성 중 내용이 있으면 뜬다. 「취소」는 그 보관 내용만 버리고 임시저장 글은 지우지 않는다. **운영은 팝업 시각이 이 프로그램의 앞선 저장 시도 동안이면 「취소」, 아니면 누르지 않고 전체 중단 + 알림(D107)** — 판별은 보이는 글자 `작성 중인 글|이어서 작성`(`editor_p7_save.py` 의 `RESUME_POPUP`)
+- 이어쓰기 팝업 「작성 중인 글이 있습니다 …」(「취소」 · 「확인」): 저장하지 않은 작성 중 내용이 있으면 뜬다. 「취소」는 그 보관 내용만 버리고 임시저장 글은 지우지 않는다. **운영은 누구의 보관이든 「취소」하고 알린다(D118 — 보관은 계정에 남는다, P16)** — 판별은 보이는 글자 `작성 중인 글|이어서 작성`(`publisher/session.py` 의 `RESUME_POPUP`)
 - 쓰는 도중 에디터가 스스로 보관한다 — `[실측] 2026-11-18` 05 E2E 에서 본문을 넣은 뒤 오른쪽 위에 「자동저장 오전 09:18」이 떴다(임시저장 글 수는 0 그대로). 03 에서는 10분 동안 없었다. 저장하지 않고 탭 · 크롬을 닫으면 다음 진입에 이어쓰기 팝업이 뜰 수 있다는 뜻 — 임시저장 «뒤» 저장한 글을 불러온 탭을 닫아도 그렇다(03 P7)
 
 ## 4. 화면 구조
@@ -28,7 +28,7 @@
 - 입력은 숨은 iframe `iframe[id^="input_buffer"]` 가 받는다. 커서가 에디터에 있으면 `document.activeElement` 가 이 iframe 이다
 - 글 영역 `article.se-components-wrap > .se-component`, 종류는 클래스로 — `se-documentTitle` · `se-text` · `se-sectionTitle` · `se-quotation` · `se-horizontalLine` · `se-table` · `se-image` · `se-sticker`
 - 제목 글자 `.se-documentTitle .se-text-paragraph`, 문단 `p.se-text-paragraph`(정렬은 클래스 — `se-text-paragraph-align-left` · `-align-center` 를 봤다. 오른쪽 · 양끝은 미확인)
-- 글은 페이지가 아니라 안쪽 상자에서 스크롤된다 — `full_page` 스크린샷에 다 안 담긴다. 상자를 JS 로 스크롤하며 나눠 찍는다(`editor_p7_save.py` 의 `SCROLLER_JS`)
+- 글은 페이지가 아니라 안쪽 상자에서 스크롤된다 — `full_page` 스크린샷에 다 안 담긴다. 상자를 JS 로 스크롤하며 나눠 찍는다(`publisher/editor.py` 의 `SCROLLER_JS`)
 - 버튼 class 끝부분은 해시(`publish_btn__v_kS9`)다 — 셀렉터로 쓰지 않고 이름표로 찾는다
 - 이미지 컴포넌트(`.se-component.se-image`) 안: `img.se-image-resource` 1개, 「대표」 `button.se-set-rep-image-button`(대표면 `se-is-selected`), 「사진 삭제」 `button.se-image-delete-button`, 「AI 활용 설정」 `div.se-set-ai-mark-button`(아래 5절), 사진 설명 `div.se-caption`(비면 `se-is-empty` 이고 `display:none`) (P12)
 - 빈 문단은 `p.se-text-paragraph` 의 `innerText` 가 빈 문자열이다 (P12)
@@ -77,7 +77,7 @@
 | 사진 설명 | B | 빈 칸이 숨어 있어 그 이미지 컴포넌트의 `img.se-image-resource` 를 눌러 선택 → 컴포넌트 안 자리표시 「사진 설명을 입력하세요.」 → 키 입력(가운데 · 13px · 회색). 커서가 칸으로 가므로 글을 다 쓴 뒤, 「AI 활용 설정」을 켠 다음에 (P12 · 08 확인, D101) |
 | 「AI 활용 설정」 | B | 그 이미지 컴포넌트 안 토글 하나 — 5절. 글을 다 쓴 뒤에 (P12) |
 
-**A(붙여넣기)는 합성 이벤트다** — 입력 iframe 문서(`contentDocument.activeElement || body`)에 `new ClipboardEvent('paste', {clipboardData: DataTransfer, bubbles: true, cancelable: true})` 를 보낸다. `text/html` · `text/plain` 을 담고, 에디터가 받으면 `dispatchEvent` 가 `false`(기본 동작 취소)를 돌려준다. 시스템 클립보드는 쓰지 않는다. 코드는 `editor_p6_try.py` 의 `PASTE_JS` · `PASTE_FILE_JS`.
+**A(붙여넣기)는 합성 이벤트다** — 입력 iframe 문서(`contentDocument.activeElement || body`)에 `new ClipboardEvent('paste', {clipboardData: DataTransfer, bubbles: true, cancelable: true})` 를 보낸다. `text/html` · `text/plain` 을 담고, 에디터가 받으면 `dispatchEvent` 가 `false`(기본 동작 취소)를 돌려준다. 시스템 클립보드는 쓰지 않는다. 코드는 `publisher/editor.py` 의 `PASTE_JS` · `PASTE_FILE_JS`.
 
 **C(단축키)의 출처**는 에디터 도움말 「스마트에디터 단축키」(macOS) — 굵게 ⌘B · 정렬 Ctrl+⌥+L / C / R · 인용구 Ctrl+⌥+Q · 구분선 Ctrl+⌥+H · 스티커 Ctrl+⌥+K · 사진 Ctrl+⌥+I · 임시저장 ⌘⇧S. 발행 단축키는 목록에 없다. 소제목 · 목록 · 표 · 링크는 단축키가 없다. 목록 밖의 단축키는 쓰지 않는다.
 
@@ -95,7 +95,7 @@
 - `[실측] 2026-11-19` P12 에서 더 확인한 모양: 문단 바로 뒤 스티커 → 다음 문단을 Enter 없이 붙여넣기(포커스는 입력 iframe 그대로) · 표 + 캡션 문단 + 빈 문단 + 뒤 문단 한 번에 · 문단 + 빈 문단 + 구분선 + 빈 문단 + 문단 한 번에 · 빈 줄 3모양 모두 저장 · 불러오기 뒤 같음
 - 붙여넣는 HTML 을 `<p>` 로 끝내면 커서가 그 문단 끝에 남는다 — 목록 · 인용구 · 표는 뒤 문단까지 한 번에 붙인다. 목록 안 Enter 는 새 항목이다
 - **포커스를 잃지 않는다** — 스티커 패널을 닫으면 포커스가 `BODY` 로 빠진다. 다시 글자를 누르면 그 요소 **가운데**에 커서가 가고 ⌘↓ 로는 문서 끝으로 안 간다(표가 문단 가운데를 가른 실측)
-- 키 입력 전 포커스가 버튼 · 링크가 아닌지 본다(`editor_p6_try.ensure_typing_target`) — 버튼에 포커스가 남은 채 Enter/Space 를 누르면 그 버튼이 눌린다
+- 키 입력 전 포커스가 버튼 · 링크가 아닌지 본다(`publisher/editor.py` 의 `_ensure_typing_target`) — 버튼에 포커스가 남은 채 Enter/Space 를 누르면 그 버튼이 눌린다
 - 드롭다운(정렬)은 스크립트 연결이 끊기면 닫혀 있다 — 여는 것과 고르는 것을 한 실행 안에서
 - 모든 클릭은 `safe_click`(이름표) · `safe_click_text`(글 영역)로만
 

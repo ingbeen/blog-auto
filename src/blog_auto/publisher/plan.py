@@ -2,7 +2,7 @@
 
 순수 함수만 둔다 (브라우저 없음). 블록 순서 규칙(`order_problems`)도 여기 있다 — 07 검사(`gates.structure`)와
 08 동작 계획이 같은 규칙을 지나, 한쪽만 바뀔 수 없게. 규칙은 에디터에서 시험한 모양만 받고
-(poc/editor_notes.md 6 · 7절, docs/POC.md P6 · P7 · P11 · P12), 계획은 규칙이 받은 모양에서만 동작을 만든다.
+(docs/EDITOR_NOTES.md 6 · 7절, docs/POC.md P6 · P7 · P11 · P12), 계획은 규칙이 받은 모양에서만 동작을 만든다.
 """
 
 import html
@@ -31,7 +31,7 @@ CAPTION_STYLE = "color:#777777"
 # 셀마다 테두리 inline style 이 있어야 테두리가 보인다 (P6)
 TABLE_BORDER = "border:1px solid #333"
 
-# 대조할 컴포넌트 — 에디터 클래스 이름 (poc/editor_notes.md 4절)
+# 대조할 컴포넌트 — 에디터 클래스 이름 (docs/EDITOR_NOTES.md 4절)
 SECTION_TITLE = "se-sectionTitle"
 QUOTATION = "se-quotation"
 HORIZONTAL_LINE = "se-horizontalLine"
@@ -224,7 +224,7 @@ class _Builder:
                 previous, position = self._paste_group(items, position, blank)
 
     def finish(self) -> EditorPlan:
-        # 그림으로 끝나면 커서가 있던 빈 문단이 그 아래 남는다 (poc/editor_notes.md 7절)
+        # 그림으로 끝나면 커서가 있던 빈 문단이 그 아래 남는다 (docs/EDITOR_NOTES.md 7절)
         trailing = 1 if self.cursor == "fresh" else 0
         expected = Expected(
             title=self.title,

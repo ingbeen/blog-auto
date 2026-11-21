@@ -71,7 +71,7 @@ blog-auto/
 ├── templates/                이미지용 HTML 템플릿 (표, 제목 카드)
 ├── assets/fonts/             번들 폰트 (OFL)
 ├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사, `save-claude-token.sh` — 키 파일에 토큰 저장)
-├── poc/                      PoC 코드 (운영 코드와 분리. 결과물 poc/out/ 은 git 제외)
+├── poc/out/                  (git 제외) 끝난 PoC 의 측정 원문 — docs/POC.md 가 가리킨다. 스크립트는 지움 (D123)
 ├── tests/
 ├── docs/
 ├── data/                     (git 제외) blog.db, 백업
@@ -381,7 +381,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 | `save.py` | 저장 흐름 · 시도 기록 · 하루 상한 · 실패 뒤 멈춤. 브라우저 쪽은 주입 가능한 드라이버(테스트는 가짜) |
 | `command.py` | `blog save` 한 번 — 실행 기록 · 실행 폴더 |
 
-**동작 계획** (`plan_editor`, 근거 `poc/editor_notes.md` · `docs/POC.md` P6 · P7 · P11 · P12)
+**동작 계획** (`plan_editor`, 근거 `docs/EDITOR_NOTES.md` · `docs/POC.md` P6 · P7 · P11 · P12)
 - 블록 순서 규칙(`order_problems`)과 동작 계획이 한 모듈에 있다 — 07 검사의 `check_block_order` 가 이 규칙을 그대로 쓴다. 계획은 규칙이 받은 모양에서만 동작을 만들고, 규칙이 받는 짧은 배열(블록 11종 · 길이 4까지)은 모두 계획이 만들어진다는 것을 테스트가 고정한다 — 규칙만 넓히면 테스트가 「내부 불변조건 위반」으로 걸린다
 - 순서: 제목 → 본문 자리표시 → 제목 카드(첫 이미지 = 「대표」) → 블록마다 → 「AI 활용 설정」 모두 → 사진 설명들 → 이미지 · 스티커 가운데 정렬(D57). 임시저장은 동작 목록이 아니라 실행기의 따로 된 단계다 — 대조 · 세션 검사 · 사람 확인이 그 앞에 끼어야 해서
 - 입력 방식 (D63): HTML 붙여넣기(에디터의 숨은 입력 iframe 에 합성 `paste` 이벤트 — 시스템 클립보드는 쓰지 않음) · 소제목은 「문단 서식 변경」 → 「소제목」 · 가운데 정렬 뒤 새 문단은 Ctrl+⌥+L · 목록 · 인용구 · 에디터 표는 뒤 문단과, 구분선은 앞뒤 문단(또는 소제목)과 한 번에 붙여넣는다. 이미지 · 스티커는 앞 문단 뒤에 Enter 없이 들어가고 커서는 그 아래 빈 문단에 있다. 목록 항목 · 칸 · 인용구 안 줄바꿈은 `<br>`, 소제목은 키 입력이라 한 줄로
@@ -430,7 +430,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 - `blog style analyze --name <팩>` → `profile.json`(커밋 — 숫자 · 어미 형태 · 스티커 식별자만) · `samples/sticker_contexts.json`(스티커 앞뒤 줄 원문, git 제외) (`style/analyze.py`)
   - 본문은 글 블록(`se-text`)의 글자 줄, 블록은 빈 줄 사이의 줄 묶음(우리 `paragraph` 블록에 해당). 끝말(kiwi 의 문장 끝 종결어미), 문장 · 줄 · 블록 길이, 390px 화면 줄 수, ㅋㅋ · ㅎㅎ · ㅠㅠ · 이모지 · `~` · `!`(1,000자당), 줄바꿈 밀도, 스티커 수 · 위치(컴포넌트 순서 앞 20% 도입 · 뒤 20% 마무리) · 팩 · 많이 쓴 스티커. 정의는 `profile.json` 의 `definitions`
 - `blog style stickers --name <팩>` — 전용 프로필로 글쓰기 화면에 들어가 매핑한 스티커가 내 패널에 정확히 하나씩 있는지(`Editor.check_stickers`, 임시저장과 같은 길)와 내 팩 목록 · 팩마다 패널 화면. 글은 쓰지 않는다 (`style/stickers.py`)
-- 사람 + Claude Code 가 `profile.json` 과 샘플을 보고 `tone.md`, `sticker_map.json` 을 작성 (09 단계 프롬프트). 내 패널에 없는 팩(OGQ 마켓 스티커 등)은 매핑하지 않는다 — 원본에서는 스티커의 위치 · 빈도 · 감정만 가져온다
+- 사람 + Claude Code 가 `profile.json` 과 샘플을 보고 `tone.md`, `sticker_map.json` 을 작성 (`style_packs/_template/README.md`). 내 패널에 없는 팩(OGQ 마켓 스티커 등)은 매핑하지 않는다 — 원본에서는 스티커의 위치 · 빈도 · 감정만 가져온다
 - 참고 샘플은 작성 검사의 「참고 샘플 겹침」이 대조한다 (§7.3, D55)
 - 파이프라인이 읽는 것: `style_packs/<tone 팩>/tone.md`, `sticker_map.json`, `style_packs/<format 팩>/formats/<형식>.md`, `style_packs/<format 팩>/formats/variations.toml`
 

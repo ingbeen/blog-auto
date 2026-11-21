@@ -1,4 +1,4 @@
-"""에디터 동작 계획 — 시험한 모양(poc/editor_notes.md 6 · 7절, docs/POC.md P12)과 D100 · D101 을 동작으로 옮긴다.
+"""에디터 동작 계획 — 시험한 모양(docs/EDITOR_NOTES.md 6 · 7절, docs/POC.md P12)과 D100 · D101 을 동작으로 옮긴다.
 
 기대값은 에디터에서 시험한 모양에서 가져온다: 제목 카드 뒤 첫 문단은 Enter 없이, 이미지 · 스티커는 앞뒤 Enter 없이,
 가운데 정렬 뒤 새 문단은 왼쪽으로 되돌림, 구분선은 앞뒤 문단과 한 번에, 빈 줄은 블록 사이에만.
@@ -374,7 +374,7 @@ def _blanks_by_rule(blocks: list[Block]) -> int:
         and not (isinstance(before, HeadingBlock) and isinstance(after, TableBlock))
         for before, after in itertools.pairwise(blocks)
     )
-    # 그림(제목 카드 포함)으로 끝나면 커서가 있던 빈 문단이 남는다 (poc/editor_notes.md 7절)
+    # 그림(제목 카드 포함)으로 끝나면 커서가 있던 빈 문단이 남는다 (docs/EDITOR_NOTES.md 7절)
     ends_with_picture = not blocks or _is_picture(blocks[-1])
     return between + ends_with_picture
 
