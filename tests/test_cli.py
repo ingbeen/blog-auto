@@ -269,7 +269,7 @@ def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.M
 
     Given: 글 1편이 DRAFTED 인 실행 결과, 단계 호출 2번
     When: blog write --keyword 근로장려금 --format policy --no-save
-    Then: 종료 코드 0, 요청이 그대로 넘어감, 출력에 [검토] 항목 · 「21% · 44%」
+    Then: 종료 코드 0, 요청이 그대로 넘어감, 출력에 [남은 검토] 항목 · 「21% · 44%」
     """
     post_dir = tmp_path / "runs" / "20261118-0900-abcd" / "post-01-k7"
     post_dir.mkdir(parents=True)
@@ -307,7 +307,7 @@ def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.M
 
     assert result.exit_code == 0
     assert received == [WriteRequest(keyword="근로장려금", pick=1, fmt="policy", tone=None, save=False)]
-    assert "[검토] [검증 · misleading]" in result.output
+    assert "[남은 검토] [검증 · misleading]" in result.output
     assert "21% · 44%" in result.output
 
 

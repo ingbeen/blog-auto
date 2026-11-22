@@ -151,8 +151,10 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
     lines.append(f"{INDENT}상태: {_save_state(saved, report.save)}")
     if report.save and (saved is None or saved.result != "SAVED"):
         lines.append(f"{INDENT}→ blog save --post-dir {_display(post.post_dir)}")
+    if post.revised_reviews:
+        lines.append(f"{INDENT}재작성에 넘긴 검토 {post.revised_reviews}건")
     if post.should_fix:
-        lines.append(f"{INDENT}검토 {len(post.should_fix)}건")
+        lines.append(f"{INDENT}남은 검토 {len(post.should_fix)}건")
         lines += [f"{INDENT}- {_shorten(item)}" for item in post.should_fix]
     readability = [note for note in post.notes if note.startswith(READABILITY_PREFIX)]
     if readability:

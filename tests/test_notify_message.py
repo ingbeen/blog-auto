@@ -4,6 +4,8 @@
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
 from blog_auto.config import Topic
@@ -123,7 +125,7 @@ def test_saved_post_shows_review_items_shortened_and_readability_as_count(tmp_pa
 
     Given: 저장된 글 하나 — should_fix 1건(긴 것), [가독성] 2건, AI 검증 실패 경고 1건, 스티커를 뺀 저장 알림 1건
     When: 요약을 만들면
-    Then: 검토는 100자 + 「…」, 가독성 2건, 경고 · 저장 알림 전문, 가독성 본문은 없음
+    Then: 남은 검토는 100자 + 「…」, 가독성 2건, 경고 · 저장 알림 전문, 가독성 본문은 없음
     """
     run_dir = tmp_path / "20261120-0030-abcd"
     notes = (
@@ -139,12 +141,41 @@ def test_saved_post_shows_review_items_shortened_and_readability_as_count(tmp_pa
     text = summary_message(_report(_write(run_dir, [post], [saved]), run_dir))
 
     flat = " ".join(LONG_SHOULD_FIX.split())
-    assert "   검토 1건" in text
+    assert "   남은 검토 1건" in text
     assert f"   - {flat[:SHOULD_FIX_CHARS]}…" in text
     assert "   가독성 2건 (전문은 글 폴더의 gate.json)" in text
     assert "   [알림] AI 검증 실패 — 기계 검사만으로 판정했습니다" in text
     assert "   [저장] 블록 7: 스티커 cafe_001-3 를 패널에서 찾지 못해 뺐습니다" in text
     assert "한 줄이 61자" not in text
+
+
+@pytest.mark.parametrize(
+    ("revised", "remaining", "expected", "absent"),
+    [
+        (3, 1, ["   재작성에 넘긴 검토 3건", "   남은 검토 1건"], []),
+        (2, 0, ["   재작성에 넘긴 검토 2건"], ["남은 검토"]),
+        (0, 1, ["   남은 검토 1건"], ["재작성에 넘긴"]),
+    ],
+    ids=["revised_and_remaining", "all_revised", "none_revised"],
+)
+def test_reviews_are_split_into_revised_count_and_remaining_items(
+    tmp_path: Path, revised: int, remaining: int, expected: list[str], absent: list[str]
+) -> None:
+    """검토 항목은 「재작성에 넘긴 검토」 개수와 「남은 검토」 항목으로 나눠 보인다 (D120).
+
+    고쳐졌는지는 다음 AI 검증이 다시 찾은 것(남은 검토)으로만 알 수 있어 「고쳤다」가 아니라 「넘겼다」로 쓴다.
+
+    Given: 재작성에 넘긴 수 · 남은 검토 수가 다른 저장된 글
+    When: 요약을 만들면
+    Then: 넘긴 수는 0 이 아닐 때만, 남은 검토는 있을 때만 보인다
+    """
+    run_dir = tmp_path / "20261120-0030-abcd"
+    post = _post(run_dir, 1, should_fix=("[과장] 도입부: 「항상」",) * remaining, revised_reviews=revised)
+
+    text = summary_message(_report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir))
+
+    assert all(line in text for line in expected), text
+    assert not any(word in text for word in absent), text
 
 
 def test_unsaved_post_gets_the_save_command(tmp_path: Path) -> None:

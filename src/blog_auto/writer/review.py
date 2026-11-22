@@ -170,9 +170,10 @@ def apply_number_reviews(flagged: Sequence[FlaggedNumber], reviews: Sequence[Num
 @dataclass(frozen=True)
 class Review:
     failures: tuple[str, ...]  # 재작성 사유 — 비면 통과
-    should_fix: tuple[str, ...]  # 사람이 볼 것 (알림 · gate.json)
+    should_fix: tuple[str, ...]  # 사람이 볼 것 (알림 · gate.json) — 소제목 위치 · 우리말
     dismissed_numbers: tuple[str, ...]
     notes: tuple[str, ...]  # 응답 문제 · 검증 실패 경고
+    revisions: tuple[str, ...] = ()  # 재작성할 때 함께 넘길 것 — 검토 항목(블록 번호 · 영어 종류) · 가독성 (D120)
 
     @property
     def passed(self) -> bool:
@@ -204,6 +205,7 @@ def combine(
             for item, review in numbers.dismissed
         ),
         notes=tuple(notes),
+        revisions=tuple(finding_text(finding) for finding in findings if finding.severity == "should_fix"),
     )
 
 

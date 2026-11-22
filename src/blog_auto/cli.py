@@ -261,8 +261,10 @@ def _print_write(console: Console, outcome: WriteOutcome) -> None:
         )
     console.print(posts)
     for post in outcome.posts:
+        if post.revised_reviews:
+            console.print(Text(f"  재작성에 넘긴 검토 {post.revised_reviews}건"))
         for item in post.should_fix:
-            console.print(Text(f"  [검토] {item}"))
+            console.print(Text(f"  [남은 검토] {item}"))
         for item in post.notes:
             console.print(Text(f"  [알림] {item}"))
     numbers = {post.post_id: post.number for post in outcome.posts}

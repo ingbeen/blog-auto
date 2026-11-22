@@ -435,6 +435,7 @@ def _post_summary(post: PostOutcome, runs_dir: Path) -> dict[str, Any]:
         "title": post.title,
         "rewrites": post.rewrites,
         "post_dir": post.post_dir.relative_to(runs_dir).as_posix(),
+        "revised_reviews": post.revised_reviews,
         "should_fix": list(post.should_fix),
     }
 

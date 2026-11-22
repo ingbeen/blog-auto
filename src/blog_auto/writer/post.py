@@ -110,8 +110,9 @@ class PostOutcome:
     title: str | None
     failure: FailureKind | None
     rewrites: int
-    should_fix: tuple[str, ...]
+    should_fix: tuple[str, ...]  # 남은 검토 — 재작성 뒤에도 AI 검증이 찾은 것
     notes: tuple[str, ...]
+    revised_reviews: int = 0  # 재작성에 넘긴 검토 항목 수 (D120)
 
 
 @dataclass
@@ -167,6 +168,7 @@ class _PostFlow:
         self._raw = post_dir / "raw"
         self._record = _Record()
         self._rewrites = 0
+        self._revised = 0
         self._last_review: Review | None = None
 
     def run(self) -> tuple[PostDraft, Review]:
@@ -257,15 +259,28 @@ class _PostFlow:
         prompt = render_prompt("write.md", **variables((), None))
         draft, _ = self._call(STEP_WRITE, run.settings.agent.steps.write, prompt, PostDraft)
         _write_json(self._dir / "draft.json", draft.model_dump(mode="json"))
+        # 검토 항목만 남아 통과한 원고 — 검토 재작성이 검사에 걸리면 이것으로 저장한다 (D120)
+        passing: tuple[PostDraft, Review] | None = None
         while True:
             review = self._review(draft, research, allowed)
             self._last_review = review
+            can_rewrite = self._rewrites < run.settings.run.max_rewrites
             if review.passed:
-                return draft, review
-            if self._rewrites >= run.settings.run.max_rewrites:
+                if not (review.should_fix and can_rewrite):
+                    return draft, review
+                passing = (draft, review)
+            elif passing is not None:
+                failed = len(review.failures)
+                draft, kept = passing
+                self._revised = 0
+                note = f"검토 항목을 고친 재작성이 검사에 걸려({failed}건, gate.json) 앞 원고로 저장했습니다"
+                self._last_review = replace(kept, notes=(*kept.notes, note))
+                return draft, self._last_review
+            elif not can_rewrite:
                 raise _Quality(f"재작성 {self._rewrites}회 뒤에도 검사 실패 {len(review.failures)}건")
             self._rewrites += 1
-            prompt = render_prompt("write.md", **variables(review.failures, draft))
+            self._revised = len(review.should_fix)
+            prompt = render_prompt("write.md", **variables((*review.failures, *review.revisions), draft))
             draft, _ = self._call(STEP_REWRITE, run.settings.agent.steps.rewrite, prompt, PostDraft)
             _write_json(self._dir / f"draft-rewrite-{self._rewrites}.json", draft.model_dump(mode="json"))
 
@@ -322,20 +337,21 @@ class _PostFlow:
             error,
             blocks=draft.blocks,
         )
-        # 가독성은 재작성 사유가 아니라 사람이 볼 알림 (D56)
+        # 가독성만으로는 재작성하지 않는다 — 다른 까닭으로 재작성할 때 함께 넘긴다 (D56 · D120)
         readability = readability_notes(
             draft.blocks,
             line_chars_max=settings.writer.line_chars_max,
             block_lines_max=settings.writer.block_lines_max,
             table_cell_chars_max=settings.writer.table_cell_chars_max,
         )
-        review = replace(review, notes=(*review.notes, *readability))
+        review = replace(review, notes=(*review.notes, *readability), revisions=(*review.revisions, *readability))
         self._record.rounds.append(
             {
                 "rewrite": self._rewrites,
                 "passed": review.passed,
                 "failures": list(review.failures),
                 "should_fix": list(review.should_fix),
+                "revisions": list(review.revisions),
                 "dismissed_numbers": list(review.dismissed_numbers),
                 "notes": list(review.notes),
                 "factcheck": None if factcheck is None else factcheck.model_dump(mode="json"),
@@ -446,6 +462,7 @@ class _PostFlow:
             rewrites=self._rewrites,
             should_fix=() if last is None else last.should_fix,
             notes=() if last is None else last.notes,
+            revised_reviews=self._revised,
         )
 
     def save_record(self) -> None:

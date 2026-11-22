@@ -195,6 +195,8 @@ def _draft(
 
 BANNED_DRAFT = _draft("근로장려금은 일하는 가구를 돕는 제도예요. 직접 신청해 보니 최대 330만 원까지 받을 수 있어요.")
 PASS = FactCheck(findings=[], number_reviews=[], verdict="pass")
+# 한 줄이 가독성 상한(50자)을 넘는 문단
+LONG_LINE = "근로장려금은 일하는 가구를 돕는 제도이고 최대 330만 원까지 받을 수 있으며 정기 신청은 5월에 해요."
 
 
 def _select(*ids: str, fmt: str = "policy") -> SelectResult:
@@ -392,9 +394,8 @@ def test_long_line_is_a_note_not_a_rewrite(settings: Settings) -> None:
     When: blog write --pick 1
     Then: 재작성 없이 DRAFTED, 알림에 「[가독성] 도입부」(첫 소제목 앞 문단, D116)
     """
-    long_line = "근로장려금은 일하는 가구를 돕는 제도이고 최대 330만 원까지 받을 수 있으며 정기 신청은 5월에 해요."
     caller = FakeCaller(
-        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft(long_line)], "FACTCHECK": [PASS]}
+        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft(LONG_LINE)], "FACTCHECK": [PASS]}
     )
 
     outcome = _run(settings, caller)
@@ -427,6 +428,119 @@ def test_must_fix_from_factcheck_triggers_rewrite(settings: Settings) -> None:
 
     assert "[검증 · overclaim] 블록 0" in caller.prompts("REWRITE")[0]
     assert outcome.posts[0].status == "DRAFTED"
+
+
+def _review_finding(quote: str = "최대 330만 원") -> FactCheck:
+    finding = Finding(
+        block_index=0, quote=quote, kind="misleading", severity="should_fix", reason="r", fix="기준 밝히기"
+    )
+    return FactCheck(findings=[finding], number_reviews=[], verdict="pass")
+
+
+def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -> None:
+    """검토 항목(should_fix)은 재작성 사유가 된다 — 가독성 알림도 함께 넘긴다 (D120).
+
+    Given: 검사는 통과하지만 첫 검증에 검토 항목 1건, 첫 문단 한 줄이 상한을 넘는 초안, 재작성 뒤 검증 통과
+    When: blog write --pick 1
+    Then: 재작성 1번 — 프롬프트에 「[검증 · misleading] 블록 0」(재작성 AI 용 꼴)과 「[가독성]」,
+          DRAFTED, 재작성에 넘긴 검토 1건, 남은 검토 없음
+    """
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft(LONG_LINE)],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [_review_finding(), PASS],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    prompt = caller.prompts("REWRITE")[0]
+    assert "[검증 · misleading] 블록 0" in prompt
+    assert "[가독성] 도입부" in prompt
+    assert (post.status, post.rewrites, post.revised_reviews, post.should_fix) == ("DRAFTED", 1, 1, ())
+
+
+def test_review_items_left_after_the_rewrite_go_to_the_person(settings: Settings) -> None:
+    """재작성은 max_rewrites(1)번까지 — 그 뒤에도 AI 검증이 찾은 검토 항목은 남은 검토로 사람에게 간다 (D120).
+
+    Given: 첫 검증 · 재작성 뒤 검증 모두 검토 항목 1건
+    When: blog write --pick 1
+    Then: 재작성 1번만, DRAFTED, 남은 검토는 둘째 검증의 것(사람이 읽는 꼴 — 소제목 위치 · 우리말)
+    """
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [_review_finding(), _review_finding("5월 1일부터")],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    assert caller.steps().count("REWRITE") == 1
+    assert (post.status, post.revised_reviews) == ("DRAFTED", 1)
+    assert len(post.should_fix) == 1
+    assert post.should_fix[0].startswith("[오해 소지] 도입부: 「5월 1일부터」")
+
+
+def test_review_rewrite_that_fails_checks_keeps_the_earlier_draft(settings: Settings) -> None:
+    """검토 항목을 고친 재작성이 자동 검사에 걸리면 통과했던 앞 원고로 저장하고 알린다 — 멀쩡한 글을 버리지 않게.
+
+    Given: 첫 원고는 검사 통과 · 검토 항목 1건, 재작성은 금지 표현이 든 원고
+    When: blog write --pick 1
+    Then: DRAFTED, 글 패키지는 첫 원고, 남은 검토는 첫 검증의 1건, 넘긴 수 0, 알림에 「앞 원고로 저장」
+    """
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [BANNED_DRAFT],
+            "FACTCHECK": [_review_finding(), PASS],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    assert (post.status, post.rewrites, post.revised_reviews) == ("DRAFTED", 1, 0)
+    assert _package(outcome).blocks[0].text_lines() == _draft().blocks[0].text_lines()
+    assert len(post.should_fix) == 1
+    assert any("앞 원고로 저장" in note for note in post.notes)
+
+
+def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> None:
+    """첫 원고가 자동 검사에 걸려 재작성할 때 검토 항목도 함께 넘긴다 — 재작성은 그 한 번뿐이다.
+
+    Given: 첫 원고에 금지 표현과 검토 항목 1건, 재작성은 깨끗하지만 검토 항목 1건이 또 나옴
+    When: blog write --pick 1
+    Then: 재작성 프롬프트에 금지 표현 사유와 검토 항목, 재작성 1번만, DRAFTED, 남은 검토 1건
+    """
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [BANNED_DRAFT],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [_review_finding(), _review_finding("5월 1일부터")],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    prompt = caller.prompts("REWRITE")[0]
+    assert "직접 신청해 보니" in prompt
+    assert "[검증 · misleading] 블록 0" in prompt
+    assert caller.steps().count("REWRITE") == 1
+    assert (post.status, len(post.should_fix)) == ("DRAFTED", 1)
 
 
 def test_still_failing_after_rewrite_is_gate_failed_and_keyword_skipped(
