@@ -42,9 +42,16 @@ def check_structure(
     length_min: int,
     length_max: int,
     thumbnail_line_chars_max: int,
+    table_columns_max: int,
 ) -> list[str]:
     reasons = check_editor_shape(draft.blocks)
     reasons += check_thumbnail(draft.thumbnail_lines, thumbnail_line_chars_max)
+    for index, block in enumerate(draft.blocks):
+        if isinstance(block, TableBlock) and len(block.headers) > table_columns_max:
+            reasons.append(
+                f"블록 {index}(table): 표가 {len(block.headers)}열입니다 — 모바일에서 가로로 밀립니다. "
+                f"{table_columns_max}열 이하로 나누거나 목록으로 바꾸세요"
+            )
     if fmt == "finance" and not (draft.blocks and isinstance(draft.blocks[-1], DisclaimerBlock)):
         reasons.append("재테크(finance) 글은 마지막 블록이 고지문(disclaimer)이어야 합니다")
     illustrations = sum(isinstance(block, ImageBlock) and block.kind == "illustration" for block in draft.blocks)

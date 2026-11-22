@@ -205,6 +205,8 @@ class WriterConfig(_Section):
     emphasis_bold_max: NonNegativeInt
     emphasis_accent_max: NonNegativeInt
     emphasis_accent_chars_max: PositiveInt
+    table_columns_max: PositiveInt
+    table_cell_chars_max: PositiveInt
     official_domains: tuple[str, ...]
     select_candidate_days: PositiveInt
     select_recent_days: PositiveInt

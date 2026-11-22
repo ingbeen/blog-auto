@@ -248,6 +248,8 @@ class _PostFlow:
                 emphasis_bold_max=run.settings.writer.emphasis_bold_max,
                 emphasis_accent_max=run.settings.writer.emphasis_accent_max,
                 emphasis_accent_chars_max=run.settings.writer.emphasis_accent_chars_max,
+                table_columns_max=run.settings.writer.table_columns_max,
+                table_cell_chars_max=run.settings.writer.table_cell_chars_max,
                 rewrite_feedback=feedback,
                 previous=previous,
             )
@@ -283,6 +285,7 @@ class _PostFlow:
                 similarity_max=settings.gates.similarity_max,
                 reference_overlap_min_chars=settings.gates.reference_overlap_min_chars,
                 thumbnail_line_chars_max=settings.writer.thumbnail_line_chars_max,
+                table_columns_max=settings.writer.table_columns_max,
             ),
             chart_series=[chart.series_id for chart in run.charts],
             sticker_emotions=run.style.sticker_emotions,
@@ -324,6 +327,7 @@ class _PostFlow:
             draft.blocks,
             line_chars_max=settings.writer.line_chars_max,
             block_lines_max=settings.writer.block_lines_max,
+            table_cell_chars_max=settings.writer.table_cell_chars_max,
         )
         review = replace(review, notes=(*review.notes, *readability))
         self._record.rounds.append(

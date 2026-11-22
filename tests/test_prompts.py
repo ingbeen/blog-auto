@@ -108,6 +108,8 @@ def _builders() -> dict[str, dict[str, Any]]:
             emphasis_bold_max=5,
             emphasis_accent_max=2,
             emphasis_accent_chars_max=25,
+            table_columns_max=3,
+            table_cell_chars_max=8,
         ),
         "factcheck.md": factcheck_variables(
             today=TODAY,

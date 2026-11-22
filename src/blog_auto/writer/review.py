@@ -45,6 +45,7 @@ class DraftLimits:
     similarity_max: float
     reference_overlap_min_chars: int
     thumbnail_line_chars_max: int
+    table_columns_max: int
 
 
 def published_text(draft: PostDraft) -> str:
@@ -80,6 +81,7 @@ def mechanical_failures(
         length_min=limits.length_min,
         length_max=limits.length_max,
         thumbnail_line_chars_max=limits.thumbnail_line_chars_max,
+        table_columns_max=limits.table_columns_max,
     )
     reasons += check_banned(published_text(draft), rules)
     reasons += check_block_sources(draft, {source.id for source in research.sources}, allowed)

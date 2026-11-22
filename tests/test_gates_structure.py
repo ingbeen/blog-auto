@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from blog_auto.config import Topic
-from blog_auto.gates.structure import body_length, check_block_order, check_structure
+from blog_auto.gates.structure import body_length, check_block_order, check_editor_shape, check_structure
 from blog_auto.models import (
     Block,
     DisclaimerBlock,
@@ -63,6 +63,7 @@ def _check(draft: PostDraft, fmt: Topic = "policy", **overrides: Any) -> list[st
         "length_min": 1,
         "length_max": 10_000,
         "thumbnail_line_chars_max": 10,
+        "table_columns_max": 3,
     }
     options.update(overrides)
     return check_structure(draft, fmt=fmt, **options)
@@ -151,6 +152,42 @@ def test_thumbnail_is_two_lines_within_the_limit(thumbnail: tuple[str, ...], wor
         assert reasons == []
     else:
         assert any(word in reason for reason in reasons), reasons
+
+
+def _wide_table(columns: int) -> TableBlock:
+    return TableBlock(
+        type="table",
+        headers=[f"머리{number}" for number in range(columns)],
+        rows=[["값"] * columns],
+        caption=None,
+        source_ids=[],
+    )
+
+
+@pytest.mark.parametrize(("columns", "passes"), [(3, True), (4, False)])
+def test_table_is_at_most_three_columns(columns: int, passes: bool) -> None:
+    """경계: 에디터 표는 최대 3열 — 4열은 모바일에서 가로로 밀려 재작성 사유다 (D121).
+
+    Given: 3열 · 4열 표가 든 글
+    When: 글 모양을 검사하면
+    Then: 3열은 통과, 4열은 그 블록 번호와 「4열」 사유
+    """
+    reasons = _check(_draft([_p(), _wide_table(columns), _p()]))
+
+    if passes:
+        assert reasons == []
+    else:
+        assert any(reason.startswith("블록 1(table): 표가 4열") for reason in reasons), reasons
+
+
+def test_wide_table_edited_by_a_person_can_still_be_saved() -> None:
+    """사람이 post.json 을 고쳐 4열로 둔 표는 저장 전 모양 검사에 걸리지 않는다 — 열 수는 작성 검사에서만 본다.
+
+    Given: 4열 표가 든 블록 목록
+    When: 저장 전 모양 검사(check_editor_shape)를 하면
+    Then: 사유 없음
+    """
+    assert check_editor_shape([_p(), _wide_table(4), _p()]) == []
 
 
 def test_illustrations_up_to_the_limit() -> None:
