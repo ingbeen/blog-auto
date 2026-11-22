@@ -23,7 +23,7 @@ from blog_auto.models import Block, FactCheck, Finding, NumberReview, PostDraft,
 
 STEP_FACTCHECK = "FACTCHECK"
 DISMISSIBLE_VERDICTS = frozenset({"idiom", "structure"})
-TITLE_AREA = "제목 · 요약 · 태그"
+TITLE_AREA = "제목 · 썸네일 문구 · 요약 · 태그"
 # 검토 항목(should_fix)에 붙이는 종류 이름 — 사람이 읽는 말 (D116). 재작성 사유는 영어 코드 그대로
 KIND_LABELS: Mapping[str, str] = {
     "misleading": "오해 소지",
@@ -44,11 +44,13 @@ class DraftLimits:
     length_max: int
     similarity_max: float
     reference_overlap_min_chars: int
+    thumbnail_line_chars_max: int
 
 
 def published_text(draft: PostDraft) -> str:
-    # 금지 표현을 볼 글자 — 제목 · 본문 · 태그 (알림용 요약 · 사람이 고르는 제목 후보는 빼고)
-    return "\n".join([draft.title, *(line for block in draft.blocks for line in block.text_lines()), *draft.tags])
+    # 금지 표현을 볼 글자 — 제목 · 썸네일 문구 · 본문 · 태그 (알림용 요약 · 사람이 고르는 제목 후보는 빼고)
+    lines = (line for block in draft.blocks for line in block.text_lines())
+    return "\n".join([draft.title, *draft.thumbnail_lines, *lines, *draft.tags])
 
 
 def body_text(draft: PostDraft) -> str:
@@ -77,6 +79,7 @@ def mechanical_failures(
         sticker_emotions=sticker_emotions,
         length_min=limits.length_min,
         length_max=limits.length_max,
+        thumbnail_line_chars_max=limits.thumbnail_line_chars_max,
     )
     reasons += check_banned(published_text(draft), rules)
     reasons += check_block_sources(draft, {source.id for source in research.sources}, allowed)

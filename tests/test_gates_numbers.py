@@ -34,6 +34,7 @@ def _draft(*paragraphs: str, title: str = "제목", heading: str | None = None, 
     return PostDraft(
         title=title,
         title_candidates=fields.get("title_candidates", []),
+        thumbnail_lines=fields.get("thumbnail_lines", []),
         tags=fields.get("tags", []),
         summary=fields.get("summary", "요약"),
         blocks=blocks,
@@ -153,6 +154,21 @@ def test_title_candidates_and_summary_are_checked_too() -> None:
     assert len(reasons) == 2
     assert "제목 후보 2" in reasons[0]
     assert "요약" in reasons[1]
+
+
+def test_thumbnail_lines_are_checked_too() -> None:
+    """대표 이미지에 크게 들어가는 썸네일 문구의 숫자도 근거가 있어야 한다 (D127).
+
+    Given: 본문은 근거 있는 숫자뿐이고, 썸네일 둘째 줄에 리서치에 없는 숫자
+    When: 대조하면
+    Then: 사유 1개 — 썸네일 문구
+    """
+    draft = _draft("최대 50만 원이에요.", thumbnail_lines=["근로장려금", "최대 300만 원"])
+
+    reasons = check_numbers(draft, _research("최대 지급액은 50만 원"), ALLOWED)
+
+    assert len(reasons) == 1
+    assert "썸네일 문구" in reasons[0]
 
 
 def test_number_idiom_is_not_a_fact_but_other_numbers_still_are() -> None:

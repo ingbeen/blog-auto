@@ -102,13 +102,6 @@ def palette_roles(palette: tuple[str, ...]) -> dict[str, str]:
     }
 
 
-def title_font_size(title: str, width: int) -> int:
-    # 한글 글자 폭 ≈ 글자 크기 — 길수록 작게 해 3 ~ 4줄 안에 들게
-    length = len(title)
-    base = 84 if length <= 14 else 72 if length <= 24 else 60 if length <= 36 else 50
-    return round(base * width / 960)
-
-
 def reserialize_svg(svg: str) -> str:
     # 검사한 트리를 다시 직렬화해 렌더 — 주석 · 처리 지시가 빠지고, 렌더하는 것이 검사한 것과 같아짐
     return ElementTree.tostring(ElementTree.fromstring(svg), encoding="unicode")
@@ -136,7 +129,17 @@ class Renderer:
             loader=FileSystemLoader(TEMPLATES_DIR), autoescape=select_autoescape(["html"]), undefined=StrictUndefined
         )
 
-    def render_html(self, html: str, out: Path, *, width: int, height: int, selector: str = "#canvas") -> Rendered:
+    def render_html(
+        self,
+        html: str,
+        out: Path,
+        *,
+        width: int,
+        height: int,
+        selector: str = "#canvas",
+        fit_selector: str | None = None,
+    ) -> Rendered:
+        """selector 요소를 찍는다. 넘침은 data-fit 글자가 fit_selector(없으면 selector) 상자 밖으로 나갔는지."""
         page = self._browser.new_page(viewport={"width": width, "height": height})
         try:
             page.route("**/*", lambda route: route.abort())
@@ -144,7 +147,7 @@ class Renderer:
             faces: list[dict[str, str]] = page.evaluate(FONT_STATUS_JS, self._images.font_family)
             if not faces or any(face["status"] != "loaded" for face in faces):
                 raise RenderError(f"번들 폰트를 읽지 못했습니다 — {faces} → assets/fonts/ 파일을 확인하세요")
-            overflow: bool = page.evaluate(OVERFLOW_JS, selector)
+            overflow: bool = page.evaluate(OVERFLOW_JS, fit_selector or selector)
             data = page.locator(selector).screenshot()
         finally:
             page.close()
@@ -152,7 +155,9 @@ class Renderer:
         png_width, png_height = png_size(data)
         return Rendered(out, png_width, png_height, overflow)
 
-    def render_template(self, name: str, out: Path, *, width: int, height: int, **variables: Any) -> Rendered:
+    def render_template(
+        self, name: str, out: Path, *, width: int, height: int, fit_selector: str | None = None, **variables: Any
+    ) -> Rendered:
         html = self._env.get_template(name).render(
             font_face_css=self._font_face_css,
             font_family=self._images.font_family,
@@ -160,7 +165,7 @@ class Renderer:
             height=height,
             **variables,
         )
-        return self.render_html(html, out, width=width, height=height)
+        return self.render_html(html, out, width=width, height=height, fit_selector=fit_selector)
 
     def render_svg(self, svg: str, out: Path) -> Rendered:
         reasons = check_svg(svg)

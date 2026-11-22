@@ -5,9 +5,9 @@ CLI 가 「strict mode: unknown keyword」로 거부한다 ([실측] 2026-11-18,
 검증은 한 갈래로만 맞는다.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, HttpUrl, model_validator
 
 from blog_auto.config import Topic
 
@@ -151,6 +151,7 @@ class PostDraft(BaseModel):
 
     title: str
     title_candidates: list[str]  # 3개
+    thumbnail_lines: list[str]  # 대표 이미지에 크게 들어갈 2줄 (D127)
     tags: list[str]
     summary: str  # 텔레그램 요약용 2 ~ 3문장
     blocks: list[Block]
@@ -188,7 +189,7 @@ class Illustration(BaseModel):
 
 
 class Finding(BaseModel):
-    block_index: int  # 제목 · 요약 · 태그면 -1
+    block_index: int  # 제목 · 썸네일 문구 · 요약 · 태그면 -1
     quote: str  # 글에서 그대로 옮긴 문제 부분
     kind: Literal["unsupported", "mismatch", "overclaim", "wrong_source", "policy", "misleading"]
     severity: Literal["must_fix", "should_fix"]
@@ -222,3 +223,11 @@ class PostPackage(PostDraft):
     variation: dict[str, str]  # 고른 구성 변주 — 축 이름 → 선택 (D34)
     images: dict[str, str]  # 블록 번호 → PNG 상대 경로 (제목 카드는 "title_card")
     created_at: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _package_before_thumbnail(cls, data: Any) -> Any:
+        # D127 전의 글 패키지 — 대표 이미지는 이미 그려져 있어 다시 저장할 수 있다
+        if isinstance(data, dict) and "thumbnail_lines" not in data:
+            return {**data, "thumbnail_lines": []}
+        return data

@@ -1,4 +1,5 @@
-"""글 모양 검사 — 블록 순서 · 빈 블록 · 표 · 고지문 · 일러스트 개수 · 차트 데이터 · 스티커 · 본문 길이 (DESIGN §7.3)."""
+"""글 모양 검사 — 블록 순서 · 빈 블록 · 표 · 고지문 · 일러스트 개수 · 차트 데이터 · 스티커 · 본문 길이 ·
+썸네일 문구 (DESIGN §7.3)."""
 
 from collections.abc import Collection, Sequence
 
@@ -16,6 +17,9 @@ from blog_auto.models import (
     TableBlock,
 )
 from blog_auto.publisher.plan import order_problems
+
+# 대표 이미지 템플릿이 두 줄로 그린다 — 둘째 줄은 강조색 (D127)
+THUMBNAIL_LINE_COUNT = 2
 
 
 def body_length(draft: PostDraft) -> int:
@@ -37,8 +41,10 @@ def check_structure(
     sticker_emotions: Collection[str],
     length_min: int,
     length_max: int,
+    thumbnail_line_chars_max: int,
 ) -> list[str]:
     reasons = check_editor_shape(draft.blocks)
+    reasons += check_thumbnail(draft.thumbnail_lines, thumbnail_line_chars_max)
     if fmt == "finance" and not (draft.blocks and isinstance(draft.blocks[-1], DisclaimerBlock)):
         reasons.append("재테크(finance) 글은 마지막 블록이 고지문(disclaimer)이어야 합니다")
     illustrations = sum(isinstance(block, ImageBlock) and block.kind == "illustration" for block in draft.blocks)
@@ -55,6 +61,22 @@ def check_structure(
     length = body_length(draft)
     if not length_min <= length <= length_max:
         reasons.append(f"본문이 {length}자입니다 — {length_min} ~ {length_max}자로 맞추세요 (표 · 이미지 제외)")
+    return reasons
+
+
+def check_thumbnail(lines: Sequence[str], max_chars: int) -> list[str]:
+    """썸네일 문구 — 정확히 두 줄, 줄마다 글자가 있고 max_chars 자(공백 포함) 이하."""
+    if len(lines) != THUMBNAIL_LINE_COUNT:
+        return [f"썸네일 문구(thumbnail_lines)가 {len(lines)}줄입니다 — {THUMBNAIL_LINE_COUNT}줄로 쓰세요"]
+    reasons = []
+    for number, line in enumerate(lines, start=1):
+        text = " ".join(line.split())
+        if not text:
+            reasons.append(f"썸네일 문구 {number}줄이 비었습니다")
+        elif len(text) > max_chars:
+            reasons.append(
+                f"썸네일 문구 {number}줄 「{text}」이 {len(text)}자입니다 — {max_chars}자(공백 포함) 이하로 줄이세요"
+            )
     return reasons
 
 

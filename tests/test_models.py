@@ -64,7 +64,8 @@ def test_blocks_validate_into_their_own_type() -> None:
         {"type": "sticker", "emotion": "반가움"},
         {"type": "disclaimer", "text": "고지"},
     ]
-    payload = {"title": "t", "title_candidates": [], "tags": [], "summary": "s", "blocks": blocks}
+    payload = {"title": "t", "title_candidates": [], "thumbnail_lines": ["a", "b"], "tags": [], "summary": "s"}
+    payload["blocks"] = blocks
 
     draft = PostDraft.model_validate(payload)
 
@@ -79,6 +80,32 @@ def test_blocks_validate_into_their_own_type() -> None:
         StickerBlock,
         DisclaimerBlock,
     ]
+
+
+def test_old_package_without_thumbnail_still_loads() -> None:
+    """경계: 썸네일 문구가 생기기 전(D127)의 글 패키지도 읽힌다 — 대표 이미지는 이미 그려져 있어 다시 저장할 수 있다.
+
+    Given: thumbnail_lines 칸이 없는 글 패키지
+    When: 읽으면
+    Then: 빈 썸네일 문구로 읽힌다
+    """
+    package = {
+        "title": "t",
+        "title_candidates": [],
+        "tags": [],
+        "summary": "s",
+        "blocks": [],
+        "sources": [],
+        "keyword": "k",
+        "format": "policy",
+        "search_intent": "의도",
+        "tone": "default",
+        "variation": {},
+        "images": {"title_card": "images/title-card.png"},
+        "created_at": "2026-11-19T13:27:00+09:00",
+    }
+
+    assert PostPackage.model_validate(package).thumbnail_lines == []
 
 
 def test_draft_has_no_sources_but_package_does() -> None:

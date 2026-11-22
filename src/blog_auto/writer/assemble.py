@@ -21,7 +21,6 @@ from blog_auto.images.render import (
     RenderError,
     chrome_renderer,
     palette_roles,
-    title_font_size,
 )
 from blog_auto.models import (
     Block,
@@ -39,15 +38,17 @@ from blog_auto.models import (
 STEP_ILLUSTRATION = "ILLUSTRATION"
 TITLE_CARD_KEY = "title_card"
 TITLE_CARD_SIZE = 1080  # 정사각형, 글자는 가운데 16:9 띠 안 (D47)
-TITLE_SHRINK_TRIES = 5
-TITLE_SHRINK_RATIO = 0.9
-FORMAT_LABELS: Mapping[Topic, str] = {"policy": "정책 정보", "economy": "경제 정보", "finance": "재테크 정보"}
+# 썸네일 문구는 카드 폭의 16% 에서 시작해 가운데 16:9 띠에 들 때까지 줄인다 (D47 · D127)
+TITLE_LINE_START_RATIO = 0.16
+TITLE_SHRINK_RATIO = 0.94
+TITLE_SHRINK_TRIES = 10
+TITLE_FIT_SELECTOR = "#band"
 
 
 class Painter(Protocol):
     """이미지를 그리는 쪽 — 실제는 크롬 · matplotlib, 테스트는 가짜."""
 
-    def title_card(self, *, title: str, label: str, footnote: str, out: Path) -> None: ...
+    def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None: ...
 
     def chart(self, series_id: str, out: Path) -> None: ...
 
@@ -65,17 +66,18 @@ class ChromePainter:
         self._stack = ExitStack()
         self._renderer: Renderer | None = None
 
-    def title_card(self, *, title: str, label: str, footnote: str, out: Path) -> None:
-        size = title_font_size(title, TITLE_CARD_SIZE)
-        # 제목이 길어 넘치면 글자를 줄여 다시 그림 — 끝내 넘치면 멈춤 (잘린 대표 이미지로 저장하지 않게)
+    def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None:
+        size = round(TITLE_CARD_SIZE * TITLE_LINE_START_RATIO)
+        # 끝내 넘치면 멈춤 — 잘린 대표 이미지로 저장하지 않게
         for _ in range(TITLE_SHRINK_TRIES):
             rendered = self._chrome().render_template(
                 "title_card.html",
                 out,
                 width=TITLE_CARD_SIZE,
                 height=TITLE_CARD_SIZE,
-                title=title,
-                title_size=size,
+                fit_selector=TITLE_FIT_SELECTOR,
+                lines=list(lines),
+                line_size=size,
                 label=label,
                 footnote=footnote,
                 colors=palette_roles(self._settings.images.palette),
@@ -83,7 +85,10 @@ class ChromePainter:
             if not rendered.overflow:
                 return
             size = round(size * TITLE_SHRINK_RATIO)
-        raise RenderError(f"제목이 제목 카드 밖으로 넘칩니다(글자 {size}px 까지 줄임) — 제목을 줄이세요: {title}")
+        raise RenderError(
+            f"썸네일 문구가 대표 이미지의 가운데 띠 밖으로 넘칩니다(글자 {size}px 까지 줄임) — 문구를 줄이세요: "
+            + " / ".join(lines)
+        )
 
     def chart(self, series_id: str, out: Path) -> None:
         series = next((item for item in self._settings.collector.ecos_series if item.id == series_id), None)
@@ -129,6 +134,7 @@ def assemble(
     keyword: str,
     fmt: Topic,
     search_intent: str,
+    category: str,
     tone: str,
     variation: dict[str, str],
     svgs: Mapping[int, str],
@@ -138,12 +144,13 @@ def assemble(
     today: date,
     created_at: str,
 ) -> Assembled:
-    """svgs: 그릴 일러스트(블록 번호 → 검사한 SVG). omitted: 빼고 조립할 블록(번호 → 사유)."""
+    """category: 블로그 카테고리 이름 — 대표 이미지의 꼬리표. svgs: 그릴 일러스트(블록 번호 → 검사한 SVG).
+    omitted: 빼고 조립할 블록(번호 → 사유)."""
     blocks = [block for index, block in enumerate(draft.blocks) if index not in omitted]
     images_dir = post_dir / "images"
     painter.title_card(
-        title=draft.title,
-        label=FORMAT_LABELS[fmt],
+        lines=draft.thumbnail_lines,
+        label=category,
         footnote=f"{today.year}년 {today.month}월 기준",
         out=images_dir / "title-card.png",
     )
@@ -165,6 +172,7 @@ def assemble(
     package = PostPackage(
         title=draft.title,
         title_candidates=draft.title_candidates,
+        thumbnail_lines=draft.thumbnail_lines,
         tags=draft.tags,
         summary=draft.summary,
         blocks=blocks,

@@ -242,6 +242,7 @@ class _PostFlow:
                 length_max=run.settings.writer.length_max,
                 line_chars_max=run.settings.writer.line_chars_max,
                 block_lines_max=run.settings.writer.block_lines_max,
+                thumbnail_line_chars_max=run.settings.writer.thumbnail_line_chars_max,
                 rewrite_feedback=feedback,
                 previous=previous,
             )
@@ -276,6 +277,7 @@ class _PostFlow:
                 length_max=settings.writer.length_max,
                 similarity_max=settings.gates.similarity_max,
                 reference_overlap_min_chars=settings.gates.reference_overlap_min_chars,
+                thumbnail_line_chars_max=settings.writer.thumbnail_line_chars_max,
             ),
             chart_series=[chart.series_id for chart in run.charts],
             sticker_emotions=run.style.sticker_emotions,
@@ -342,6 +344,7 @@ class _PostFlow:
             keyword=pick.candidate.keyword,
             fmt=pick.format,
             search_intent=pick.search_intent,
+            category=run.settings.blog.categories[pick.format],
             tone=run.style.tone,
             variation=self._record.variation,
             svgs=svgs,

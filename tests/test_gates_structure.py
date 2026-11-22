@@ -49,8 +49,10 @@ LIST = ListBlock(type="list", items=["하나", "둘"], ordered=True, source_ids=
 DISCLAIMER = DisclaimerBlock(type="disclaimer", text="투자를 권유하지 않습니다.")
 
 
-def _draft(blocks: list[Block]) -> PostDraft:
-    return PostDraft(title="t", title_candidates=[], tags=[], summary="s", blocks=blocks)
+def _draft(blocks: list[Block], thumbnail: tuple[str, ...] = ("근로장려금", "5월에 신청")) -> PostDraft:
+    return PostDraft(
+        title="t", title_candidates=[], thumbnail_lines=list(thumbnail), tags=[], summary="s", blocks=blocks
+    )
 
 
 def _check(draft: PostDraft, fmt: Topic = "policy", **overrides: Any) -> list[str]:
@@ -60,6 +62,7 @@ def _check(draft: PostDraft, fmt: Topic = "policy", **overrides: Any) -> list[st
         "sticker_emotions": (),
         "length_min": 1,
         "length_max": 10_000,
+        "thumbnail_line_chars_max": 10,
     }
     options.update(overrides)
     return check_structure(draft, fmt=fmt, **options)
@@ -121,6 +124,33 @@ def test_finance_needs_disclaimer_last() -> None:
 
     assert any("고지문" in reason for reason in _check(draft, "finance"))
     assert _check(draft, "economy") == []
+
+
+@pytest.mark.parametrize(
+    ("thumbnail", "word"),
+    [
+        (("가" * 10, "나"), None),
+        (("가" * 11, "나"), "1줄 「가가가가가가가가가가가」이 11자"),
+        (("가", "나 " * 5 + "다"), "2줄"),
+        (("하나뿐",), "1줄입니다"),
+        (("가", "나", "다"), "3줄입니다"),
+        (("가", "  "), "2줄이 비었습니다"),
+    ],
+    ids=["ten_chars", "eleven_chars", "spaces_count", "one_line", "three_lines", "blank_line"],
+)
+def test_thumbnail_is_two_lines_within_the_limit(thumbnail: tuple[str, ...], word: str | None) -> None:
+    """썸네일 문구는 정확히 두 줄, 줄마다 상한(공백 포함) 이하 — 경계는 상한과 같은 길이 (D127).
+
+    Given: 10자 · 11자 · 공백 포함 11자 · 한 줄 · 세 줄 · 빈 줄인 썸네일 문구, 상한 10
+    When: 글 모양을 검사하면
+    Then: 10자는 통과, 나머지는 그 줄 · 줄 수를 알리는 사유
+    """
+    reasons = _check(_draft([_p()], thumbnail))
+
+    if word is None:
+        assert reasons == []
+    else:
+        assert any(word in reason for reason in reasons), reasons
 
 
 def test_illustrations_up_to_the_limit() -> None:

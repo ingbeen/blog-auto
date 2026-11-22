@@ -29,7 +29,7 @@
 | `policy` | 주제 정책이 다루지 않는다고 한 것 (미확인 정보 포함) |
 | `misleading` | 사실은 맞아도 독자가 다르게 이해하기 쉬운 표현 |
 
-제목 · 요약(`summary`) · 태그 · 소제목 · 표 · 목록도 본다.
+제목 · 썸네일 문구(`thumbnail_lines`) · 요약(`summary`) · 태그 · 소제목 · 표 · 목록도 본다.
 
 ## 엄격도
 
@@ -61,7 +61,7 @@
 ## 출력
 
 - `findings`: 문제마다 하나씩
-  - `block_index`: 블록의 `index`. 제목 · 요약 · 태그면 -1
+  - `block_index`: 블록의 `index`. 제목 · 썸네일 문구 · 요약 · 태그면 -1
   - `quote`: 글에서 문제 부분을 그대로 옮긴 것
   - `kind`: 위 표의 종류
   - `severity`: 위 「엄격도」대로 `must_fix` / `should_fix`

@@ -5,7 +5,7 @@ import contextlib
 import json
 import random
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -91,8 +91,8 @@ class FakePainter:
     drawn: list[tuple[str, str]] = field(default_factory=list)
     closed: bool = False
 
-    def title_card(self, *, title: str, label: str, footnote: str, out: Path) -> None:
-        self._png(out, f"title_card:{label}:{footnote}")
+    def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None:
+        self._png(out, f"title_card:{' / '.join(lines)}:{label}:{footnote}")
 
     def chart(self, series_id: str, out: Path) -> None:
         self._png(out, f"chart:{series_id}")
@@ -181,6 +181,7 @@ def _draft(
     return PostDraft(
         title="근로장려금 신청 정리",
         title_candidates=["근로장려금 정리", "근로장려금 신청", "근로장려금 기간"],
+        thumbnail_lines=["근로장려금", "신청 기간 정리"],
         tags=["근로장려금"],
         summary="근로장려금 신청 기간과 금액을 정리했어요.",
         blocks=blocks,
@@ -775,8 +776,8 @@ def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
 
     Given: s1 · s2 만 가리키는 초안 (리서치 출처는 s1 · s2 · s3)
     When: blog write --pick 1
-    Then: 패키지 출처 s1 · s2, 이미지에 title_card, 구성 변주 · 형식 · 검색 의도, 제목 카드 꼬리표 「정책 정보」 ·
-          「2026년 11월 기준」, preview.html 없음, 그리는 쪽은 닫힘
+    Then: 패키지 출처 s1 · s2, 이미지에 title_card, 구성 변주 · 형식 · 검색 의도 · 썸네일 문구, 제목 카드에
+          썸네일 문구 · 카테고리 이름 꼬리표 · 「2026년 11월 기준」 (D127), preview.html 없음, 그리는 쪽은 닫힘
     """
     painter = FakePainter()
     caller = FakeCaller(
@@ -790,7 +791,11 @@ def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
     assert package.images == {"title_card": "images/title-card.png"}
     assert (package.format, package.search_intent, package.tone) == ("policy", "c1 신청 방법", settings.style.tone)
     assert package.variation
-    assert painter.drawn[0] == ("title_card:정책 정보:2026년 11월 기준", "title-card.png")
+    assert package.thumbnail_lines == ["근로장려금", "신청 기간 정리"]
+    assert painter.drawn[0] == (
+        "title_card:근로장려금 / 신청 기간 정리:정책 · 지원금 · 세금:2026년 11월 기준",
+        "title-card.png",
+    )
     assert not (outcome.posts[0].post_dir / "preview.html").exists()
     assert painter.closed
 

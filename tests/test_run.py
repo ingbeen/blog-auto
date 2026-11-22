@@ -87,7 +87,7 @@ class FakeCaller:
 class FakePainter:
     """크롬 · matplotlib 대신 작은 PNG 표시만 쓴다."""
 
-    def title_card(self, *, title: str, label: str, footnote: str, out: Path) -> None:
+    def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None:
         self._png(out)
 
     def chart(self, series_id: str, out: Path) -> None:
@@ -200,6 +200,7 @@ RESEARCH = Research(
 DRAFT = PostDraft(
     title="근로장려금 신청 정리",
     title_candidates=["근로장려금 정리", "근로장려금 신청", "근로장려금 기간"],
+    thumbnail_lines=["근로장려금", "신청 방법 정리"],
     tags=["근로장려금"],
     summary="근로장려금 신청 방법을 정리했어요.",
     blocks=[

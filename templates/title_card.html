@@ -1,16 +1,19 @@
 {#
-제목 카드(썸네일) — 에디터는 본문의 첫 이미지를 대표로 잡는다.
+제목 카드(대표 이미지) — 에디터는 본문의 첫 이미지를 대표로 잡는다. 썸네일 문구 두 줄을 크게, 둘째 줄은 강조색 (D127).
 변수:
   font_face_css   번들 폰트 @font-face (data URL)
   font_family     폰트 이름
   width, height   카드 크기 (px)
-  title           글 제목
-  title_size      제목 글자 크기 (px) — 제목 길이에 맞춰 코드가 정한다
-  label           위쪽 꼬리표 (예: 정책 정보)
+  lines           썸네일 문구 두 줄
+  line_size       문구 글자 크기 (px) — 넘치면 코드가 줄여 다시 그린다
+  label           위쪽 꼬리표 — 블로그 카테고리 이름
   footnote        아래쪽 작은 글 (예: 2026년 11월 기준)
   colors          {background, decoration, accent, stripe, text}
-글자 요소에는 data-fit 을 단다 — 렌더 코드가 카드 밖으로 넘쳤는지 이것만 본다.
+글자 요소에는 data-fit 을 단다 — 렌더 코드가 #band(가운데 16:9 띠, 좌우 여백 안) 밖으로 넘쳤는지 이것만 본다.
+문구 줄은 너비를 글자 폭(max-content)으로 둔다 — 상자 너비로 재면 오른쪽이 잘려도 넘침으로 잡히지 않는다.
 #}
+{%- set pad = (width * 0.075) | round | int -%}
+{%- set band = (width * 9 / 16) | round | int -%}
 <!doctype html>
 <html lang="ko">
 <head>
@@ -24,13 +27,20 @@ html, body { margin: 0; padding: 0; }
   overflow: hidden;
   width: {{ width }}px;
   height: {{ height }}px;
-  padding: {{ (width * 0.075) | round | int }}px;
+  padding: 0 {{ pad }}px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   background: {{ colors.background }};
   color: #FFFFFF;
   font-family: "{{ font_family }}";
+}
+#band {
+  position: absolute;
+  left: {{ pad }}px;
+  right: {{ pad }}px;
+  top: {{ ((height - band) / 2) | round | int }}px;
+  height: {{ band }}px;
 }
 .decoration {
   position: absolute;
@@ -42,28 +52,30 @@ html, body { margin: 0; padding: 0; }
   background: {{ colors.decoration }};
   opacity: 0.35;
 }
-.label, .title, .rule, .footnote { position: relative; }
+.label, .lines, .rule, .footnote { position: relative; }
 .label {
   align-self: flex-start;
-  padding: 0.35em 0.9em;
+  padding: 0.3em 0.85em;
   border-radius: 999px;
   background: {{ colors.accent }};
   color: {{ colors.background }};
-  font-size: {{ (title_size * 0.4) | round | int }}px;
+  font-size: {{ (width * 0.043) | round | int }}px;
   font-weight: 700;
 }
-.title {
-  margin: 0.45em 0 0.5em;
-  font-size: {{ title_size }}px;
+.lines { margin: {{ (width * 0.031) | round | int }}px 0 {{ (width * 0.028) | round | int }}px; }
+.line {
+  width: max-content;
+  white-space: nowrap;
+  font-size: {{ line_size }}px;
   font-weight: 700;
-  line-height: 1.3;
-  word-break: keep-all;
-  overflow-wrap: break-word;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
-.rule { width: {{ (width * 0.1) | round | int }}px; height: 8px; background: {{ colors.accent }}; }
+.line + .line { color: {{ colors.accent }}; }
+.rule { width: {{ (width * 0.111) | round | int }}px; height: {{ (width * 0.011) | round | int }}px; background: {{ colors.accent }}; }
 .footnote {
-  margin-top: 0.9em;
-  font-size: {{ (title_size * 0.36) | round | int }}px;
+  margin-top: {{ (width * 0.026) | round | int }}px;
+  font-size: {{ (width * 0.039) | round | int }}px;
   font-weight: 400;
   opacity: 0.85;
 }
@@ -71,9 +83,10 @@ html, body { margin: 0; padding: 0; }
 </head>
 <body>
 <div id="canvas">
+  <div id="band"></div>
   <div class="decoration"></div>
   <span class="label" data-fit>{{ label }}</span>
-  <div class="title" data-fit>{{ title }}</div>
+  <div class="lines">{% for line in lines %}<div class="line" data-fit>{{ line }}</div>{% endfor %}</div>
   <div class="rule" data-fit></div>
   <div class="footnote" data-fit>{{ footnote }}</div>
 </div>

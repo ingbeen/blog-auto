@@ -61,7 +61,7 @@ def test_official_count_ignores_model_flag() -> None:
 
 
 def _draft(*blocks: ParagraphBlock | HeadingBlock) -> PostDraft:
-    return PostDraft(title="t", title_candidates=[], tags=[], summary="s", blocks=list(blocks))
+    return PostDraft(title="t", title_candidates=[], thumbnail_lines=[], tags=[], summary="s", blocks=list(blocks))
 
 
 def _paragraph(text: str, *source_ids: str) -> ParagraphBlock:

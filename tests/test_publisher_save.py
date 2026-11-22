@@ -71,6 +71,7 @@ def _package(title: str, blocks: list[Any] | None = None, images: dict[str, str]
     return PostPackage(
         title=title,
         title_candidates=[],
+        thumbnail_lines=["가", "나"],
         tags=[],
         summary="s",
         blocks=blocks or [ParagraphBlock(type="paragraph", text="본문", align="left", source_ids=[])],

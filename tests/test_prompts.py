@@ -60,6 +60,7 @@ RESEARCH = Research(
 DRAFT = PostDraft(
     title="t",
     title_candidates=[],
+    thumbnail_lines=["가", "나"],
     tags=[],
     summary="s",
     blocks=[ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[])],
@@ -103,6 +104,7 @@ def _builders() -> dict[str, dict[str, Any]]:
             length_max=3500,
             line_chars_max=50,
             block_lines_max=5,
+            thumbnail_line_chars_max=10,
         ),
         "factcheck.md": factcheck_variables(
             today=TODAY,

@@ -14,6 +14,7 @@
   length_min, length_max   본문 글자 수 범위
   line_chars_max    문단 한 줄(공백 포함) 상한 — 모바일 두 줄
   block_lines_max   문단 블록 하나의 줄 수 상한
+  thumbnail_line_chars_max  썸네일 문구 한 줄(공백 포함) 상한
   rewrite_feedback  (재작성일 때만) 검사 · 검증에 걸린 사유 목록, 아니면 빈 글자
   previous_draft_json  (재작성일 때만) 고칠 앞 초안 (PostDraft), 아니면 빈 글자
 출력: PostDraft
@@ -123,6 +124,7 @@
 
 - 본문 길이: {{ length_min }}~{{ length_max }}자 (표·이미지 제외) — 구성 변주의 길이 지시는 이 범위 안에서 따른다
 - `title`: 키워드를 자연스럽게 포함. `title_candidates` 는 다른 관점으로 3개
+- `thumbnail_lines`: 대표 이미지에 크게 들어갈 **정확히 2줄**, 줄마다 {{ thumbnail_line_chars_max }}자(공백 포함) 이하 — 검색 결과의 작은 그림에서도 읽히게. 제목을 줄여 옮기지 말고 첫 줄은 주제(키워드), 둘째 줄은 독자가 바로 알아야 할 날짜 · 숫자 · 할 일(강조색으로 그려진다). 숫자는 리서치에 있는 것만 (예: 「기준금리 3.00%」 / 「11월 26일 결정」)
 - `tags`: 5~10개
 - `summary`: 사람이 알림에서 읽을 2~3문장 요약
 

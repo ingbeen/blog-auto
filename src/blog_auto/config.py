@@ -201,6 +201,7 @@ class WriterConfig(_Section):
     illustration_max: NonNegativeInt
     line_chars_max: PositiveInt
     block_lines_max: PositiveInt
+    thumbnail_line_chars_max: PositiveInt
     official_domains: tuple[str, ...]
     select_candidate_days: PositiveInt
     select_recent_days: PositiveInt

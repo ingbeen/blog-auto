@@ -107,8 +107,10 @@ def unsupported(text: str, known: frozenset[Decimal]) -> list[NumberMention]:
 
 
 def labeled_texts(draft: PostDraft) -> Iterator[tuple[str, str]]:
-    """(어디, 글자) — 제목 · 제목 후보 · 요약 · 태그 · 블록. 사람이 읽거나 고를 수 있는 글자 전부."""
+    """(어디, 글자) — 제목 · 썸네일 문구 · 제목 후보 · 요약 · 태그 · 블록. 사람이 읽거나 고를 수 있는 글자 전부."""
     yield "제목", draft.title
+    for line in draft.thumbnail_lines:
+        yield "썸네일 문구", line
     for number, candidate in enumerate(draft.title_candidates, start=1):
         yield f"제목 후보 {number}", candidate
     yield "요약", draft.summary

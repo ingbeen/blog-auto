@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 
+import matplotlib.image
 import pytest
 
 from blog_auto.config import REPO_ROOT, EcosCycle, Settings, load_settings
@@ -158,31 +159,50 @@ def test_reserialized_svg_drops_comments() -> None:
     assert text.startswith("<svg ")
 
 
-def test_title_card_is_square_with_bundled_font(painter: ChromePainter, tmp_path: Path) -> None:
-    """제목 카드는 1080 정사각형 — 보통 길이의 제목은 줄이지 않고 한 번에 그린다 (D47).
+@pytest.mark.parametrize(
+    "lines", [("기준금리 3.00%", "11월 26일 결정"), ("종합소득세 중간예납", "11월 30일까지")], ids=["digits", "korean"]
+)
+def test_title_card_is_square_with_bundled_font(painter: ChromePainter, tmp_path: Path, lines: tuple[str, str]) -> None:
+    """제목 카드는 1080 정사각형 — 상한(10자) 안의 썸네일 문구는 줄여서라도 가운데 띠 안에 그린다 (D47 · D127).
 
-    Given: 26자 제목
+    Given: 숫자가 섞인 두 줄, 한글로 꽉 찬 10자 줄
     When: 그리면
-    Then: 1080 × 1080 PNG (번들 폰트를 못 읽으면 RenderError 로 멈추므로, 그려졌으면 읽은 것)
+    Then: 1080 × 1080 PNG (번들 폰트를 못 읽거나 끝내 넘치면 RenderError 로 멈추므로, 그려졌으면 들어간 것)
     """
     out = tmp_path / "card.png"
 
-    painter.title_card(
-        title="연말정산 미리보기 12월 18일까지 홈택스 경로", label="정책 정보", footnote="2026년 11월 기준", out=out
-    )
+    painter.title_card(lines=lines, label="경제 지표", footnote="2026년 11월 기준", out=out)
 
     assert png_size(out.read_bytes()) == (1080, 1080)
 
 
-def test_overlong_title_is_refused_after_shrinking(painter: ChromePainter, tmp_path: Path) -> None:
-    """제목이 끝내 넘치면 잘린 대표 이미지로 저장하지 않고 멈춘다 — 글자를 0.9배씩 5번 줄여 다시 그린 뒤에도.
+def test_title_card_text_stays_in_the_middle_16_9_band(painter: ChromePainter, tmp_path: Path) -> None:
+    """글자는 가운데 16:9 띠 안 — 짧은 문구라 처음 크기(카드 폭의 16%)에서 띠보다 높아도 줄여서 넣는다 (D47).
 
-    Given: 1000자 제목 (400자는 줄이면 들어가 그대로 그린다)
+    Given: 짧은 두 줄 (처음 크기로 그리면 꼬리표가 띠 위로 나간다)
+    When: 그리면
+    Then: 띠 위쪽의 왼쪽 절반은 모두 바탕색 (장식 원은 오른쪽 아래)
+    """
+    out = tmp_path / "card.png"
+
+    painter.title_card(lines=("적금", "이자"), label="재테크", footnote="2026년 11월 기준", out=out)
+
+    pixels = matplotlib.image.imread(out)
+    band_top = round((1080 - 1080 * 9 / 16) / 2)
+    assert (pixels[:band_top, :540] == pixels[0, 0]).all()
+
+
+def test_overlong_line_is_refused_after_shrinking(painter: ChromePainter, tmp_path: Path) -> None:
+    """한 줄이 끝내 넘치면 잘린 대표 이미지로 저장하지 않고 멈춘다 — 넘침은 줄의 글자 폭으로 잰다.
+
+    Given: 40자 한 줄 (줄바꿈하지 않으므로 오른쪽으로 넘친다)
     When: 제목 카드를 그리면
     Then: RenderError
     """
     with pytest.raises(RenderError, match="넘칩니다"):
-        painter.title_card(title="가" * 1000, label="정책 정보", footnote="2026년 11월 기준", out=tmp_path / "c.png")
+        painter.title_card(
+            lines=("가" * 40, "나"), label="경제 지표", footnote="2026년 11월 기준", out=tmp_path / "c.png"
+        )
 
 
 def test_svg_is_rendered_only_after_check(painter: ChromePainter, tmp_path: Path) -> None:

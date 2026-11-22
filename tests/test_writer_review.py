@@ -92,7 +92,7 @@ def test_must_fix_fails_and_should_fix_is_shown_only() -> None:
     review = combine(["본문이 10자입니다"], apply_number_reviews([], []), factcheck, None, blocks=BLOCKS)
 
     assert len(review.failures) == 2
-    assert "제목 · 요약 · 태그" in review.failures[1]
+    assert "제목 · 썸네일 문구 · 요약 · 태그" in review.failures[1]
     assert len(review.should_fix) == 1
     assert review.notes == ()
 
