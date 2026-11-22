@@ -16,7 +16,7 @@ TITLE = "근로장려금 신청 정리"
 
 
 def _p(text: str) -> ParagraphBlock:
-    return ParagraphBlock(type="paragraph", text=text, align="left", source_ids=[])
+    return ParagraphBlock(type="paragraph", text=text, align="left", source_ids=[], emphasis=[])
 
 
 BLOCKS = [

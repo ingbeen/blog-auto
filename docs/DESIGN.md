@@ -247,7 +247,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
     ├── research.json                 열리지 않는 출처를 뺀 리서치 (작성 · 검증의 근거)
     ├── draft.json                    작성 단계 응답(파싱 결과)
     ├── draft-rewrite-1.json          재작성 응답 (있으면)
-    ├── gate.json                     구성 변주 · 리서치 시도(URL 확인 · 뺀 출처) · 검사 회차(실패 · should_fix · AI 가 넘긴 숫자 · 검증 응답) · 뺀 블록 · 실패 사유
+    ├── gate.json                     구성 변주 · 리서치 시도(URL 확인 · 뺀 출처) · 검사 회차(실패 · should_fix · AI 가 넘긴 숫자 · 검증 응답) · 뺀 블록 · 버린 강조 조각 · 실패 사유
     ├── post.json                     조립된 글 패키지 (임시저장 입력)
     ├── images/*.png                  제목 카드 · 차트 · 일러스트
     ├── images/block-N-illustration.svg  일러스트 원문 — 검사에 걸린 것도 남김 (D41)
@@ -346,6 +346,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 
 검사를 통과한 `PostDraft` + 일러스트 → `PostPackage`(`post.json`) (`writer/assemble.py`). 미리보기는 만들지 않는다 (D120). 모델은 `src/blog_auto/models.py` (§8).
 
+- 강조 (D125): 조립 직전 `writer/emphasis.py` 가 문단의 강조 조각을 고른다 — 그 문단의 한 줄 안에 그대로 있는 조각만, 한 문단에 하나, 글당 굵게 `emphasis_bold_max` · 강조색 `emphasis_accent_max`(조각 `emphasis_accent_chars_max` 자 이내), 넘으면 글 순서대로 앞의 것. 버린 조각은 `gate.json` 의 `emphasis_dropped` 에만 남기고 재작성하지 않는다 — 본문 글자는 바꾸지 않아 검사 · 저장 전 대조와 무관하다
 - 그리지 못한 일러스트 블록(검사 실패 · 호출 실패)은 빼고 조립한다 — 이미지 블록은 왼쪽 정렬 문단 바로 뒤에만 와서 빼도 블록 순서 규칙이 깨지지 않는다. 일러스트 블록의 대체 텍스트는 그림 쪽 설명으로 바꾼다
 - `images` 는 블록 번호(뺀 뒤의 번호) → PNG 상대 경로, 제목 카드는 `title_card`. 제목 카드는 본문 맨 앞의 첫 이미지라 에디터에서 「대표」가 된다(P11)
 - `sources` 는 블록이 가리킨 리서치 출처만(리서치 순서) — 본문에는 보이지 않는다(D35)
@@ -382,6 +383,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 - 블록 순서 규칙(`order_problems`)과 동작 계획이 한 모듈에 있다 — 07 검사의 `check_block_order` 가 이 규칙을 그대로 쓴다. 계획은 규칙이 받은 모양에서만 동작을 만들고, 규칙이 받는 짧은 배열(블록 10종 · 길이 4까지)은 모두 계획이 만들어진다는 것을 테스트가 고정한다 — 규칙만 넓히면 테스트가 「내부 불변조건 위반」으로 걸린다
 - 순서: 제목 → 본문 자리표시 → 제목 카드(첫 이미지 = 「대표」) → 블록마다 → 「AI 활용 설정」 모두 → 사진 설명들 → 이미지 · 스티커 가운데 정렬(D57). 임시저장은 동작 목록이 아니라 실행기의 따로 된 단계다 — 대조 · 세션 검사 · 사람 확인이 그 앞에 끼어야 해서
 - 입력 방식 (D63): HTML 붙여넣기(에디터의 숨은 입력 iframe 에 합성 `paste` 이벤트 — 시스템 클립보드는 쓰지 않음) · 소제목은 「문단 서식 변경」 → 「소제목」 · 가운데 정렬 뒤 새 문단은 Ctrl+⌥+L · 목록 · 인용구 · 에디터 표는 뒤 문단과, 구분선은 앞뒤 문단(또는 소제목)과 한 번에 붙여넣는다. 이미지 · 스티커는 앞 문단 뒤에 Enter 없이 들어가고 커서는 그 아래 빈 문단에 있다. 목록 항목 · 칸 · 인용구 안 줄바꿈은 `<br>`, 소제목은 키 입력이라 한 줄로
+- 문단 강조 (D125): 그 줄에서 조각이 처음 나오는 곳을 굵게 `<b>` · 강조색 `<b><span style="color:#D9381E">` 로 감싼다(한 블록에 조각마다 한 곳). `<b>` · 글자색이 붙여넣기에서 남는 것은 P6 에서 확인했고, 둘을 겹친 모양은 10b 수동 실행의 저장 화면으로 본다. 대조는 글자만 보므로 바뀌지 않는다. 사람이 고친 `post.json` 에서 조각이 본문에 없으면 감싸지 않는다
 - 빈 줄 (D100): 블록 사이에 빈 문단 하나(붙여넣기 안 `<p><br></p>`, 소제목 앞은 Enter). 블록 안 줄은 붙인다. 이미지 · 스티커 앞뒤와 「구분선 → 소제목」 사이에는 넣지 않는다(에디터가 지움). 「소제목 → 에디터 표」 사이에도 넣지 않는다(D117 — 소제목과 표가 떨어져 보임). 그림으로 끝나면 커서가 있던 빈 문단 하나가 남는다
 - 캡션 (D101): 에디터 표는 표 바로 아래 회색 문단, 차트 · 일러스트는 사진 설명 칸
 - 「AI 활용 설정」 (D41): 일러스트만 켠다. 화면 밖 이미지의 토글은 `visibility:hidden` 이고 본문에 커서가 있는 동안에도 숨어 있어 — 그 이미지를 화면 가운데로 스크롤하고 마우스를 올린 뒤 좁은 가드로 누른다. 켜짐 표시는 토글 버튼의 `se-is-selected`(묶음 div 의 것은 선택된 컴포넌트에도 붙음)
@@ -515,7 +517,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 | --- | --- | --- |
 | `SelectResult` | 선정 응답 | 후보 id 로 돌려받는다(D95). 제외 사유는 코드(`policy` · `recent_duplicate` · `similar_to_selected` · `hard_to_verify`) + 짧은 메모 |
 | `Research` (`Source` · `Fact`) | 리서치 응답 | `Fact.as_of` 는 그 정보의 기준일 — 바뀌는 정보는 필수(프롬프트). `conflicts` 의 숫자는 바로잡는 문장에 쓸 수 있고 `unverified` 는 본문에 넣지 않는 것이 기본(D38) |
-| `Block` 9종 · `PostDraft` | 작성 · 재작성 응답 | 블록은 **판별 유니온이 아니라 일반 유니온(anyOf)** — `Field(discriminator=)` 는 스키마에 discriminator 키워드를 넣어 CLI 가 「strict mode: unknown keyword」로 거부한다(`[실측] 2026-11-18` P11). `PostDraft` 에는 출처 목록이 없다 — 블록의 `source_ids` 가 리서치 출처 id 를 가리킨다(D39). 블록마다 `text_lines()` 가 독자가 읽는 글자(이미지 표 칸 · 캡션 포함)를 주고 검사들이 이것을 본다 |
+| `Block` 9종 · `PostDraft` | 작성 · 재작성 응답 | 블록은 **판별 유니온이 아니라 일반 유니온(anyOf)** — `Field(discriminator=)` 는 스키마에 discriminator 키워드를 넣어 CLI 가 「strict mode: unknown keyword」로 거부한다(`[실측] 2026-11-18` P11). `PostDraft` 에는 출처 목록이 없다 — 블록의 `source_ids` 가 리서치 출처 id 를 가리킨다(D39). 블록마다 `text_lines()` 가 독자가 읽는 글자(표 칸 · 캡션 포함)를 주고 검사들이 이것을 본다. 문단의 `emphasis`(강조 조각, D125)는 응답 스키마에서 필수이고, 칸이 없는 옛 문단은 빈 강조로 읽는다 |
 | `FactCheck` (`Finding` · `NumberReview`) | 검증 응답 | `block_index` 는 넘겨 준 번호, 제목 · 요약 · 태그면 -1. `number_reviews` 는 넘겨 준 숫자 id 마다 `unsupported` · `idiom` · `structure` — 스크립트는 뒤 둘만 통과로 받는다(D38). 판정은 `verdict` 가 아니라 `must_fix` 개수로 한다 |
 | `Illustration` | 일러스트 응답 | `alt` 가 일러스트 블록의 대체 텍스트를 대신한다 |
 | `PostPackage` | 조립 결과 · 임시저장 입력 | `PostDraft` + 블록이 가리킨 출처 · 키워드 · 형식 · 검색 의도 · 말투 · 구성 변주 · `images`(블록 번호 → PNG, 제목 카드는 `title_card`) · 만든 시각. 썸네일 문구(`thumbnail_lines`)가 생기기 전의 패키지는 빈 목록으로 읽는다 — 대표 이미지는 이미 그려져 있다 |

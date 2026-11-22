@@ -74,7 +74,7 @@ def _package(title: str, blocks: list[Any] | None = None, images: dict[str, str]
         thumbnail_lines=["가", "나"],
         tags=[],
         summary="s",
-        blocks=blocks or [ParagraphBlock(type="paragraph", text="본문", align="left", source_ids=[])],
+        blocks=blocks or [ParagraphBlock(type="paragraph", text="본문", align="left", source_ids=[], emphasis=[])],
         sources=[],
         keyword="k",
         format="policy",
@@ -589,7 +589,7 @@ def test_package_outside_runs_has_no_post(settings: Settings, db: sqlite3.Connec
             _package(
                 "t",
                 [
-                    ParagraphBlock(type="paragraph", text="앞", align="left", source_ids=[]),
+                    ParagraphBlock(type="paragraph", text="앞", align="left", source_ids=[], emphasis=[]),
                     ImageBlock(type="image", kind="illustration", spec="s", alt="a", caption=None),
                 ],
             ),
@@ -598,7 +598,7 @@ def test_package_outside_runs_has_no_post(settings: Settings, db: sqlite3.Connec
         ),
         (_package("t", [HeadingBlock(type="heading", text="소제목")]), True, "첫 블록은 문단"),
         (
-            _package("t", [ParagraphBlock(type="paragraph", text=" ", align="left", source_ids=[])]),
+            _package("t", [ParagraphBlock(type="paragraph", text=" ", align="left", source_ids=[], emphasis=[])]),
             True,
             "글자가 없습니다",
         ),

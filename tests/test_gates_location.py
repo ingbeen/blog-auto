@@ -9,7 +9,7 @@ from blog_auto.models import HeadingBlock, ParagraphBlock, StickerBlock
 
 
 def _p(text: str) -> ParagraphBlock:
-    return ParagraphBlock(type="paragraph", text=text, align="left", source_ids=[])
+    return ParagraphBlock(type="paragraph", text=text, align="left", source_ids=[], emphasis=[])
 
 
 def _h(text: str) -> HeadingBlock:

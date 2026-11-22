@@ -14,6 +14,7 @@ from blog_auto.models import (
     Block,
     DisclaimerBlock,
     DividerBlock,
+    Emphasis,
     HeadingBlock,
     ImageBlock,
     ListBlock,
@@ -28,6 +29,8 @@ TITLE_CARD_KEY = "title_card"
 BLANK = "<p><br></p>"
 # 에디터 표에는 캡션 칸이 없어 표 바로 아래 회색 문단으로 (D101)
 CAPTION_STYLE = "color:#777777"
+# 본문 강조색 — 흰 바탕 명암비 4.63:1 (D125). 굵게와 함께 쓴다
+ACCENT_STYLE = "color:#D9381E"
 # 셀마다 테두리 inline style 이 있어야 테두리가 보인다 (P6)
 TABLE_BORDER = "border:1px solid #333"
 
@@ -395,5 +398,27 @@ def _paragraph_html(block: Block, pasted: list[str]) -> str:
     style = ' style="text-align:center"' if center else ""
     lines = block.text_lines()
     pasted += lines
+    marks = _marks(lines, block.emphasis if isinstance(block, ParagraphBlock) else ())
     # 블록 안의 줄은 빈 줄 없이 붙인다 (D100)
-    return "".join(f"<p{style}>{html.escape(line)}</p>" for line in lines)
+    return "".join(f"<p{style}>{_line_html(line, marks.get(number))}</p>" for number, line in enumerate(lines))
+
+
+def _marks(lines: Sequence[str], emphasis: Sequence[Emphasis]) -> dict[int, Emphasis]:
+    """줄 번호 → 감쌀 조각. 조각마다 처음 나오는 줄 하나, 한 줄에 하나.
+    본문에 없는 조각은 감싸지 않는다 — 사람이 고친 post.json."""
+    marks: dict[int, Emphasis] = {}
+    for item in emphasis:
+        number = next((n for n, line in enumerate(lines) if item.text and item.text in line), None)
+        if number is not None and number not in marks:
+            marks[number] = item
+    return marks
+
+
+def _line_html(line: str, item: Emphasis | None) -> str:
+    if item is None:
+        return html.escape(line)
+    before, _, after = line.partition(item.text)
+    inner = html.escape(item.text)
+    if item.style == "accent":
+        inner = f'<span style="{ACCENT_STYLE}">{inner}</span>'
+    return f"{html.escape(before)}<b>{inner}</b>{html.escape(after)}"

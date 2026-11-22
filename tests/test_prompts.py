@@ -63,7 +63,7 @@ DRAFT = PostDraft(
     thumbnail_lines=["가", "나"],
     tags=[],
     summary="s",
-    blocks=[ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[])],
+    blocks=[ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])],
 )
 STYLE = Style(tone="default", tone_md="말투", format_pack="default", sticker_emotions=())
 
@@ -105,6 +105,9 @@ def _builders() -> dict[str, dict[str, Any]]:
             line_chars_max=50,
             block_lines_max=5,
             thumbnail_line_chars_max=10,
+            emphasis_bold_max=5,
+            emphasis_accent_max=2,
+            emphasis_accent_chars_max=25,
         ),
         "factcheck.md": factcheck_variables(
             today=TODAY,

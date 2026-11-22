@@ -24,6 +24,7 @@ from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.models import (
     DisclaimerBlock,
+    Emphasis,
     Fact,
     FactCheck,
     Finding,
@@ -171,10 +172,14 @@ def _draft(
     first: str = "근로장려금은 일하는 가구를 돕는 제도예요. 최대 330만 원까지 받을 수 있어요.", *, finance: bool = False
 ) -> PostDraft:
     blocks: list[Any] = [
-        ParagraphBlock(type="paragraph", text=first, align="left", source_ids=["s1"]),
+        ParagraphBlock(type="paragraph", text=first, align="left", source_ids=["s1"], emphasis=[]),
         HeadingBlock(type="heading", text="신청 기간"),
-        ParagraphBlock(type="paragraph", text="정기 신청은 5월 1일부터 31일까지예요.", align="left", source_ids=["s2"]),
-        ParagraphBlock(type="paragraph", text="2026년 11월 기준으로 정리했어요.", align="left", source_ids=[]),
+        ParagraphBlock(
+            type="paragraph", text="정기 신청은 5월 1일부터 31일까지예요.", align="left", source_ids=["s2"], emphasis=[]
+        ),
+        ParagraphBlock(
+            type="paragraph", text="2026년 11월 기준으로 정리했어요.", align="left", source_ids=[], emphasis=[]
+        ),
     ]
     if finance:
         blocks.append(DisclaimerBlock(type="disclaimer", text="특정 상품의 가입을 권유하지 않습니다."))
@@ -798,6 +803,38 @@ def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
     )
     assert not (outcome.posts[0].post_dir / "preview.html").exists()
     assert painter.closed
+
+
+def test_emphasis_is_kept_in_package_and_dropped_ones_are_recorded(settings: Settings) -> None:
+    """맞는 강조 조각은 글 패키지에 남고, 맞지 않는 조각은 재작성 없이 빼고 gate.json 에 남긴다 (D125).
+
+    Given: 첫 문단에 본문에 있는 굵게 조각, 셋째 문단에 본문에 없는 강조색 조각
+    When: blog write --pick 1
+    Then: 재작성 없이 DRAFTED, 패키지 첫 문단에 굵게가 남고 셋째 문단은 비고, gate.json 의 emphasis_dropped 1개
+    """
+    draft = _draft()
+    blocks = list(draft.blocks)
+    blocks[0] = blocks[0].model_copy(update={"emphasis": [Emphasis(text="330만 원", style="bold")]})
+    blocks[2] = blocks[2].model_copy(update={"emphasis": [Emphasis(text="6월 30일", style="accent")]})
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [draft.model_copy(update={"blocks": blocks})],
+            "FACTCHECK": [PASS],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    package = _package(outcome)
+    gate = json.loads((post.post_dir / "gate.json").read_text(encoding="utf-8"))
+    first, third = package.blocks[0], package.blocks[2]
+    assert (post.status, post.rewrites) == ("DRAFTED", 0)
+    assert isinstance(first, ParagraphBlock) and first.emphasis == [Emphasis(text="330만 원", style="bold")]
+    assert isinstance(third, ParagraphBlock) and third.emphasis == []
+    assert len(gate["emphasis_dropped"]) == 1
 
 
 def test_illustration_is_drawn_with_its_own_alt(settings: Settings) -> None:

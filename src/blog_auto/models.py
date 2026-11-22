@@ -56,11 +56,25 @@ class HeadingBlock(BaseModel):
         return _lines(self.text)
 
 
+class Emphasis(BaseModel):
+    text: str  # 그 문단의 한 줄 안에 그대로 있는 조각
+    style: Literal["bold", "accent"]  # accent = 굵게 + 강조색 (D125)
+
+
 class ParagraphBlock(BaseModel):
     type: Literal["paragraph"]
     text: str  # \n 은 새 문단
     align: Literal["left", "center"]
     source_ids: list[str]
+    emphasis: list[Emphasis]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _paragraph_before_emphasis(cls, data: Any) -> Any:
+        # D125 전의 글 패키지 문단 — 강조 없이 읽는다
+        if isinstance(data, dict) and data.get("type") == "paragraph" and "emphasis" not in data:
+            return {**data, "emphasis": []}
+        return data
 
     def text_lines(self) -> list[str]:
         return _lines(self.text)

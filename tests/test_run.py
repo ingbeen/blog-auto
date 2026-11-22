@@ -205,10 +205,16 @@ DRAFT = PostDraft(
     summary="근로장려금 신청 방법을 정리했어요.",
     blocks=[
         ParagraphBlock(
-            type="paragraph", text="근로장려금은 최대 330만 원까지 받을 수 있어요.", align="left", source_ids=["s1"]
+            type="paragraph",
+            text="근로장려금은 최대 330만 원까지 받을 수 있어요.",
+            align="left",
+            source_ids=["s1"],
+            emphasis=[],
         ),
         HeadingBlock(type="heading", text="신청 방법"),
-        ParagraphBlock(type="paragraph", text="홈택스에서 신청할 수 있어요.", align="left", source_ids=["s2"]),
+        ParagraphBlock(
+            type="paragraph", text="홈택스에서 신청할 수 있어요.", align="left", source_ids=["s2"], emphasis=[]
+        ),
     ],
 )
 PASS = FactCheck(findings=[], number_reviews=[], verdict="pass")

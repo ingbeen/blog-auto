@@ -65,7 +65,7 @@ def _draft(*blocks: ParagraphBlock | HeadingBlock) -> PostDraft:
 
 
 def _paragraph(text: str, *source_ids: str) -> ParagraphBlock:
-    return ParagraphBlock(type="paragraph", text=text, align="left", source_ids=list(source_ids))
+    return ParagraphBlock(type="paragraph", text=text, align="left", source_ids=list(source_ids), emphasis=[])
 
 
 def test_block_source_ids_must_point_to_research_sources() -> None:

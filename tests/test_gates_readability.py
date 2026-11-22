@@ -7,7 +7,7 @@ from blog_auto.models import DisclaimerBlock, HeadingBlock, ListBlock, Paragraph
 
 
 def _p(text: str) -> ParagraphBlock:
-    return ParagraphBlock(type="paragraph", text=text, align="left", source_ids=[])
+    return ParagraphBlock(type="paragraph", text=text, align="left", source_ids=[], emphasis=[])
 
 
 def test_line_over_limit_is_noted_with_heading_length_and_quote() -> None:

@@ -27,7 +27,7 @@ def _research(*claims: str, **fields: Any) -> Research:
 
 def _draft(*paragraphs: str, title: str = "제목", heading: str | None = None, **fields: Any) -> PostDraft:
     blocks: list[Any] = [
-        ParagraphBlock(type="paragraph", text=text, align="left", source_ids=["s1"]) for text in paragraphs
+        ParagraphBlock(type="paragraph", text=text, align="left", source_ids=["s1"], emphasis=[]) for text in paragraphs
     ]
     if heading is not None:
         blocks.insert(1, HeadingBlock(type="heading", text=heading))

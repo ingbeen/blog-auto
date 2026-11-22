@@ -82,6 +82,19 @@ def test_blocks_validate_into_their_own_type() -> None:
     ]
 
 
+def test_paragraph_emphasis_is_required_in_the_response_but_old_paragraphs_load() -> None:
+    """작성 응답 스키마에서 문단의 emphasis 는 필수다 — 그래도 D125 전의 문단(칸 없음)은 빈 강조로 읽힌다.
+
+    Given: 문단 모델의 스키마, emphasis 칸이 없는 문단
+    When: 스키마의 필수 칸을 보고 문단을 읽으면
+    Then: emphasis 가 필수이고, 읽은 문단의 강조는 비어 있다
+    """
+    old = {"type": "paragraph", "text": "문단", "align": "left", "source_ids": []}
+
+    assert "emphasis" in ParagraphBlock.model_json_schema()["required"]
+    assert ParagraphBlock.model_validate(old).emphasis == []
+
+
 def test_old_package_without_thumbnail_still_loads() -> None:
     """경계: 썸네일 문구가 생기기 전(D127)의 글 패키지도 읽힌다 — 대표 이미지는 이미 그려져 있어 다시 저장할 수 있다.
 
@@ -140,7 +153,7 @@ def test_text_lines_are_what_a_reader_sees() -> None:
     When: text_lines 를 보면
     Then: 정리된 줄들
     """
-    paragraph = ParagraphBlock(type="paragraph", text="첫 줄\n\n  둘째   줄 ", align="left", source_ids=[])
+    paragraph = ParagraphBlock(type="paragraph", text="첫 줄\n\n  둘째   줄 ", align="left", source_ids=[], emphasis=[])
     table = TableBlock(type="table", headers=["항목", "값"], rows=[["금리", "3%"]], caption="기준", source_ids=[])
     image = ImageBlock(type="image", kind="illustration", spec="그릴 내용", alt="대체", caption=None)
 

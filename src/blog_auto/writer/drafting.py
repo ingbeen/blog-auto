@@ -158,6 +158,9 @@ def write_variables(
     line_chars_max: int,
     block_lines_max: int,
     thumbnail_line_chars_max: int,
+    emphasis_bold_max: int,
+    emphasis_accent_max: int,
+    emphasis_accent_chars_max: int,
     rewrite_feedback: Sequence[str] = (),
     previous: PostDraft | None = None,
 ) -> dict[str, Any]:
@@ -180,6 +183,9 @@ def write_variables(
         "line_chars_max": line_chars_max,
         "block_lines_max": block_lines_max,
         "thumbnail_line_chars_max": thumbnail_line_chars_max,
+        "emphasis_bold_max": emphasis_bold_max,
+        "emphasis_accent_max": emphasis_accent_max,
+        "emphasis_accent_chars_max": emphasis_accent_chars_max,
         "rewrite_feedback": "\n".join(f"- {reason}" for reason in rewrite_feedback),
         "previous_draft_json": "" if previous is None else previous.model_dump_json(indent=2),
     }

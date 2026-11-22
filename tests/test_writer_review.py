@@ -9,9 +9,9 @@ from blog_auto.writer.research import drop_dead_sources
 from blog_auto.writer.review import KIND_LABELS, apply_number_reviews, combine, number_ids
 
 BLOCKS: list[Any] = [
-    ParagraphBlock(type="paragraph", text="도입", align="left", source_ids=[]),
+    ParagraphBlock(type="paragraph", text="도입", align="left", source_ids=[], emphasis=[]),
     HeadingBlock(type="heading", text="누가 받나요"),
-    ParagraphBlock(type="paragraph", text="모두 받습니다", align="left", source_ids=[]),
+    ParagraphBlock(type="paragraph", text="모두 받습니다", align="left", source_ids=[], emphasis=[]),
 ]
 
 FLAGGED = number_ids(

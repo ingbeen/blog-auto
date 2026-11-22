@@ -49,6 +49,18 @@ def _p(text: str = "문단", align: str = "left") -> ParagraphBlock:
     return ParagraphBlock.model_validate({"type": "paragraph", "text": text, "align": align, "source_ids": []})
 
 
+def _em(text: str, phrase: str, style: str) -> ParagraphBlock:
+    return ParagraphBlock.model_validate(
+        {
+            "type": "paragraph",
+            "text": text,
+            "align": "left",
+            "source_ids": [],
+            "emphasis": [{"text": phrase, "style": style}],
+        }
+    )
+
+
 def _h(text: str = "소제목") -> HeadingBlock:
     return HeadingBlock(type="heading", text=text)
 
@@ -258,6 +270,36 @@ def test_skipped_sticker_plans_as_if_it_was_never_there() -> None:
     assert absent.expected is not None
     assert skipped.expected.lines == absent.expected.lines
     assert skipped.expected.blanks == absent.expected.blanks
+
+
+@pytest.mark.parametrize(
+    ("block", "expected"),
+    [
+        (_em("신청은 5월 1일부터예요.", "5월 1일부터", "bold"), "<p>신청은 <b>5월 1일부터</b>예요.</p>"),
+        (
+            _em("늦으면 못 받아요.", "못 받아요", "accent"),
+            '<p>늦으면 <b><span style="color:#D9381E">못 받아요</span></b>.</p>',
+        ),
+        (_em("소득 A<B 인 가구", "A<B", "bold"), "<p>소득 <b>A&lt;B</b> 인 가구</p>"),
+        (_em("30일\n다시 30일", "30일", "bold"), "<p><b>30일</b></p><p>다시 30일</p>"),
+        (_em("30일까지", "31일", "bold"), "<p>30일까지</p>"),
+    ],
+    ids=["bold", "accent", "escaped", "first_line_only", "not_in_text"],
+)
+def test_emphasis_is_pasted_as_bold_or_accent(block: ParagraphBlock, expected: str) -> None:
+    """강조는 붙여넣기 HTML 에서 굵게 · 굵게 + 강조색으로 감싼다 — 본문 대조 줄은 강조 없는 글과 같다 (D125 · P6).
+
+    Given: 굵게 · 강조색 · 꺾쇠가 든 조각 · 두 줄에 나오는 조각 · 본문에 없는 조각(사람이 고친 post.json)
+    When: 계획하면
+    Then: 첫 붙여넣기가 기대한 문단 HTML, 대조 기준의 줄은 강조를 뺀 같은 글과 같다
+    """
+    plain = ParagraphBlock.model_validate(block.model_dump() | {"emphasis": []})
+
+    plan = plan_editor(TITLE, [block])
+
+    paste = next(action for action in plan.actions if isinstance(action, PasteHtml))
+    assert paste.html == expected
+    assert plan.expected == plan_editor(TITLE, [plain]).expected
 
 
 def test_empty_post_has_only_title_and_title_card() -> None:

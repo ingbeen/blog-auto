@@ -55,6 +55,7 @@ from blog_auto.writer.drafting import (
     pick_variation,
     write_variables,
 )
+from blog_auto.writer.emphasis import EmphasisLimits, accept_emphasis
 from blog_auto.writer.recent import RecentText, patterns_md
 from blog_auto.writer.research import STEP_RESEARCH, drop_dead_sources, research_variables
 from blog_auto.writer.review import (
@@ -121,6 +122,7 @@ class _Record:
     research: list[dict[str, Any]] = field(default_factory=list)
     rounds: list[dict[str, Any]] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
+    emphasis_dropped: list[str] = field(default_factory=list)
     failure: str | None = None
 
 
@@ -243,6 +245,9 @@ class _PostFlow:
                 line_chars_max=run.settings.writer.line_chars_max,
                 block_lines_max=run.settings.writer.block_lines_max,
                 thumbnail_line_chars_max=run.settings.writer.thumbnail_line_chars_max,
+                emphasis_bold_max=run.settings.writer.emphasis_bold_max,
+                emphasis_accent_max=run.settings.writer.emphasis_accent_max,
+                emphasis_accent_chars_max=run.settings.writer.emphasis_accent_chars_max,
                 rewrite_feedback=feedback,
                 previous=previous,
             )
@@ -338,6 +343,10 @@ class _PostFlow:
     def _package(self, draft: PostDraft, review: Review, research: Research) -> None:
         run, pick = self._run, self._pick
         draft, svgs, omitted = self._illustrate(draft)
+        writer = run.settings.writer
+        limits = EmphasisLimits(writer.emphasis_bold_max, writer.emphasis_accent_max, writer.emphasis_accent_chars_max)
+        blocks, self._record.emphasis_dropped = accept_emphasis(draft.blocks, limits)
+        draft = draft.model_copy(update={"blocks": blocks})
         assembled = assemble(
             draft,
             research=research,
@@ -443,6 +452,7 @@ class _PostFlow:
                 "research": self._record.research,
                 "rounds": self._record.rounds,
                 "omitted": self._record.omitted,
+                "emphasis_dropped": self._record.emphasis_dropped,
                 "failure": self._record.failure,
             },
         )

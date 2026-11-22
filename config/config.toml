@@ -172,6 +172,9 @@ illustration_max = 1
 line_chars_max = 50                             # 문단 한 줄(공백 포함) 상한 — 모바일 두 줄. 넘으면 알림만 (D56)
 block_lines_max = 5                             # 문단 블록 하나의 줄 수 상한 — 넘으면 알림만 (D56)
 thumbnail_line_chars_max = 10                   # 대표 이미지 썸네일 문구 한 줄(공백 포함) 상한 — 넘으면 재작성 (D127). 10자면 글자가 카드 폭의 11.7% 이상
+emphasis_bold_max = 5                           # 본문 강조 — 굵게는 글당 이만큼(한 줄 안의 조각). 넘는 조각은 버린다 (D125)
+emphasis_accent_max = 2                         # 강조색(굵게 + 색)은 글당 이만큼 — 글에서 가장 중요한 한두 곳
+emphasis_accent_chars_max = 25                  # 강조색 조각 글자 수 상한(공백 포함)
 official_domains = [                            # 도메인 경계로 판정 — 정확히 같거나 .<도메인> 으로 끝남
     ".go.kr", "korea.kr", "bok.or.kr", "fss.or.kr", "kdic.or.kr",
     "nps.or.kr", "nhis.or.kr", "kosis.kr", "kinfa.or.kr",

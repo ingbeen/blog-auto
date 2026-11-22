@@ -15,6 +15,8 @@
   line_chars_max    문단 한 줄(공백 포함) 상한 — 모바일 두 줄
   block_lines_max   문단 블록 하나의 줄 수 상한
   thumbnail_line_chars_max  썸네일 문구 한 줄(공백 포함) 상한
+  emphasis_bold_max, emphasis_accent_max   글 전체의 굵게 · 강조색 조각 상한
+  emphasis_accent_chars_max  강조색 조각 하나의 글자 수 상한
   rewrite_feedback  (재작성일 때만) 검사 · 검증에 걸린 사유 목록, 아니면 빈 글자
   previous_draft_json  (재작성일 때만) 고칠 앞 초안 (PostDraft), 아니면 빈 글자
 출력: PostDraft
@@ -94,14 +96,24 @@
 | 블록 | 쓰는 법 |
 | --- | --- |
 | `heading` | 소제목 |
-| `paragraph` | 문단 하나. `\n` 은 같은 문단 안의 줄바꿈. 필요하면 `align: "center"` |
+| `paragraph` | 문단 하나. `\n` 은 같은 문단 안의 줄바꿈. 필요하면 `align: "center"`. `emphasis` 는 아래 「강조」 — 없으면 빈 목록 |
 | `list` | 절차·조건 나열 |
 | `table` | 비교·요약 (에디터 표) |
-| `quote` | 공식 안내 문구를 짧게 인용할 때만 (`source_ids` 필수, 한 문장 이내). 앞뒤 문장에서 어느 기관의 안내인지 밝힌다 |
+| `quote` | 두 가지로만 쓴다. ① 공식 안내 문구를 짧게 인용 (`source_ids` 필수, 한 문장 이내) — 앞뒤 문장에서 어느 기관의 안내인지 밝힌다 ② 글의 핵심을 짧게 짚는 한 줄 — **글당 하나**, 첫 문단 바로 뒤 도입부 근처, 숫자가 있으면 `source_ids` |
 | `divider` | 큰 흐름이 바뀌는 곳 |
 | `image` | `kind: "chart"` 는 아래 차트 데이터가 글과 직접 관련 있을 때만 — `spec` 에 목록의 `series_id` 그대로. `kind: "illustration"` 은 그림이 이해를 크게 돕는 자리에만, 최대 {{ illustration_max }}개 — `spec` 에 그릴 내용 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지). 제목 카드는 프로그램이 넣는다 |
 | `sticker` | `emotion` 은 {{ sticker_emotions }} 중에서만. 비어 있으면 쓰지 않는다 |
 | `disclaimer` | finance 형식은 마지막에 필수 |
+
+### 강조 — 중요한 곳만
+
+문단(`paragraph`)의 `emphasis` 에 강조할 조각을 적는다. 본문 글자는 바꾸지 않는다.
+
+- `text` 는 그 문단의 **한 줄 안에 그대로 있는 글자** (줄을 넘지 않게, 띄어쓰기까지 같게)
+- `style` 은 `bold`(굵게) 또는 `accent`(굵게 + 강조색)
+- 굵게는 글 전체에 최대 {{ emphasis_bold_max }}곳 — 핵심 숫자 · 날짜 · 마감 · 대상처럼 독자가 꼭 봐야 할 것만. 마무리의 요약 한 문장을 통째로 굵게 해도 된다
+- 강조색은 글 전체에 최대 {{ emphasis_accent_max }}곳, 조각 하나 {{ emphasis_accent_chars_max }}자 이내 — 글에서 가장 중요한 한두 가지(놓치면 손해인 기한 · 금액)
+- 한 문단에 조각 하나. 소제목 · 표 · 목록 · 고지문에는 넣지 않는다. 강조가 많으면 아무것도 눈에 띄지 않는다 — 애매하면 넣지 않는다
 
 블록을 놓는 순서 — 에디터로 옮길 때 필요하다:
 
