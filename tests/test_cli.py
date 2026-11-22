@@ -1,6 +1,6 @@
 """`blog` 명령 — doctor 는 점검 결과대로 종료 코드를 내고, chrome login 은 전용 프로필 크롬을 연다.
 trends 는 DB 의 후보를 보여 주고, db export 는 파일을 쓰고, collect 는 빠진 키를 알려 주고,
-write 는 잘못된 옵션을 거부하고 결과(미리보기 · 검토 · 사용량 · 임시저장)를 보여 주고,
+write 는 잘못된 옵션을 거부하고 결과(검토 · 사용량 · 임시저장)를 보여 주고,
 save 는 글 패키지 하나를 임시저장하고, style extract 는 잘못된 옵션을 거부한다."""
 
 import json
@@ -264,18 +264,15 @@ def test_write_refuses_bad_options_before_running(
     assert message in result.output
 
 
-def test_write_prints_preview_review_and_usage(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """결과에 미리보기 경로 · 사람이 볼 검증 항목 · 단계별 사용량(사용률은 %)이 나오고 종료 코드는 실행 결과다.
+def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """결과에 사람이 볼 검증 항목 · 단계별 사용량(사용률은 %)이 나오고 종료 코드는 실행 결과다.
 
-    Given: 글 1편이 DRAFTED 인 실행 결과 (미리보기 파일 있음), 단계 호출 2번
+    Given: 글 1편이 DRAFTED 인 실행 결과, 단계 호출 2번
     When: blog write --keyword 근로장려금 --format policy --no-save
-    Then: 종료 코드 0, 요청이 그대로 넘어감, 출력에 미리보기 경로 · [검토] 항목 · 「21% · 44%」
+    Then: 종료 코드 0, 요청이 그대로 넘어감, 출력에 [검토] 항목 · 「21% · 44%」
     """
     post_dir = tmp_path / "runs" / "20261118-0900-abcd" / "post-01-k7"
     post_dir.mkdir(parents=True)
-    (post_dir / "preview.html").write_text("<html></html>", encoding="utf-8")
     post = PostOutcome(
         number=1,
         keyword="근로장려금",
@@ -310,7 +307,6 @@ def test_write_prints_preview_review_and_usage(
 
     assert result.exit_code == 0
     assert received == [WriteRequest(keyword="근로장려금", pick=1, fmt="policy", tone=None, save=False)]
-    assert str(post_dir / "preview.html") in result.output.replace("\n", "")
     assert "[검토] [검증 · misleading]" in result.output
     assert "21% · 44%" in result.output
 

@@ -97,11 +97,9 @@ class TableBlock(BaseModel):
     headers: list[str]
     rows: list[list[str]]
     caption: str | None
-    render: Literal["native", "image"]  # native = 에디터 표 (D45)
     source_ids: list[str]
 
     def text_lines(self) -> list[str]:
-        # 이미지 표도 독자가 읽는 글자다
         return _lines(*self.headers, *(cell for row in self.rows for cell in row), self.caption or "")
 
 

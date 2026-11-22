@@ -285,7 +285,7 @@ def test_caption_table_link_and_sticker(extracted: dict[str, Any]) -> None:
 
 
 def test_font_facts_are_read(extracted: dict[str, Any]) -> None:
-    """첫 글자 줄의 글꼴 크기 · 줄 간격 · 문단 폭 — 미리보기를 이 값에 맞춘다 (D37).
+    """첫 글자 줄의 글꼴 크기 · 줄 간격 · 문단 폭 — 가독성 수치(D56)의 근거로 잰다 (P13).
 
     Given: 17px · 줄 간격 1.8 · 폭 335px 인 합성 글 화면
     When: 추출 JS 를 돌리면

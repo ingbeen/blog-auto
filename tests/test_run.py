@@ -35,7 +35,6 @@ from blog_auto.models import (
     Research,
     SelectResult,
     Source,
-    TableBlock,
 )
 from blog_auto.notify.telegram import NotifyError
 from blog_auto.publisher.save import DriverResult, PostDriver, SaveStop, SaveTarget
@@ -89,9 +88,6 @@ class FakePainter:
     """크롬 · matplotlib 대신 작은 PNG 표시만 쓴다."""
 
     def title_card(self, *, title: str, label: str, footnote: str, out: Path) -> None:
-        self._png(out)
-
-    def table(self, block: TableBlock, out: Path) -> None:
         self._png(out)
 
     def chart(self, series_id: str, out: Path) -> None:

@@ -48,6 +48,7 @@ from blog_auto.schedule import status as schedule_status
 from blog_auto.style.command import ExtractRequest, run_analyze, run_extract, run_sticker_check
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
 from blog_auto.writer.drafting import STYLE_PACKS_DIR
+from blog_auto.writer.rewrite import RewriteSourceError, load_rewrite_source, run_rewrite
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 chrome_app = typer.Typer(no_args_is_help=True, help="블로그 전용 크롬 프로필")
@@ -182,7 +183,7 @@ def write(
     tone: Annotated[str | None, typer.Option(help="말투 팩 이름 — style_packs/<이름>/ (없으면 설정값)")] = None,
     no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않고 글 패키지만 만든다")] = False,
 ) -> None:
-    """글 패키지(post.json · preview.html · 이미지)를 만들고, 다 쓴 뒤 한 번에 임시저장한다 (--no-save 면 저장 안 함).
+    """글 패키지(post.json · 이미지)를 만들고, 다 쓴 뒤 한 번에 임시저장한다 (--no-save 면 저장 안 함).
 
     결과는 runs/<RUN_KEY>/post-NN-k<ID>/ 에, 임시저장 화면은 그 아래 save/<시각>/ 에 남는다.
     """
@@ -205,6 +206,29 @@ def write(
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_write(settings, request, trigger_type="MANUAL")
     except (ConfigError, DatabaseError, LockError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    _print_write(console, outcome)
+    raise typer.Exit(code=outcome.exit_code)
+
+
+@app.command()
+def rewrite(
+    post_dir: Annotated[Path, typer.Option("--post-dir", help="다시 쓸 글 폴더 — post.json · research.json 이 있음")],
+    tone: Annotated[str | None, typer.Option(help="말투 팩 이름 — style_packs/<이름>/ (없으면 설정값)")] = None,
+    no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않고 글 패키지만 만든다")] = False,
+) -> None:
+    """글 폴더에 남은 선정 · 리서치로 작성부터 다시 하고, 다 쓴 뒤 임시저장한다 (--no-save 면 저장 안 함).
+
+    리서치를 다시 하지 않아 사용량을 아낀다 — 말투 · 구성을 다시 볼 때. 결과는 새 실행 폴더에 남는다.
+    """
+    console = Console()
+    try:
+        settings = load_settings()
+        source = load_rewrite_source(post_dir, settings.paths.runs_dir)
+        with run_lock(lock_path(settings.paths.home_dir)):
+            outcome = run_rewrite(settings, source, tone=tone, save=not no_save)
+    except (ConfigError, RewriteSourceError, DatabaseError, LockError) as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
     _print_write(console, outcome)
@@ -237,9 +261,6 @@ def _print_write(console: Console, outcome: WriteOutcome) -> None:
         )
     console.print(posts)
     for post in outcome.posts:
-        preview = post.post_dir / "preview.html"
-        if preview.is_file():
-            console.print(Text(f"미리보기 {post.number}: {preview}"))
         for item in post.should_fix:
             console.print(Text(f"  [검토] {item}"))
         for item in post.notes:
@@ -292,7 +313,7 @@ def _print_saves(console: Console, report: SaveReport) -> None:
     if report.error is not None:
         console.print(Text(f"[브라우저] {report.error}"))
     if any(saved.result == "SAVED" for saved in report.outcomes):
-        console.print("발행은 사람이 합니다 — 태그 · 카테고리는 발행 창에서 넣으세요 (미리보기의 태그)")
+        console.print("발행은 사람이 합니다 — 태그 · 카테고리는 발행 창에서 넣으세요 (태그는 글 폴더의 post.json)")
 
 
 @app.command()

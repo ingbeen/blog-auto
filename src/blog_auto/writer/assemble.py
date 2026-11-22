@@ -1,4 +1,4 @@
-"""조립 — 일러스트 · 이미지 → 글 패키지(`post.json`) + 미리보기(`preview.html`) (DESIGN §7.4 · §7.5).
+"""조립 — 일러스트 · 이미지 → 글 패키지(`post.json`) (DESIGN §7.4 · §7.5).
 
 `post.json` 은 임시저장 단계의 유일한 입력이다. 그리지 못한 일러스트 블록은 빼고 조립한다 — 이미지 블록은 왼쪽 정렬
 문단 바로 뒤에만 오므로 빼도 블록 순서 규칙이 깨지지 않는다.
@@ -12,14 +12,11 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
-
 from blog_auto.config import Settings, Topic
 from blog_auto.db.indicators import series_points
 from blog_auto.fileio import write_text_atomic
 from blog_auto.images.chart import ecos_chart_data, render_chart
 from blog_auto.images.render import (
-    TEMPLATES_DIR,
     Renderer,
     RenderError,
     chrome_renderer,
@@ -51,8 +48,6 @@ class Painter(Protocol):
     """이미지를 그리는 쪽 — 실제는 크롬 · matplotlib, 테스트는 가짜."""
 
     def title_card(self, *, title: str, label: str, footnote: str, out: Path) -> None: ...
-
-    def table(self, block: TableBlock, out: Path) -> None: ...
 
     def chart(self, series_id: str, out: Path) -> None: ...
 
@@ -89,19 +84,6 @@ class ChromePainter:
                 return
             size = round(size * TITLE_SHRINK_RATIO)
         raise RenderError(f"제목이 제목 카드 밖으로 넘칩니다(글자 {size}px 까지 줄임) — 제목을 줄이세요: {title}")
-
-    def table(self, block: TableBlock, out: Path) -> None:
-        images = self._settings.images
-        self._chrome().render_template(
-            "table.html",
-            out,
-            width=images.width,
-            height=images.height,
-            headers=block.headers,
-            rows=block.rows,
-            caption=block.caption or "",
-            colors=palette_roles(images.palette),
-        )
 
     def chart(self, series_id: str, out: Path) -> None:
         series = next((item for item in self._settings.collector.ecos_series if item.id == series_id), None)
@@ -169,10 +151,7 @@ def assemble(
     kept = [index for index in range(len(draft.blocks)) if index not in omitted]
     for new_index, (old_index, block) in enumerate(zip(kept, blocks, strict=True)):
         out: Path | None = None
-        if isinstance(block, TableBlock) and block.render == "image":
-            out = images_dir / f"block-{new_index}-table.png"
-            painter.table(block, out)
-        elif isinstance(block, ImageBlock) and block.kind == "chart":
+        if isinstance(block, ImageBlock) and block.kind == "chart":
             out = images_dir / f"block-{new_index}-chart.png"
             painter.chart(block.spec, out)
         elif isinstance(block, ImageBlock):
@@ -202,31 +181,8 @@ def assemble(
     return Assembled(package, reasons)
 
 
-def write_package(
-    assembled: Assembled,
-    post_dir: Path,
-    *,
-    category: str,
-    should_fix: Sequence[str],
-    dismissed_numbers: Sequence[str],
-    notes: Sequence[str],
-    rewrites: int,
-) -> None:
-    package = assembled.package
-    write_text_atomic(post_dir / "post.json", package.model_dump_json(indent=2) + "\n")
-    environment = Environment(
-        loader=FileSystemLoader(TEMPLATES_DIR), autoescape=select_autoescape(["html"]), undefined=StrictUndefined
-    )
-    page = environment.get_template("preview.html").render(
-        post=package.model_dump(mode="json"),
-        format_label=FORMAT_LABELS[package.format],
-        category=category,
-        should_fix=list(should_fix),
-        dismissed_numbers=list(dismissed_numbers),
-        notes=[*notes, *assembled.omitted],
-        rewrites=rewrites,
-    )
-    write_text_atomic(post_dir / "preview.html", page)
+def write_package(assembled: Assembled, post_dir: Path) -> None:
+    write_text_atomic(post_dir / "post.json", assembled.package.model_dump_json(indent=2) + "\n")
 
 
 def _cited_sources(blocks: Sequence[Block], sources: Sequence[Source]) -> list[Source]:

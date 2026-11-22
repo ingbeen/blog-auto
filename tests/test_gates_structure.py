@@ -28,14 +28,13 @@ def _h(text: str = "소제목") -> HeadingBlock:
     return HeadingBlock(type="heading", text=text)
 
 
-def _table(render: str = "native", rows: list[list[str]] | None = None) -> TableBlock:
+def _table(rows: list[list[str]] | None = None) -> TableBlock:
     return TableBlock.model_validate(
         {
             "type": "table",
             "headers": ["항목", "내용"],
             "rows": rows if rows is not None else [["대상", "청년"]],
             "caption": None,
-            "render": render,
             "source_ids": [],
         }
     )
@@ -88,7 +87,6 @@ def test_tested_editor_shapes_pass() -> None:
         ([_p(), DIVIDER], 1),
         ([_p(), _h(), _image()], 2),
         ([_p(align="center"), _image()], 1),
-        ([_p(), _h(), _table(render="image"), _p()], 2),
     ],
     ids=[
         "first_is_heading",
@@ -98,7 +96,6 @@ def test_tested_editor_shapes_pass() -> None:
         "divider_last",
         "image_after_heading",
         "image_after_centered",
-        "image_table_after_heading",
     ],
 )
 def test_untested_shapes_fail_at_their_block(blocks: list[Block], index: int) -> None:

@@ -8,7 +8,7 @@ import json
 import os
 import random
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -100,7 +100,9 @@ def run_write(
     transport: httpx.BaseTransport | None = None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
+    exclude_recent: Collection[str] = (),
 ) -> WriteOutcome:
+    """exclude_recent — 최근 글 대조(유사도 · 피할 제목)에서 뺄 글 폴더(runs/ 기준). 다시 쓰기의 원래 글."""
     if request.keyword is None and request.pick < 1:
         raise ValueError(f"--pick 은 1 이상이어야 합니다 (받은 값: {request.pick})")
     secrets = settings.secret_values()
@@ -132,6 +134,7 @@ def run_write(
                 transport=transport,
                 now=now,
                 rng=rng,
+                exclude_recent=exclude_recent,
             )
         except BaseException as exc:
             outcome.error = mask_secrets(f"{type(exc).__name__}: {exc}", secrets)
@@ -163,16 +166,30 @@ def write_in_run(
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
     chrome_quitter: ChromeQuitter | None = None,
+    exclude_recent: Collection[str] = (),
 ) -> None:
     """열린 실행 기록 안에서 선정 · 글마다 작성 · 다 쓴 뒤 임시저장 — 결과는 outcome 에 채운다. `blog run` 도 부른다.
 
     chrome_quitter — 사람이 켜 둔 전용 크롬을 끌 함수. 예약 실행만 넘긴다 (D119).
     """
-    make_caller = caller_factory or _claude_caller(settings)
+    make_caller = caller_factory or claude_caller(settings)
     try:
         painter = (painter_factory or ChromePainter)(settings, connection)
         try:
-            _write(settings, request, connection, run_id, run_log, make_caller, painter, transport, now, rng, outcome)
+            _write(
+                settings,
+                request,
+                connection,
+                run_id,
+                run_log,
+                make_caller,
+                painter,
+                transport,
+                now,
+                rng,
+                outcome,
+                exclude_recent,
+            )
         finally:
             painter.close()
         if request.save:
@@ -217,6 +234,7 @@ def _write(
     now: Callable[[], datetime],
     rng: random.Random | None,
     outcome: WriteOutcome,
+    exclude_recent: Collection[str],
 ) -> None:
     caller = make_caller(connection, run_id, run_log)
     try:
@@ -232,7 +250,8 @@ def _write(
     picks = _select(settings, request, connection, run_log, caller, policy, moment, outcome)
     if not picks:
         return
-    recent = recent_posts(connection, since=iso(moment - timedelta(days=settings.gates.similarity_recent_days)))
+    since = iso(moment - timedelta(days=settings.gates.similarity_recent_days))
+    recent = [post for post in recent_posts(connection, since=since) if post.post_dir not in exclude_recent]
     texts, problems = load_recent(settings.paths.runs_dir, recent)
     for problem in problems:
         run_log.event("write", "recent_unreadable", problem=problem)
@@ -391,7 +410,7 @@ def _saves_summary(report: SaveReport) -> dict[str, Any]:
     }
 
 
-def _claude_caller(settings: Settings) -> CallerFactory:
+def claude_caller(settings: Settings) -> CallerFactory:
     def build(connection: sqlite3.Connection, run_id: int, run_log: RunLog) -> StepCaller:
         return AgentCaller(
             agent=settings.agent,

@@ -80,7 +80,7 @@ def _left_paragraph(block: Block | None) -> bool:
 
 def _picture(block: Block) -> bool:
     """에디터에서 컴포넌트로 들어가는 그림 — 앞 문단 뒤에 Enter 없이 들어가고 커서는 그 아래 빈 문단."""
-    return isinstance(block, ImageBlock | StickerBlock) or (isinstance(block, TableBlock) and block.render == "image")
+    return isinstance(block, ImageBlock | StickerBlock)
 
 
 # ---------------------------------------------------------------- 동작
@@ -256,12 +256,11 @@ class _Builder:
             self.counts[STICKER] += 1
             self.aligns.append(AlignPicture("sticker", self.stickers))
             self.stickers += 1
-        else:
+        elif isinstance(block, ImageBlock):
             self.actions.append(PasteImage(str(index)))
-            # 이미지 표의 캡션은 그림 안에 그려져 있다 (D101)
-            caption = " ".join(block.text_lines()) if isinstance(block, ImageBlock) else ""
-            is_illustration = isinstance(block, ImageBlock) and block.kind == "illustration"
-            self._image(str(index), caption=caption, ai=is_illustration)
+            self._image(str(index), caption=" ".join(block.text_lines()), ai=block.kind == "illustration")
+        else:
+            raise RuntimeError(f"내부 불변조건 위반: 그림이 아닌 블록 {index}({block.type})")
         self.cursor = "fresh"
 
     def _heading(self, block: HeadingBlock, blank: bool) -> None:
@@ -348,8 +347,6 @@ class _Builder:
             self.counts[QUOTATION] += 1
             pasted += block.text_lines()
             return f"<blockquote>{_inline(block.text)}</blockquote>"
-        if block.render != "native":
-            raise RuntimeError(f"내부 불변조건 위반: 이미지 표가 붙여넣기 묶음에 들어옴 ({block})")
         self.counts[TABLE] += 1
         # 머리행 · 칸 · 캡션 순서 — TableBlock.text_lines 와 같다
         pasted += block.text_lines()

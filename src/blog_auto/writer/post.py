@@ -236,7 +236,6 @@ class _PostFlow:
                 variation=variation,
                 recent_patterns=patterns,
                 charts=run.charts,
-                table_render=run.settings.images.table_render,
                 illustration_max=run.settings.writer.illustration_max,
                 banned_md=banned_md(run.rules),
                 length_min=run.settings.writer.length_min,
@@ -353,15 +352,7 @@ class _PostFlow:
             created_at=iso(run.now()),
         )
         self._record.omitted = list(assembled.omitted)
-        write_package(
-            assembled,
-            self._dir,
-            category=run.settings.blog.categories[pick.format],
-            should_fix=review.should_fix,
-            dismissed_numbers=review.dismissed_numbers,
-            notes=review.notes,
-            rewrites=self._rewrites,
-        )
+        write_package(assembled, self._dir)
 
     def _illustrate(self, draft: PostDraft) -> tuple[PostDraft, dict[int, str], dict[int, str]]:
         """(대체 텍스트를 그림 설명으로 바꾼 글, 블록 번호 → 검사한 SVG, 블록 번호 → 뺄 사유). 일러스트는 선택이라

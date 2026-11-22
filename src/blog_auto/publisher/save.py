@@ -39,7 +39,7 @@ from blog_auto.db.saves import (
 )
 from blog_auto.fileio import write_bytes_atomic, write_text_atomic
 from blog_auto.gates.structure import check_editor_shape
-from blog_auto.models import ImageBlock, PostPackage, StickerBlock, TableBlock
+from blog_auto.models import ImageBlock, PostPackage, StickerBlock
 from blog_auto.publisher.editor import (
     PACK_TAB_STRIP,
     Editor,
@@ -189,9 +189,7 @@ def load_target(post_dir: Path, *, runs_dir: Path, connection: sqlite3.Connectio
 
 def _missing_images(package: PostPackage, post_dir: Path) -> list[str]:
     keys = [TITLE_CARD_KEY] + [
-        str(index)
-        for index, block in enumerate(package.blocks)
-        if isinstance(block, ImageBlock) or (isinstance(block, TableBlock) and block.render == "image")
+        str(index) for index, block in enumerate(package.blocks) if isinstance(block, ImageBlock)
     ]
     problems = []
     for key in keys:

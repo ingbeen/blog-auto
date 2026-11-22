@@ -97,7 +97,6 @@ def _builders() -> dict[str, dict[str, Any]]:
             variation={"도입": "결론부터"},
             recent_patterns="없음",
             charts=[ChartSeriesInfo("base_rate", "기준금리", "연%", "202312", "202610", 35)],
-            table_render="native",
             illustration_max=1,
             banned_md="- 금지",
             length_min=1500,

@@ -22,7 +22,6 @@ from blog_auto.images.chart import (
     render_chart,
 )
 from blog_auto.images.render import RenderError, png_size, reserialize_svg, svg_canvas_size
-from blog_auto.models import TableBlock
 from blog_auto.writer.assemble import ChromePainter
 
 GOOD_SVG = (
@@ -201,27 +200,3 @@ def test_svg_is_rendered_only_after_check(painter: ChromePainter, tmp_path: Path
 
     assert png_size((tmp_path / "ok.png").read_bytes()) == (960, 540)
     assert not (tmp_path / "bad.png").exists()
-
-
-def test_image_table_grows_with_rows(painter: ChromePainter, settings: Settings, tmp_path: Path) -> None:
-    """이미지 표는 설정 너비이고 높이는 행 수에 따라 는다 — 표만 찍는다.
-
-    Given: 행 1개 · 행 6개인 표
-    When: 그리면
-    Then: 둘 다 설정 너비, 6행이 더 높다
-    """
-    for rows, name in ((1, "one.png"), (6, "six.png")):
-        block = TableBlock(
-            type="table",
-            headers=["항목", "내용"],
-            rows=[["대상", "청년"]] * rows,
-            caption="기준",
-            render="image",
-            source_ids=[],
-        )
-        painter.table(block, tmp_path / name)
-
-    one = png_size((tmp_path / "one.png").read_bytes())
-    six = png_size((tmp_path / "six.png").read_bytes())
-    assert one[0] == six[0] == settings.images.width
-    assert six[1] > one[1]

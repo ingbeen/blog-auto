@@ -53,16 +53,9 @@ def _h(text: str = "소제목") -> HeadingBlock:
     return HeadingBlock(type="heading", text=text)
 
 
-def _table(render: str = "native", caption: str | None = None) -> TableBlock:
+def _table(caption: str | None = None) -> TableBlock:
     return TableBlock.model_validate(
-        {
-            "type": "table",
-            "headers": ["항목", "내용"],
-            "rows": [["대상", "청년"]],
-            "caption": caption,
-            "render": render,
-            "source_ids": [],
-        }
+        {"type": "table", "headers": ["항목", "내용"], "rows": [["대상", "청년"]], "caption": caption, "source_ids": []}
     )
 
 
@@ -249,23 +242,6 @@ def test_pictures_without_enter_or_blank_and_finishing_steps_last() -> None:
     )
 
 
-def test_image_table_is_a_picture_with_text_inside_the_image() -> None:
-    """이미지 표는 그림으로 들어가고 글자 · 캡션은 그림 안에 있다 — 본문 줄 · 사진 설명에 넣지 않는다 (D45 · D101).
-
-    Given: 문단 → 캡션 있는 이미지 표 → 문단
-    When: 계획하면
-    Then: 이미지 붙여넣기, 본문 줄은 앞뒤 문단뿐, 에디터 표 0 · 이미지 2
-    """
-    plan = plan_editor(TITLE, [_p("앞"), _table("image", caption="표 설명"), _p("뒤")])
-
-    assert PasteImage("1") in plan.actions
-    assert plan.expected is not None
-    assert plan.expected.lines == ("앞", "뒤")
-    assert plan.expected.images[1] == ImageExpectation("1", caption="", ai=False)
-    assert plan.expected.components["se-table"] == 0
-    assert plan.expected.components["se-image"] == 2
-
-
 def test_skipped_sticker_plans_as_if_it_was_never_there() -> None:
     """경계: 못 고른 스티커를 빼면 그 스티커가 없던 글과 같은 동작이고, 다른 블록 번호는 그대로다.
 
@@ -344,7 +320,6 @@ ALPHABET: dict[str, Callable[[], Block]] = {
     "L": lambda: ListBlock(type="list", items=["항목"], ordered=False, source_ids=[]),
     "Q": lambda: QuoteBlock(type="quote", text="인용", source_ids=[]),
     "T": lambda: _table(caption="표 설명"),
-    "M": lambda: _table("image"),
     "D": lambda: DIVIDER,
     "I": lambda: _image("illustration", "설명"),
     "S": lambda: _sticker(),
@@ -354,7 +329,7 @@ MAX_LENGTH = 4
 
 
 def _is_picture(block: Block) -> bool:
-    return isinstance(block, ImageBlock | StickerBlock) or (isinstance(block, TableBlock) and block.render == "image")
+    return isinstance(block, ImageBlock | StickerBlock)
 
 
 def _editor_lines(block: Block) -> list[str]:
@@ -385,7 +360,7 @@ def test_every_accepted_shape_has_a_plan(length: int) -> None:
 
     규칙을 넓히고 계획을 고치지 않으면 여기서 「내부 불변조건 위반」으로 걸린다 — 두 벌이 갈라지지 않게.
 
-    Given: 블록 11종으로 만든 길이 length 의 모든 배열
+    Given: 블록 10종으로 만든 길이 length 의 모든 배열
     When: 계획하면
     Then: 검사 사유가 없으면 계획이 있고 본문 줄 · 빈 문단 · 컴포넌트 수가 규칙대로, 사유가 있으면 동작 없이 같은 사유
     """
@@ -408,5 +383,5 @@ def test_every_accepted_shape_has_a_plan(length: int) -> None:
         assert counts["se-quotation"] == symbols.count("Q"), shape
         assert counts["se-horizontalLine"] == symbols.count("D"), shape
         assert counts["se-table"] == symbols.count("T"), shape
-        assert counts["se-image"] == 1 + symbols.count("I") + symbols.count("M"), shape
+        assert counts["se-image"] == 1 + symbols.count("I"), shape
         assert counts["se-sticker"] == symbols.count("S"), shape

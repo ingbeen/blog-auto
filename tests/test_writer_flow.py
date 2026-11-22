@@ -37,12 +37,12 @@ from blog_auto.models import (
     Research,
     SelectResult,
     Source,
-    TableBlock,
 )
 from blog_auto.publisher.save import DriverResult, PostDriver, SaveStop, SaveTarget
 from blog_auto.style.sample import Sample, SampleComponent, SampleLine, samples_dir, write_sample
 from blog_auto.writer import command
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
+from blog_auto.writer.rewrite import RewriteSource, RewriteSourceError, load_rewrite_source, run_rewrite
 
 WriteConfig = Callable[[dict[str, str]], Path]
 NOW = datetime(2026, 11, 18, 9, 0, tzinfo=KST)
@@ -93,9 +93,6 @@ class FakePainter:
 
     def title_card(self, *, title: str, label: str, footnote: str, out: Path) -> None:
         self._png(out, f"title_card:{label}:{footnote}")
-
-    def table(self, block: TableBlock, out: Path) -> None:
-        self._png(out, "table")
 
     def chart(self, series_id: str, out: Path) -> None:
         self._png(out, f"chart:{series_id}")
@@ -772,13 +769,14 @@ def _package(outcome: WriteOutcome) -> PostPackage:
     return PostPackage.model_validate_json((outcome.posts[0].post_dir / "post.json").read_text(encoding="utf-8"))
 
 
-def test_drafted_post_has_package_preview_and_title_card(settings: Settings) -> None:
-    """검사를 통과한 글은 post.json · preview.html · 제목 카드가 생기고, 패키지에는 블록이 가리킨 출처만 담긴다.
+def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
+    """검사를 통과한 글은 post.json · 제목 카드가 생기고, 패키지에는 블록이 가리킨 출처만 담긴다.
+    미리보기는 만들지 않는다 — 사람은 에디터에서 본다 (D120).
 
     Given: s1 · s2 만 가리키는 초안 (리서치 출처는 s1 · s2 · s3)
     When: blog write --pick 1
     Then: 패키지 출처 s1 · s2, 이미지에 title_card, 구성 변주 · 형식 · 검색 의도, 제목 카드 꼬리표 「정책 정보」 ·
-          「2026년 11월 기준」, 미리보기에 제목, 그리는 쪽은 닫힘
+          「2026년 11월 기준」, preview.html 없음, 그리는 쪽은 닫힘
     """
     painter = FakePainter()
     caller = FakeCaller(
@@ -788,13 +786,12 @@ def test_drafted_post_has_package_preview_and_title_card(settings: Settings) -> 
     outcome = _run(settings, caller, painter=painter)
 
     package = _package(outcome)
-    preview = (outcome.posts[0].post_dir / "preview.html").read_text(encoding="utf-8")
     assert [source.id for source in package.sources] == ["s1", "s2"]
     assert package.images == {"title_card": "images/title-card.png"}
     assert (package.format, package.search_intent, package.tone) == ("policy", "c1 신청 방법", settings.style.tone)
     assert package.variation
     assert painter.drawn[0] == ("title_card:정책 정보:2026년 11월 기준", "title-card.png")
-    assert "근로장려금 신청 정리" in preview
+    assert not (outcome.posts[0].post_dir / "preview.html").exists()
     assert painter.closed
 
 
@@ -840,7 +837,7 @@ def test_failed_illustration_block_is_omitted_and_reported(
 
     Given: 블록 1 이 일러스트인 초안, 일러스트 단계가 위험한 SVG 를 주거나 other 로 세 번 실패 (재시도 2)
     When: blog write --pick 1
-    Then: DRAFTED, 패키지 블록은 하나 적고 이미지 블록이 없음, gate.json 과 미리보기에 사유
+    Then: DRAFTED, 패키지 블록은 하나 적고 이미지 블록이 없음, gate.json 에 사유
     """
     caller = FakeCaller(
         {
@@ -861,7 +858,6 @@ def test_failed_illustration_block_is_omitted_and_reported(
     assert len(package.blocks) == len(_draft().blocks)
     assert not any(isinstance(block, ImageBlock) for block in package.blocks)
     assert reason in gate["omitted"][0]
-    assert reason in (post_dir / "preview.html").read_text(encoding="utf-8")
 
 
 def test_chart_uses_collected_series(settings: Settings, db: sqlite3.Connection) -> None:
@@ -896,7 +892,7 @@ def test_gate_failed_post_has_no_package(settings: Settings) -> None:
 
     Given: 첫 초안 · 재작성 모두 금지 표현
     When: blog write --pick 1
-    Then: GATE_FAILED, post.json · preview.html 없음, 그린 것 없음
+    Then: GATE_FAILED, post.json 없음, 그린 것 없음
     """
     painter = FakePainter()
     caller = FakeCaller(
@@ -914,5 +910,61 @@ def test_gate_failed_post_has_no_package(settings: Settings) -> None:
     post_dir = outcome.posts[0].post_dir
     assert outcome.posts[0].status == "GATE_FAILED"
     assert not (post_dir / "post.json").exists()
-    assert not (post_dir / "preview.html").exists()
     assert painter.drawn == []
+
+
+# ---------------------------------------------------------------- 다시 쓰기 (blog rewrite)
+
+
+def _first_post(settings: Settings) -> Path:
+    caller = FakeCaller(
+        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
+    )
+    return _run(settings, caller).posts[0].post_dir
+
+
+def _rewrite(settings: Settings, source: RewriteSource, caller: FakeCaller) -> WriteOutcome:
+    return run_rewrite(
+        settings,
+        source,
+        tone=None,
+        save=False,
+        caller_factory=lambda connection, run_id, run_log: caller,
+        painter_factory=lambda settings, connection: FakePainter(),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200)),
+        now=lambda: NOW,
+        rng=random.Random(7),
+    )
+
+
+def test_rewrite_replays_select_and_research_and_leaves_out_the_original(settings: Settings) -> None:
+    """다시 쓰기는 선정 · 리서치를 부르지 않고 저장된 값으로 작성부터 한다 — 원래 글은 최근 글 대조에서 빠진다 (D123).
+
+    Given: 먼저 쓴 글(DRAFTED)의 글 폴더, 그 글과 똑같은 초안을 내는 작성 · 통과 검증
+    When: 그 글 폴더로 다시 쓰면
+    Then: 호출은 작성 → 검증뿐, 새 글은 재작성 없이 DRAFTED(원래 글과 같아도 유사도에 걸리지 않음),
+          키워드 · 검색 의도는 원래 글의 것
+    """
+    source = load_rewrite_source(_first_post(settings), settings.paths.runs_dir)
+    caller = FakeCaller({"WRITE": [_draft()], "FACTCHECK": [PASS]})
+
+    outcome = _rewrite(settings, source, caller)
+
+    post = outcome.posts[0]
+    assert caller.steps() == ["WRITE", "FACTCHECK"]
+    assert (post.status, post.rewrites) == ("DRAFTED", 0)
+    assert (post.keyword, _package(outcome).search_intent) == ("근로장려금", "c1 신청 방법")
+
+
+def test_rewrite_needs_the_saved_research(settings: Settings) -> None:
+    """경계: 리서치가 남지 않은 글 폴더는 다시 쓸 수 없다 — 무엇이 없는지 알린다.
+
+    Given: research.json 을 지운 글 폴더
+    When: 다시 쓸 글로 읽으면
+    Then: RewriteSourceError 에 research.json
+    """
+    post_dir = _first_post(settings)
+    (post_dir / "research.json").unlink()
+
+    with pytest.raises(RewriteSourceError, match="research.json"):
+        load_rewrite_source(post_dir, settings.paths.runs_dir)

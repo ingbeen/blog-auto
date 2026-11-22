@@ -1,7 +1,7 @@
 """알림 문구 — 실행 요약 · 시작 거부 · 예외 종료 (DESIGN §7.8). 값을 받아 글자만 만든다.
 
 요약의 「사람이 볼 것」: AI 검증 should_fix 는 항목마다 앞부분만, [가독성] 은 개수만, 그 밖 경고는 전문 —
-알림은 아침에 무엇부터 볼지 고르는 데 쓰고 전문은 미리보기 맨 위에 있다 (D110).
+알림은 아침에 무엇부터 볼지 고르는 데 쓰고 전문은 글 폴더의 gate.json 에 있다 (D110 · D120).
 폰에서 읽으므로 묶음마다 이름 줄을 두고 값은 한 줄에 하나 (D116).
 """
 
@@ -156,7 +156,7 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
         lines += [f"{INDENT}- {_shorten(item)}" for item in post.should_fix]
     readability = [note for note in post.notes if note.startswith(READABILITY_PREFIX)]
     if readability:
-        lines.append(f"{INDENT}가독성 {len(readability)}건 (미리보기 맨 위)")
+        lines.append(f"{INDENT}가독성 {len(readability)}건 (전문은 글 폴더의 gate.json)")
     lines += [f"{INDENT}[알림] {note}" for note in post.notes if not note.startswith(READABILITY_PREFIX)]
     if saved is not None:
         lines += [f"{INDENT}[저장] {note}" for note in saved.notes]

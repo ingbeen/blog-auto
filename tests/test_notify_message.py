@@ -141,7 +141,7 @@ def test_saved_post_shows_review_items_shortened_and_readability_as_count(tmp_pa
     flat = " ".join(LONG_SHOULD_FIX.split())
     assert "   검토 1건" in text
     assert f"   - {flat[:SHOULD_FIX_CHARS]}…" in text
-    assert "   가독성 2건 (미리보기 맨 위)" in text
+    assert "   가독성 2건 (전문은 글 폴더의 gate.json)" in text
     assert "   [알림] AI 검증 실패 — 기계 검사만으로 판정했습니다" in text
     assert "   [저장] 블록 7: 스티커 cafe_001-3 를 패널에서 찾지 못해 뺐습니다" in text
     assert "한 줄이 61자" not in text

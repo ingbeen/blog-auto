@@ -14,6 +14,7 @@ from blog_auto import schedule
 from blog_auto.config import Settings, load_settings
 from blog_auto.schedule import (
     LABEL,
+    NOT_LOADED_EXIT,
     PLIST_FILE_NAME,
     ScheduleError,
     SchedulePaths,
@@ -50,7 +51,7 @@ class FakeLaunchd:
             return subprocess.CompletedProcess(command, 5, "", f"{sub} failed: 5: Input/output error")
         if sub == "print":
             return subprocess.CompletedProcess(
-                command, 0 if self.loaded else 113, PRINT_LOADED if self.loaded else "", ""
+                command, 0 if self.loaded else NOT_LOADED_EXIT, PRINT_LOADED if self.loaded else "", ""
             )
         if sub == "print-disabled":
             return subprocess.CompletedProcess(command, 0, f"disabled services = {{\n{self.disabled_line}}}\n", "")

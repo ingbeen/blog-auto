@@ -9,7 +9,6 @@
   recent_patterns   최근 내 글의 제목 · 소제목 · 첫 문장 (없으면 "없음")
   sticker_emotions  쓸 수 있는 스티커 감정 키 목록 (비어 있으면 스티커를 쓰지 않는다)
   chart_data_json   쓸 수 있는 차트 데이터 [{series_id, title, unit, first_period, last_period, points}]
-  table_render      "native" 또는 "image"
   illustration_max  일러스트 최대 개수
   banned_md         agent/rules/banned_phrases.toml 을 사람이 읽기 좋게 펼친 목록
   length_min, length_max   본문 글자 수 범위
@@ -96,7 +95,7 @@
 | `heading` | 소제목 |
 | `paragraph` | 문단 하나. `\n` 은 같은 문단 안의 줄바꿈. 필요하면 `align: "center"` |
 | `list` | 절차·조건 나열 |
-| `table` | 비교·요약. `render` 는 `"{{ table_render }}"` |
+| `table` | 비교·요약 (에디터 표) |
 | `quote` | 공식 안내 문구를 짧게 인용할 때만 (`source_ids` 필수, 한 문장 이내). 앞뒤 문장에서 어느 기관의 안내인지 밝힌다 |
 | `divider` | 큰 흐름이 바뀌는 곳 |
 | `image` | `kind: "chart"` 는 아래 차트 데이터가 글과 직접 관련 있을 때만 — `spec` 에 목록의 `series_id` 그대로. `kind: "illustration"` 은 그림이 이해를 크게 돕는 자리에만, 최대 {{ illustration_max }}개 — `spec` 에 그릴 내용 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지). 제목 카드는 프로그램이 넣는다 |

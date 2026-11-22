@@ -26,7 +26,6 @@ BLOCKS = [
         headers=["항목", "내용"],
         rows=[["대상", "청년"]],
         caption="표 설명",
-        render="native",
         source_ids=[],
     ),
     _p("뒤"),

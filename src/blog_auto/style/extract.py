@@ -44,7 +44,7 @@ PACK_CODE = re.compile(r"^[A-Za-z0-9_]+$")
 # 화면에 보이지 않는 글자 — 빈 줄은 \u200b 하나만 든 문단이다 (P13)
 INVISIBLE = re.compile("[\u200b\ufeff]")
 ALIGN_PREFIX = "se-text-paragraph-align-"
-# 모바일 화면 — 미리보기 모바일 폭(templates/preview.html)과 같은 390px 에서 줄 접힘을 잰다 (D37)
+# 모바일 화면 — 휴대폰 폭 390px 에서 줄 접힘을 잰다 (P13 · D37)
 MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
 # load 뒤 늦게 그려지는 본문 · 글꼴을 기다림 (P13 은 4초)
 SETTLE_SECONDS = 3

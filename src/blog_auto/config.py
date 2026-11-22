@@ -70,7 +70,7 @@ class PathsConfig(_Section):
 class BlogConfig(_Section):
     blog_id: str
     rss_url: str
-    # 형식마다 발행 창에서 고를 카테고리 이름 — 알림 · 미리보기에 표시 (D116)
+    # 형식마다 발행 창에서 고를 카테고리 이름 — 알림에 표시 (D116)
     categories: dict[Topic, NonEmptyStr]
 
     @field_validator("categories")
@@ -241,7 +241,6 @@ class StyleConfig(_Section):
 
 
 class ImagesConfig(_Section):
-    table_render: Literal["native", "image"]
     font_dir: RepoPath
     font_family: str
     width: PositiveInt

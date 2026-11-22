@@ -165,7 +165,7 @@ def apply_number_reviews(flagged: Sequence[FlaggedNumber], reviews: Sequence[Num
 @dataclass(frozen=True)
 class Review:
     failures: tuple[str, ...]  # 재작성 사유 — 비면 통과
-    should_fix: tuple[str, ...]  # 사람이 볼 것 (알림 · 미리보기)
+    should_fix: tuple[str, ...]  # 사람이 볼 것 (알림 · gate.json)
     dismissed_numbers: tuple[str, ...]
     notes: tuple[str, ...]  # 응답 문제 · 검증 실패 경고
 

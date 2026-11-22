@@ -18,6 +18,7 @@ from blog_auto.db.posts import RecentPost
 from blog_auto.models import SelectResult
 
 STEP_SELECT = "SELECT"
+MANUAL_CANDIDATE_ID = "c1"
 # 프롬프트의 사유 표 — 코드는 SelectRejectReason 과 같아야 함
 SELECT_REJECT_REASONS: Mapping[str, str] = {
     "policy": "주제 정책에 맞지 않음",
@@ -70,8 +71,8 @@ def manual_candidate(connection: sqlite3.Connection, keyword: str, topic: Topic 
     """`--keyword` 하나 — DB 에 있으면 가장 최근 지표를 같이 보여 준다."""
     rows = query_trends(connection, since="0000-00-00", topic=None, status=None, limit=1, keyword=keyword)
     if rows:
-        return _candidate("c1", rows[0])
-    return Candidate("c1", find_keyword_id(connection, keyword), keyword, topic, None, None, None, None)
+        return _candidate(MANUAL_CANDIDATE_ID, rows[0])
+    return Candidate(MANUAL_CANDIDATE_ID, find_keyword_id(connection, keyword), keyword, topic, None, None, None, None)
 
 
 def select_variables(

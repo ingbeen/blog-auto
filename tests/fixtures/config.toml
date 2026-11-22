@@ -12,7 +12,7 @@ log_dir = "~/Library/Logs/blog-auto"
 blog_id = ""                                    # 쓸 블로그 ID (D07)
 rss_url = ""                                    # (11 단계에서 확인) 비우면 blog_id 로 만든다
 
-[blog.categories]                               # 형식마다 발행 창에서 고를 카테고리 이름 — 알림 · 미리보기에 보인다 (D116). 블로그에서 이름을 바꾸면 여기도
+[blog.categories]                               # 형식마다 발행 창에서 고를 카테고리 이름 — 알림에 보인다 (D116). 블로그에서 이름을 바꾸면 여기도
 policy = "정책 · 지원금 · 세금"
 economy = "경제 지표"
 finance = "재테크"
@@ -196,7 +196,6 @@ extract_wait_seconds_min = 10                   # 스타일 추출 — 남의 �
 extract_wait_seconds_max = 30
 
 [images]
-table_render = "native"                         # native(에디터 표) | image — 기본은 에디터 표 (D45)
 font_dir = "assets/fonts"
 font_family = "Pretendard"
 width = 960

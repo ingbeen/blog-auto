@@ -59,7 +59,7 @@ def test_blocks_validate_into_their_own_type() -> None:
         {"type": "list", "items": ["하나"], "ordered": False, "source_ids": []},
         {"type": "quote", "text": "인용", "source_ids": ["s1"]},
         {"type": "divider"},
-        {"type": "table", "headers": ["a"], "rows": [["1"]], "caption": None, "render": "native", "source_ids": []},
+        {"type": "table", "headers": ["a"], "rows": [["1"]], "caption": None, "source_ids": []},
         {"type": "image", "kind": "chart", "spec": "base_rate", "alt": "차트", "caption": None},
         {"type": "sticker", "emotion": "반가움"},
         {"type": "disclaimer", "text": "고지"},
@@ -92,6 +92,20 @@ def test_draft_has_no_sources_but_package_does() -> None:
     assert "sources" in PostPackage.model_json_schema()["properties"]
 
 
+def test_old_package_table_with_render_still_loads() -> None:
+    """경계: 이미지 표를 지우기 전(D128)의 글 패키지 표에는 render 칸이 있다 — 그래도 읽혀 다시 저장할 수 있다.
+
+    Given: render = "native" 가 든 표 블록
+    When: 블록을 읽으면
+    Then: 표 블록이 되고 글자는 그대로
+    """
+    table = TableBlock.model_validate(
+        {"type": "table", "headers": ["a"], "rows": [["1"]], "caption": None, "render": "native", "source_ids": []}
+    )
+
+    assert table.text_lines() == ["a", "1"]
+
+
 def test_text_lines_are_what_a_reader_sees() -> None:
     """독자가 읽는 글자 — 줄마다 공백을 하나로, 빈 줄은 버림, 표는 머리행 · 칸 · 캡션, 이미지는 캡션만, 구분선은 없음.
 
@@ -100,9 +114,7 @@ def test_text_lines_are_what_a_reader_sees() -> None:
     Then: 정리된 줄들
     """
     paragraph = ParagraphBlock(type="paragraph", text="첫 줄\n\n  둘째   줄 ", align="left", source_ids=[])
-    table = TableBlock(
-        type="table", headers=["항목", "값"], rows=[["금리", "3%"]], caption="기준", render="image", source_ids=[]
-    )
+    table = TableBlock(type="table", headers=["항목", "값"], rows=[["금리", "3%"]], caption="기준", source_ids=[])
     image = ImageBlock(type="image", kind="illustration", spec="그릴 내용", alt="대체", caption=None)
 
     assert paragraph.text_lines() == ["첫 줄", "둘째 줄"]
