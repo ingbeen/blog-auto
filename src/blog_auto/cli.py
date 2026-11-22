@@ -309,6 +309,9 @@ def rewrite(
     post_dir: Annotated[Path, typer.Option("--post-dir", help="다시 쓸 글 폴더 — post.json · research.json 이 있음")],
     tone: Annotated[str | None, typer.Option(help="말투 팩 이름 — style_packs/<이름>/ (없으면 설정값)")] = None,
     no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않고 글 패키지만 만든다")] = False,
+    keep_draft: Annotated[
+        bool, typer.Option("--keep-draft", help="저장된 원고에서 출발 — 작성 없이 검증 · 검토 재작성만 (D131)")
+    ] = False,
 ) -> None:
     """글 폴더에 남은 선정 · 리서치로 작성부터 다시 하고, 다 쓴 뒤 임시저장한다 (--no-save 면 저장 안 함).
 
@@ -319,7 +322,7 @@ def rewrite(
         settings = load_settings()
         source = load_rewrite_source(post_dir, settings.paths.runs_dir)
         with run_lock(lock_path(settings.paths.home_dir)):
-            outcome = run_rewrite(settings, source, tone=tone, save=not no_save)
+            outcome = run_rewrite(settings, source, tone=tone, save=not no_save, keep_draft=keep_draft)
     except (ConfigError, RewriteSourceError, DatabaseError, LockError) as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
@@ -355,8 +358,6 @@ def _print_write(console: Console, outcome: WriteOutcome) -> None:
     for post in outcome.posts:
         if post.revised_reviews:
             console.print(Text(f"  재작성에 넘긴 검토 {post.revised_reviews}건"))
-        for item in post.should_fix:
-            console.print(Text(f"  [남은 검토] {item}"))
         for item in post.notes:
             console.print(Text(f"  [알림] {item}"))
     numbers = {post.post_id: post.number for post in outcome.posts}

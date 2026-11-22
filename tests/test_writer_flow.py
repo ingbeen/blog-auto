@@ -213,12 +213,23 @@ def _select(*ids: str, fmt: str = "policy") -> SelectResult:
 
 @pytest.fixture
 def settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
+    return _settings(write_config, tmp_path)
+
+
+@pytest.fixture
+def settings_three_rewrites(write_config: WriteConfig, tmp_path: Path) -> Settings:
+    # 운영 설정의 재작성 상한 (D131) — 테스트 설정은 1
+    return _settings(write_config, tmp_path, {"max_rewrites = 1": "max_rewrites = 3"})
+
+
+def _settings(write_config: WriteConfig, tmp_path: Path, extra: dict[str, str] | None = None) -> Settings:
     config_file = write_config(
         {
             'data_dir = "data"': f'data_dir = "{tmp_path / "data"}"',
             'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
             'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
             "length_min = 1500": "length_min = 20",
+            **(extra or {}),
         }
     )
     loaded = load_settings(config_file, tmp_path / ".env")
@@ -443,7 +454,7 @@ def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -
     Given: 검사는 통과하지만 첫 검증에 검토 항목 1건, 첫 문단 한 줄이 상한을 넘는 초안, 재작성 뒤 검증 통과
     When: blog write --pick 1
     Then: 재작성 1번 — 프롬프트에 「[검증 · misleading] 블록 0」(재작성 AI 용 꼴)과 「[가독성]」,
-          DRAFTED, 재작성에 넘긴 검토 1건, 남은 검토 없음
+          DRAFTED, 재작성에 넘긴 검토 1건, 타협하고 둔 검토 없음
     """
     caller = FakeCaller(
         {
@@ -461,15 +472,16 @@ def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -
     prompt = caller.prompts("REWRITE")[0]
     assert "[검증 · misleading] 블록 0" in prompt
     assert "[가독성] 도입부" in prompt
-    assert (post.status, post.rewrites, post.revised_reviews, post.should_fix) == ("DRAFTED", 1, 1, ())
+    assert (post.status, post.rewrites, post.revised_reviews, post.settled_reviews) == ("DRAFTED", 1, 1, 0)
 
 
-def test_review_items_left_after_the_rewrite_go_to_the_person(settings: Settings) -> None:
-    """재작성은 max_rewrites(1)번까지 — 그 뒤에도 AI 검증이 찾은 검토 항목은 남은 검토로 사람에게 간다 (D120).
+def test_review_items_left_at_the_last_rewrite_are_settled_not_sent(settings: Settings) -> None:
+    """마지막 재작성에는 타협해서라도 끝내라고 하고, 그 뒤에도 AI 검증이 찾은 검토 항목은 사람에게 보내지 않는다 —
+    gate.json 에만 남기고 그 원고를 최종본으로 저장한다 (D131).
 
-    Given: 첫 검증 · 재작성 뒤 검증 모두 검토 항목 1건
+    Given: 재작성 상한 1, 첫 검증 · 재작성 뒤 검증 모두 검토 항목 1건
     When: blog write --pick 1
-    Then: 재작성 1번만, DRAFTED, 남은 검토는 둘째 검증의 것(사람이 읽는 꼴 — 소제목 위치 · 우리말)
+    Then: 재작성 1번 — 그 프롬프트에 「마지막 재작성」, DRAFTED, 타협하고 둔 검토 1건(gate.json 에 사람이 읽는 꼴)
     """
     caller = FakeCaller(
         {
@@ -484,10 +496,11 @@ def test_review_items_left_after_the_rewrite_go_to_the_person(settings: Settings
     outcome = _run(settings, caller)
 
     post = outcome.posts[0]
+    gate = json.loads((post.post_dir / "gate.json").read_text(encoding="utf-8"))
     assert caller.steps().count("REWRITE") == 1
-    assert (post.status, post.revised_reviews) == ("DRAFTED", 1)
-    assert len(post.should_fix) == 1
-    assert post.should_fix[0].startswith("[오해 소지] 도입부: 「5월 1일부터」")
+    assert "이번이 마지막 재작성이다" in caller.prompts("REWRITE")[0]
+    assert (post.status, post.revised_reviews, post.settled_reviews) == ("DRAFTED", 1, 1)
+    assert gate["settled_reviews"][0].startswith("[오해 소지] 도입부: 「5월 1일부터」")
 
 
 def test_review_rewrite_that_fails_checks_keeps_the_earlier_draft(settings: Settings) -> None:
@@ -495,7 +508,7 @@ def test_review_rewrite_that_fails_checks_keeps_the_earlier_draft(settings: Sett
 
     Given: 첫 원고는 검사 통과 · 검토 항목 1건, 재작성은 금지 표현이 든 원고
     When: blog write --pick 1
-    Then: DRAFTED, 글 패키지는 첫 원고, 남은 검토는 첫 검증의 1건, 넘긴 수 0, 알림에 「앞 원고로 저장」
+    Then: DRAFTED, 글 패키지는 첫 원고, 첫 검증의 검토 1건은 타협하고 둠, 알림에 「앞 원고로 저장」
     """
     caller = FakeCaller(
         {
@@ -510,9 +523,8 @@ def test_review_rewrite_that_fails_checks_keeps_the_earlier_draft(settings: Sett
     outcome = _run(settings, caller)
 
     post = outcome.posts[0]
-    assert (post.status, post.rewrites, post.revised_reviews) == ("DRAFTED", 1, 0)
+    assert (post.status, post.rewrites, post.settled_reviews) == ("DRAFTED", 1, 1)
     assert _package(outcome).blocks[0].text_lines() == _draft().blocks[0].text_lines()
-    assert len(post.should_fix) == 1
     assert any("앞 원고로 저장" in note for note in post.notes)
 
 
@@ -521,7 +533,7 @@ def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> N
 
     Given: 첫 원고에 금지 표현과 검토 항목 1건, 재작성은 깨끗하지만 검토 항목 1건이 또 나옴
     When: blog write --pick 1
-    Then: 재작성 프롬프트에 금지 표현 사유와 검토 항목, 재작성 1번만, DRAFTED, 남은 검토 1건
+    Then: 재작성 프롬프트에 금지 표현 사유와 검토 항목, 재작성 1번만, DRAFTED, 타협하고 둔 검토 1건
     """
     caller = FakeCaller(
         {
@@ -540,7 +552,44 @@ def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> N
     assert "직접 신청해 보니" in prompt
     assert "[검증 · misleading] 블록 0" in prompt
     assert caller.steps().count("REWRITE") == 1
-    assert (post.status, len(post.should_fix)) == ("DRAFTED", 1)
+    assert (post.status, post.settled_reviews) == ("DRAFTED", 1)
+
+
+@pytest.mark.parametrize(
+    ("factchecks", "rewrites", "settled"),
+    [(4, 3, 1), (1, 1, 0)],
+    ids=["never_clean", "clean_after_first"],
+)
+def test_reviews_are_rewritten_until_clean_up_to_three_times(
+    settings_three_rewrites: Settings, factchecks: int, rewrites: int, settled: int
+) -> None:
+    """검토 항목이 없어질 때까지 재작성한다 — 운영 상한 3번, 「마지막 재작성」 지시는 마지막 회차에만 (D131).
+
+    Given: 재작성 상한 3, 검증이 factchecks 번 연달아 검토 항목 1건을 내고 그다음은 통과
+    When: blog write --pick 1
+    Then: 재작성 rewrites 번, 「마지막 재작성」은 3번째 프롬프트에만, 넘긴 검토는 회차를 합친 수, 타협하고 둔 것 settled
+    """
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [_draft()] * rewrites,
+            "FACTCHECK": [*([_review_finding()] * factchecks), PASS],
+        }
+    )
+
+    outcome = _run(settings_three_rewrites, caller)
+
+    post = outcome.posts[0]
+    finals = ["이번이 마지막 재작성이다" in prompt for prompt in caller.prompts("REWRITE")]
+    assert finals == [number == 3 for number in range(1, rewrites + 1)]
+    assert (post.status, post.rewrites, post.revised_reviews, post.settled_reviews) == (
+        "DRAFTED",
+        rewrites,
+        rewrites,
+        settled,
+    )
 
 
 def test_still_failing_after_rewrite_is_gate_failed_and_keyword_skipped(
@@ -1079,12 +1128,15 @@ def _first_post(settings: Settings) -> Path:
     return _run(settings, caller).posts[0].post_dir
 
 
-def _rewrite(settings: Settings, source: RewriteSource, caller: FakeCaller) -> WriteOutcome:
+def _rewrite(
+    settings: Settings, source: RewriteSource, caller: FakeCaller, *, keep_draft: bool = False
+) -> WriteOutcome:
     return run_rewrite(
         settings,
         source,
         tone=None,
         save=False,
+        keep_draft=keep_draft,
         caller_factory=lambda connection, run_id, run_log: caller,
         painter_factory=lambda settings, connection: FakePainter(),
         transport=httpx.MockTransport(lambda request: httpx.Response(200)),
@@ -1110,6 +1162,26 @@ def test_rewrite_replays_select_and_research_and_leaves_out_the_original(setting
     assert caller.steps() == ["WRITE", "FACTCHECK"]
     assert (post.status, post.rewrites) == ("DRAFTED", 0)
     assert (post.keyword, _package(outcome).search_intent) == ("근로장려금", "c1 신청 방법")
+
+
+def test_keep_draft_starts_from_the_saved_draft(settings: Settings) -> None:
+    """--keep-draft 는 저장된 원고에서 출발한다 — 선정 · 리서치 · 작성을 부르지 않고 검증부터 (D131).
+
+    Given: 먼저 쓴 글의 글 폴더, 검증 통과
+    When: 그 글 폴더로 원고를 둔 채 다시 쓰면
+    Then: 호출은 검증 하나뿐, 새 글 패키지의 블록 글자가 원래 글과 같다
+    """
+    first = _first_post(settings)
+    source = load_rewrite_source(first, settings.paths.runs_dir)
+    caller = FakeCaller({"FACTCHECK": [PASS]})
+
+    outcome = _rewrite(settings, source, caller, keep_draft=True)
+
+    original = PostPackage.model_validate_json((first / "post.json").read_text(encoding="utf-8"))
+    assert caller.steps() == ["FACTCHECK"]
+    assert [block.text_lines() for block in _package(outcome).blocks] == [
+        block.text_lines() for block in original.blocks
+    ]
 
 
 def test_rewrite_needs_the_saved_research(settings: Settings) -> None:

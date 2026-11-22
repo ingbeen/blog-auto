@@ -1,7 +1,7 @@
 """알림 문구 — 실행 요약 · 시작 거부 · 예외 종료 (DESIGN §7.8). 값을 받아 글자만 만든다.
 
-요약의 「사람이 볼 것」: AI 검증 should_fix 는 항목마다 앞부분만, [가독성] 은 개수만, 그 밖 경고는 전문 —
-알림은 아침에 무엇부터 볼지 고르는 데 쓰고 전문은 글 폴더의 gate.json 에 있다 (D110 · D120).
+요약의 「사람이 볼 것」: [가독성] 은 개수만, 그 밖 경고는 전문 — 알림은 아침에 무엇부터 볼지 고르는 데 쓰고
+전문은 글 폴더의 gate.json 에 있다. AI 검증의 검토 항목은 재작성으로 끝내 사람에게 보내지 않는다 (D110 · D131).
 폰에서 읽으므로 묶음마다 이름 줄을 두고 값은 한 줄에 하나 (D116).
 """
 
@@ -23,7 +23,6 @@ from blog_auto.writer.post import PostOutcome
 
 APP = "[blog-auto]"
 INDENT = "   "
-SHOULD_FIX_CHARS = 100
 READABILITY_PREFIX = "[가독성]"
 TRIGGER_NAMES = {"MANUAL": "수동", "SCHEDULE": "예약"}
 SAVE_STATES = {"FAILED": "저장 실패", "NOT_STARTED": "저장 안 함", "DECLINED": "누르지 않음"}
@@ -153,9 +152,6 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
         lines.append(f"{INDENT}→ blog save --post-dir {_display(post.post_dir)}")
     if post.revised_reviews:
         lines.append(f"{INDENT}재작성에 넘긴 검토 {post.revised_reviews}건")
-    if post.should_fix:
-        lines.append(f"{INDENT}남은 검토 {len(post.should_fix)}건")
-        lines += [f"{INDENT}- {_shorten(item)}" for item in post.should_fix]
     readability = [note for note in post.notes if note.startswith(READABILITY_PREFIX)]
     if readability:
         lines.append(f"{INDENT}가독성 {len(readability)}건 (전문은 글 폴더의 gate.json)")
@@ -235,11 +231,6 @@ def _saves_by_dir(write: WriteOutcome) -> dict[str, SaveOutcome]:
 def _key(path: Path) -> str:
     # 저장 쪽은 resolve 한 경로를 쓴다 — 같은 글끼리 맞추려고 양쪽 다 resolve
     return str(path.resolve())
-
-
-def _shorten(text: str) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= SHOULD_FIX_CHARS else flat[:SHOULD_FIX_CHARS] + "…"
 
 
 def _display(path: Path) -> str:

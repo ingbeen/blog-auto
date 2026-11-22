@@ -20,6 +20,7 @@
   table_columns_max, table_cell_chars_max   에디터 표의 열 수 상한 · 3열 표 칸 한 줄 글자 수
   rewrite_feedback  (재작성일 때만) 검사 · 검증에 걸린 사유 목록, 아니면 빈 글자
   previous_draft_json  (재작성일 때만) 고칠 앞 초안 (PostDraft), 아니면 빈 글자
+  final_rewrite     마지막 재작성이면 참 — 남은 사유를 타협해서라도 끝낸다 (D131)
 출력: PostDraft
 #}
 # 글 작성
@@ -29,7 +30,12 @@
 - 키워드: {{ keyword }} / 형식: {{ format }} / 검색 의도: {{ search_intent }}
 
 {% if rewrite_feedback %}
-## 재작성 — 아래 사유를 모두 해결한다. 사유와 관계없는 부분은 바꾸지 않는다
+## 재작성 — 아래 사유를 모두 해결한다
+
+- 사유가 가리킨 블록 · 제목 · 썸네일 문구만 고친다. **다른 블록은 글자 그대로 둔다** — 길이 · 구성처럼 글 전체에 걸린 사유일 때만 넓게 고친다
+{% if final_rewrite %}
+- **이번이 마지막 재작성이다.** 남은 사유는 모두 이번에 끝낸다 — 리서치로 확인된 범위로 문장을 좁히거나, 확인이 어려운 문장은 빼서 해결한다. 완벽한 표현보다 틀리지 않는 쪽을 고른다
+{% endif %}
 
 {{ rewrite_feedback }}
 

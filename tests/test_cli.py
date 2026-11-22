@@ -267,11 +267,12 @@ def test_write_refuses_bad_options_before_running(
 
 
 def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """결과에 사람이 볼 검증 항목 · 단계별 사용량(사용률은 %)이 나오고 종료 코드는 실행 결과다.
+    """결과에 재작성에 넘긴 검토 수 · 단계별 사용량(사용률은 %)이 나오고 종료 코드는 실행 결과다.
+    검토 항목 자체는 사람에게 보이지 않는다 (D131).
 
-    Given: 글 1편이 DRAFTED 인 실행 결과, 단계 호출 2번
+    Given: 검토 2건을 재작성에 넘겨 DRAFTED 인 실행 결과, 단계 호출 2번
     When: blog write --keyword 근로장려금 --format policy --no-save
-    Then: 종료 코드 0, 요청이 그대로 넘어감, 출력에 [남은 검토] 항목 · 「21% · 44%」
+    Then: 종료 코드 0, 요청이 그대로 넘어감, 출력에 「재작성에 넘긴 검토 2건」 · 「21% · 44%」
     """
     post_dir = tmp_path / "runs" / "20261118-0900-abcd" / "post-01-k7"
     post_dir.mkdir(parents=True)
@@ -285,9 +286,9 @@ def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.M
         reason=None,
         title="근로장려금 신청 정리",
         failure=None,
-        rewrites=0,
-        should_fix=("[검증 · misleading] 블록 2: 「모두」 — 두 곳만 → 줄이기",),
+        rewrites=1,
         notes=(),
+        revised_reviews=2,
     )
     usage = [
         AgentCallUsage(None, "SELECT", "claude-opus-5-5", "high", 0.05, 10.0, 0.2, 0.44, None),
@@ -309,7 +310,7 @@ def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.M
 
     assert result.exit_code == 0
     assert received == [WriteRequest(keyword="근로장려금", pick=1, fmt="policy", tone=None, save=False)]
-    assert "[남은 검토] [검증 · misleading]" in result.output
+    assert "재작성에 넘긴 검토 2건" in result.output
     assert "21% · 44%" in result.output
 
 

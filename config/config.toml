@@ -21,7 +21,7 @@ finance = "재테크"
 [run]
 daily_drafts = 1                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다. 11-24 00:30 전에 2 로 (D111)
 schedule_time = "00:30"                         # launchd 실행 시각 (KST, D113 — 날짜가 바뀌는 00:00 을 피함). 바꾼 뒤 `blog schedule install`
-max_rewrites = 1                                # 검사 실패 시 재작성 횟수
+max_rewrites = 3                                # 검사 · 검토 재작성 횟수 — 마지막 회차는 타협해서라도 끝낸다 (D131)
 max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수
 other_max_retries = 2                           # 'other' 실패 재시도 횟수
 backup_weekday = 7                              # 1=월 … 7=일. 이 요일 첫 실행 때 DB 백업

@@ -1,8 +1,9 @@
 """다시 쓰기 — 글 폴더에 남은 선정 · 리서치로 작성부터 다시 한다 (`blog rewrite`, D123).
 
 선정 · 리서치는 호출하지 않고 저장된 값을 돌려준다 — 리서치 몫의 사용량을 아낀다(D108). 작성 · 검사 · 검증 · 재작성 ·
-일러스트 · 조립 · 임시저장은 `blog write` 와 같다. 원래 글은 최근 글 대조에서 뺀다 — 같은 리서치로 쓰면 비슷한 것이
-당연하다.
+일러스트 · 조립 · 임시저장은 `blog write` 와 같다. `keep_draft` 면 작성도 저장된 원고를 돌려줘 검사 · 검증 · 검토
+재작성만 돈다 — 저장한 글의 검토 항목을 끝까지 반영할 때 (D131). 원래 글은 최근 글 대조에서 뺀다 — 같은 리서치로
+쓰면 비슷한 것이 당연하다.
 """
 
 import random
@@ -17,15 +18,16 @@ from pydantic import BaseModel, ValidationError
 
 from blog_auto.clock import now_kst
 from blog_auto.config import Settings, StepConfig
-from blog_auto.models import PostPackage, Research, SelectedTopic, SelectResult
+from blog_auto.models import PostDraft, PostPackage, Research, SelectedTopic, SelectResult
 from blog_auto.publisher.save import DriverFactory
 from blog_auto.runlog import RunLog
 from blog_auto.writer.caller import StepCaller
 from blog_auto.writer.command import CallerFactory, PainterFactory, WriteOutcome, WriteRequest, claude_caller, run_write
+from blog_auto.writer.drafting import STEP_WRITE
 from blog_auto.writer.research import STEP_RESEARCH
 from blog_auto.writer.select import MANUAL_CANDIDATE_ID, STEP_SELECT
 
-REPLAYED_SESSIONS = {STEP_SELECT: "replay-select", STEP_RESEARCH: "replay-research"}
+REPLAYED_SESSIONS = {STEP_SELECT: "replay-select", STEP_RESEARCH: "replay-research", STEP_WRITE: "replay-write"}
 
 
 class RewriteSourceError(Exception):
@@ -63,9 +65,9 @@ def _read[T: BaseModel](path: Path, model: type[T]) -> T:
 
 
 class ReplayCaller:
-    """선정 · 리서치는 저장된 값, 나머지 단계는 실제 호출."""
+    """선정 · 리서치(keep_draft 면 작성까지)는 저장된 값, 나머지 단계는 실제 호출."""
 
-    def __init__(self, real: StepCaller, source: RewriteSource) -> None:
+    def __init__(self, real: StepCaller, source: RewriteSource, *, keep_draft: bool = False) -> None:
         self._real = real
         topic = SelectedTopic(
             id=MANUAL_CANDIDATE_ID,
@@ -77,6 +79,8 @@ class ReplayCaller:
             STEP_SELECT: SelectResult(selected=[topic], rejected=[]),
             STEP_RESEARCH: source.research,
         }
+        if keep_draft:
+            self._stored[STEP_WRITE] = PostDraft.model_validate(source.package.model_dump(mode="json"))
 
     def call[T: BaseModel](
         self,
@@ -100,6 +104,7 @@ def run_rewrite(
     *,
     tone: str | None,
     save: bool,
+    keep_draft: bool = False,
     caller_factory: CallerFactory | None = None,
     painter_factory: PainterFactory | None = None,
     driver_factory: DriverFactory | None = None,
@@ -111,8 +116,8 @@ def run_rewrite(
     real = caller_factory or claude_caller(settings)
 
     def replay(connection: sqlite3.Connection, run_id: int, run_log: RunLog) -> StepCaller:
-        run_log.event("rewrite", "source", post_dir=str(source.post_dir))
-        return ReplayCaller(real(connection, run_id, run_log), source)
+        run_log.event("rewrite", "source", post_dir=str(source.post_dir), keep_draft=keep_draft)
+        return ReplayCaller(real(connection, run_id, run_log), source, keep_draft=keep_draft)
 
     package = source.package
     return run_write(

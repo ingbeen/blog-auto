@@ -110,9 +110,10 @@ class PostOutcome:
     title: str | None
     failure: FailureKind | None
     rewrites: int
-    should_fix: tuple[str, ...]  # 남은 검토 — 재작성 뒤에도 AI 검증이 찾은 것
     notes: tuple[str, ...]
-    revised_reviews: int = 0  # 재작성에 넘긴 검토 항목 수 (D120)
+    revised_reviews: int = 0  # 재작성에 넘긴 검토 항목 수 — 회차를 합친 것 (D120)
+    # 마지막 재작성 뒤에도 AI 검증이 찾아 타협하고 둔 검토 항목 수 — 사람에게 가지 않고 gate.json 에만 (D131)
+    settled_reviews: int = 0
 
 
 @dataclass
@@ -124,6 +125,7 @@ class _Record:
     rounds: list[dict[str, Any]] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
     emphasis_dropped: list[str] = field(default_factory=list)
+    settled_reviews: list[str] = field(default_factory=list)
     failure: str | None = None
 
 
@@ -229,7 +231,7 @@ class _PostFlow:
         allowed = allowed_values(run.today, [pick.candidate.keyword, pick.search_intent])
         patterns = patterns_md(run.recent[: run.settings.writer.avoid_recent_count])
 
-        def variables(feedback: tuple[str, ...], previous: PostDraft | None) -> dict[str, Any]:
+        def variables(feedback: tuple[str, ...], previous: PostDraft | None, *, final: bool) -> dict[str, Any]:
             return write_variables(
                 today=run.today,
                 keyword=pick.candidate.keyword,
@@ -254,35 +256,42 @@ class _PostFlow:
                 table_cell_chars_max=run.settings.writer.table_cell_chars_max,
                 rewrite_feedback=feedback,
                 previous=previous,
+                final_rewrite=final,
             )
 
-        prompt = render_prompt("write.md", **variables((), None))
+        prompt = render_prompt("write.md", **variables((), None, final=False))
         draft, _ = self._call(STEP_WRITE, run.settings.agent.steps.write, prompt, PostDraft)
         _write_json(self._dir / "draft.json", draft.model_dump(mode="json"))
         # 검토 항목만 남아 통과한 원고 — 검토 재작성이 검사에 걸리면 이것으로 저장한다 (D120)
         passing: tuple[PostDraft, Review] | None = None
+        max_rewrites = run.settings.run.max_rewrites
         while True:
             review = self._review(draft, research, allowed)
             self._last_review = review
-            can_rewrite = self._rewrites < run.settings.run.max_rewrites
+            can_rewrite = self._rewrites < max_rewrites
             if review.passed:
                 if not (review.should_fix and can_rewrite):
-                    return draft, review
+                    return draft, self._settle(review)
                 passing = (draft, review)
             elif passing is not None:
                 failed = len(review.failures)
                 draft, kept = passing
-                self._revised = 0
                 note = f"검토 항목을 고친 재작성이 검사에 걸려({failed}건, gate.json) 앞 원고로 저장했습니다"
-                self._last_review = replace(kept, notes=(*kept.notes, note))
-                return draft, self._last_review
+                return draft, self._settle(replace(kept, notes=(*kept.notes, note)))
             elif not can_rewrite:
                 raise _Quality(f"재작성 {self._rewrites}회 뒤에도 검사 실패 {len(review.failures)}건")
             self._rewrites += 1
-            self._revised = len(review.should_fix)
-            prompt = render_prompt("write.md", **variables((*review.failures, *review.revisions), draft))
+            self._revised += len(review.should_fix)
+            feedback = (*review.failures, *review.revisions)
+            prompt = render_prompt("write.md", **variables(feedback, draft, final=self._rewrites == max_rewrites))
             draft, _ = self._call(STEP_REWRITE, run.settings.agent.steps.rewrite, prompt, PostDraft)
             _write_json(self._dir / f"draft-rewrite-{self._rewrites}.json", draft.model_dump(mode="json"))
+
+    def _settle(self, review: Review) -> Review:
+        """최종본의 검토 — 남은 검토 항목은 사람에게 보내지 않고 gate.json 에만 남긴다 (D131)."""
+        self._record.settled_reviews = list(review.should_fix)
+        self._last_review = replace(review, should_fix=())
+        return self._last_review
 
     def _review(self, draft: PostDraft, research: Research, allowed: frozenset[Decimal]) -> Review:
         run, pick = self._run, self._pick
@@ -460,9 +469,9 @@ class _PostFlow:
             title=title,
             failure=failure,
             rewrites=self._rewrites,
-            should_fix=() if last is None else last.should_fix,
             notes=() if last is None else last.notes,
             revised_reviews=self._revised,
+            settled_reviews=len(self._record.settled_reviews),
         )
 
     def save_record(self) -> None:
@@ -474,6 +483,7 @@ class _PostFlow:
                 "rounds": self._record.rounds,
                 "omitted": self._record.omitted,
                 "emphasis_dropped": self._record.emphasis_dropped,
+                "settled_reviews": self._record.settled_reviews,
                 "failure": self._record.failure,
             },
         )

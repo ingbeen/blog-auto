@@ -10,6 +10,7 @@ uv run blog run --count 1 --trigger manual                      # 수집 → 선
 uv run blog write --keyword "<키워드>"                           # 수집 없이 이 키워드로 1편 → 임시저장 (알림 없음)
 uv run blog write --pick 1                                      # 쌓인 후보에서 선정 단계가 골라 1편 → 임시저장 (수집 · 알림 없음)
 uv run blog rewrite --post-dir runs/<실행 키>/<글 폴더>           # 그 글의 선정 · 리서치로 작성부터 다시 → 임시저장 (리서치 사용량을 아낌)
+uv run blog rewrite --post-dir runs/<실행 키>/<글 폴더> --keep-draft   # 저장된 원고를 둔 채 검증 · 검토 재작성만 → 임시저장
 uv run blog save --post-dir runs/<실행 키>/<글 폴더> --confirm    # post.json 을 고친 뒤 다시 임시저장 — 누르기 직전 y 를 받는다
 ```
 
