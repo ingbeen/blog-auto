@@ -16,6 +16,7 @@ from blog_auto.agent.billing_guard import ensure_no_api_key
 from blog_auto.agent.failures import FailureKind, classify_agent_failure
 from blog_auto.agent.invoke import (
     LaunchProblem,
+    RateLimit,
     Runner,
     RunOutput,
     build_args,
@@ -41,6 +42,7 @@ class _Ack(BaseModel):
 class ProbeReport:
     problems: tuple[str, ...]
     total_cost_usd: float | None
+    rate_limit: RateLimit | None = None  # 계정 전체 한도 사용률 — 호출이 거부돼도 온다 ([실측] 2026-11-22)
 
 
 def probe_isolation(
@@ -85,7 +87,9 @@ def probe_isolation(
         *_check_result(parsed.envelope, run),
     ]
     return ProbeReport(
-        problems=tuple(mask_secrets(problem, secrets) for problem in problems), total_cost_usd=parsed.total_cost_usd
+        problems=tuple(mask_secrets(problem, secrets) for problem in problems),
+        total_cost_usd=parsed.total_cost_usd,
+        rate_limit=parsed.rate_limit,
     )
 
 

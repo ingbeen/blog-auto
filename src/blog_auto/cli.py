@@ -3,7 +3,7 @@
 import json
 import os
 from dataclasses import asdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Annotated, get_args
@@ -14,11 +14,13 @@ from rich.table import Column, Table
 from rich.text import Text
 
 from blog_auto import doctor as doctor_checks
+from blog_auto.agent.accounts import AccountError, active_account, list_accounts, use_account
+from blog_auto.agent.billing_guard import BillingGuardError
 from blog_auto.agent.isolation import probe_isolation
 from blog_auto.browser import chrome
 from blog_auto.clock import now_kst
 from blog_auto.collector.command import run_collect
-from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Topic, load_settings
+from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Settings, Topic, load_settings
 from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
 from blog_auto.db.maintenance import backup as backup_db
@@ -61,6 +63,10 @@ notify_app = typer.Typer(no_args_is_help=True, help="텔레그램 알림")
 app.add_typer(notify_app, name="notify")
 schedule_app = typer.Typer(no_args_is_help=True, help="launchd 예약 실행 (매일 설정의 run.schedule_time)")
 app.add_typer(schedule_app, name="schedule")
+account_app = typer.Typer(no_args_is_help=True, help="Claude 계정 — 계정마다 토큰을 저장해 두고 바꿔 쓴다 (D130)")
+app.add_typer(account_app, name="account")
+# rate_limit_event 의 status — 사람에게 보이는 말
+RATE_STATUS = {"allowed": "허용", "allowed_warning": "경고 — 한도에 가까움", "rejected": "막힘 — 지금은 호출이 거부됨"}
 
 TOPICS = ("policy", "economy", "finance")
 STATUSES = ("NEW", "USED", "SKIPPED", "EXCLUDED", "ALL")
@@ -102,6 +108,92 @@ def doctor() -> None:
     if not_ok:
         console.print(f"정상이 아닌 항목 {len(not_ok)}건 — 위 「내용」대로 고친 뒤 다시 실행하세요")
         raise typer.Exit(code=1)
+
+
+@app.command()
+def usage(
+    all_accounts: Annotated[bool, typer.Option("--all", help="저장된 계정마다 잰다 (계정마다 짧은 호출 1번)")] = False,
+) -> None:
+    """지금 계정의 5시간 · 7일 한도 사용률과 다시 차는 시각 — 짧은 실제 호출 1번 (D129)."""
+    console = Console()
+    try:
+        settings = load_settings()
+    except ConfigError as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    token_file = settings.agent.token_file
+    if all_accounts:
+        accounts = list_accounts(token_file)
+        if not accounts:
+            console.print("저장된 계정이 없습니다 → docs/SETUP.md §3")
+            raise typer.Exit(code=1)
+        targets = [(account.name + (" (지금 계정)" if account.active else ""), account.path) for account in accounts]
+    else:
+        name = active_account(token_file)
+        targets = [(f"{name} (지금 계정)" if name else f"키 파일 {token_file}", token_file)]
+    measured = [_print_usage(console, label, settings, path) for label, path in targets]
+    if not all(measured):
+        raise typer.Exit(code=1)
+
+
+@account_app.command("list")
+def account_list() -> None:
+    """저장된 계정 — 지금 쓰는 계정에 * 표시."""
+    console = Console()
+    try:
+        settings = load_settings()
+    except ConfigError as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    token_file = settings.agent.token_file
+    accounts = list_accounts(token_file)
+    for account in accounts:
+        console.print(Text(f"{'*' if account.active else ' '} {account.name}"))
+    if not accounts:
+        console.print("저장된 계정이 없습니다 → docs/SETUP.md §3")
+    if active_account(token_file) is None and token_file.exists():
+        console.print(Text(f"[주의] 키 파일이 계정 링크가 아닙니다: {token_file} → docs/SETUP.md §3"))
+
+
+@account_app.command("use")
+def account_use(name: Annotated[str, typer.Argument(help="계정 이름 — blog account list")]) -> None:
+    """키 파일을 그 계정의 토큰으로 바꾸고 사용률을 잰다 — 다음 호출부터 그 계정을 쓴다. 실행 중에는 바꾸지 않는다."""
+    console = Console()
+    try:
+        settings = load_settings()
+        # 실행 도중에 바뀌면 한 실행이 두 계정을 섞어 쓴다 — 실행과 같은 잠금을 잡는다 (D114)
+        with run_lock(lock_path(settings.paths.home_dir)):
+            use_account(settings.agent.token_file, name)
+    except (ConfigError, LockError, AccountError) as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
+    console.print(Text(f"지금 계정: {name}"))
+    if not _print_usage(console, f"{name} (지금 계정)", settings, settings.agent.token_file):
+        raise typer.Exit(code=1)
+
+
+def _print_usage(console: Console, label: str, settings: Settings, token_file: Path) -> bool:
+    """그 토큰으로 사용률을 재서 보여 준다 — 사용률을 받았으면 True (호출이 거부돼도 사용률은 온다)."""
+    agent = settings.agent.model_copy(update={"token_file": token_file})
+    console.print(Text(label))
+    try:
+        report = probe_isolation(agent, environ=os.environ, known_secrets=settings.secret_values())
+    except BillingGuardError as exc:
+        console.print(Text(f"  [문제] {exc}"))
+        return False
+    rate = report.rate_limit
+    if rate is None:
+        for problem in report.problems or ("사용률을 받지 못했습니다",):
+            console.print(Text(f"  [문제] {problem}"))
+        return False
+    console.print(Text(f"  5시간 {_percent(rate.five_hour_utilization)} — 다시 참 {_when(rate.five_hour_resets_at)}"))
+    console.print(Text(f"  7일 {_percent(rate.seven_day_utilization)} — 다시 참 {_when(rate.seven_day_resets_at)}"))
+    console.print(Text(f"  상태: {RATE_STATUS.get(rate.status or '', rate.status or '-')}"))
+    return True
+
+
+def _when(moment: datetime | None) -> str:
+    return "-" if moment is None else f"{moment:%m-%d %H:%M}"
 
 
 @chrome_app.command()

@@ -28,6 +28,15 @@ uv run blog notify test        # 텔레그램 시험 한 통 — 지금 무음�
 uv run blog trends             # 최근 7일 후보 (--topic policy · economy · finance)
 ```
 
+## 사용 한도 · 계정
+
+```bash
+uv run blog usage                   # 지금 계정의 5시간 · 7일 사용률 · 다시 차는 시각 (짧은 호출 1번)
+uv run blog usage --all             # 저장된 계정마다
+uv run blog account list            # 저장된 계정 (* 지금 계정)
+uv run blog account use <계정 이름>  # 그 계정으로 바꾸고 사용률을 잰다 — 계정 추가는 docs/SETUP.md §3
+```
+
 ## 예약 실행
 
 ```bash

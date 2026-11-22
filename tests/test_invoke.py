@@ -4,6 +4,7 @@ import json
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -22,6 +23,7 @@ from blog_auto.agent.invoke import (
     invoke,
     parse_response,
 )
+from blog_auto.clock import KST
 from blog_auto.config import AgentConfig, StepConfig, load_settings
 
 WriteConfig = Callable[[dict[str, str]], Path]
@@ -556,7 +558,7 @@ def test_stream_json_uses_result_and_last_rate_limit_event() -> None:
     parsed = parse_response(stdout)
 
     assert parsed.payload == {"title": "스트림", "count": 8}
-    assert parsed.rate_limit == RateLimit(five_hour_utilization=0.19, seven_day_utilization=0.44)
+    assert _utilizations(parsed.rate_limit) == (0.19, 0.44)
 
 
 def test_no_rate_limit_event_gives_none() -> None:
@@ -575,13 +577,15 @@ def test_unreadable_window_value_is_none() -> None:
 
     Given: 5시간 창의 utilization 이 글자이고 7일 창이 없는 이벤트
     When: 파싱하면
-    Then: 두 값 모두 None (이벤트는 있었음)
+    Then: 두 사용률 모두 None, 7일 창이 다시 차는 시각도 None (이벤트는 있었음)
     """
     stdout = _stream(_rate_limit_event({"five_hour": _window("n/a")}), _envelope())
 
     parsed = parse_response(stdout)
 
-    assert parsed.rate_limit == RateLimit(five_hour_utilization=None, seven_day_utilization=None)
+    assert parsed.rate_limit is not None
+    assert _utilizations(parsed.rate_limit) == (None, None)
+    assert parsed.rate_limit.seven_day_resets_at is None
 
 
 def test_rate_limit_is_read_even_without_result_message() -> None:
@@ -596,7 +600,31 @@ def test_rate_limit_is_read_even_without_result_message() -> None:
     parsed = parse_response(stdout)
 
     assert parsed.envelope is None
-    assert parsed.rate_limit == RateLimit(five_hour_utilization=0.3, seven_day_utilization=0.5)
+    assert _utilizations(parsed.rate_limit) == (0.3, 0.5)
+
+
+def test_reset_times_and_status_are_read_even_when_rejected() -> None:
+    """다시 차는 시각(유닉스 초 → KST)과 상태도 읽는다 — 호출이 거부(rejected)돼도 사용률 이벤트는 온다 (D129).
+
+    Given: 상태 rejected, 7일 사용률 1 · 다시 차는 시각 1795374000 인 이벤트 (`[실측] 2026-11-22` 의 값)
+    When: 파싱하면
+    Then: 7일 1.0 · 11-23 04:00 KST · 상태 rejected
+    """
+    event = _rate_limit_event({"five_hour": _window(0), "seven_day": {"utilization": 1, "resetsAt": 1795374000}})
+    event["rate_limit_info"]["status"] = "rejected"
+
+    rate = parse_response(_stream(event)).rate_limit
+
+    assert rate is not None
+    assert rate.seven_day_utilization == 1.0
+    assert rate.seven_day_resets_at == datetime(2026, 11, 23, 4, 0, tzinfo=KST)
+    assert rate.status == "rejected"
+
+
+def _utilizations(rate: RateLimit | None) -> tuple[float | None, float | None]:
+    if rate is None:
+        raise AssertionError("사용률 이벤트를 읽지 못했습니다")
+    return rate.five_hour_utilization, rate.seven_day_utilization
 
 
 # ---------------------------------------------------------------- 결과 · 실패 분류
@@ -636,7 +664,7 @@ def test_failed_run_still_reports_rate_limit(machine: Machine) -> None:
     result = machine.invoke(runner)
 
     assert result.failure is FailureKind.LIMIT
-    assert result.rate_limit == RateLimit(five_hour_utilization=0.97, seven_day_utilization=0.6)
+    assert _utilizations(result.rate_limit) == (0.97, 0.6)
 
 
 @pytest.mark.parametrize(

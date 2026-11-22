@@ -34,17 +34,25 @@ chmod 700 ~/.blog-auto/keys ~/.blog-auto/claude-home ~/.blog-auto/chrome-profile
 
 키 파일, 파이프라인용 Claude 홈, 크롬 프로필(네이버 로그인 쿠키)은 본인만 열 수 있게 700 으로 둔다.
 
-## 3. Claude 장기 토큰
+## 3. Claude 장기 토큰 · 계정
 
-파이프라인의 `claude -p` 는 전역 로그인 대신 이 토큰으로 구독 인증을 한다.
+파이프라인의 `claude -p` 는 전역 로그인 대신 이 토큰으로 구독 인증을 한다. 계정마다 토큰을 한 번 받아 이름을 붙여 두고, 쓸 계정을 바꿔 쓴다 (D130).
+
+**계정 추가 — 계정마다 한 번** (이름은 영문 소문자 · 숫자 · `-`, 예: `dbzoqltm5`)
+
+1. 브라우저에서 그 계정으로 claude.ai 에 로그인한다 — `claude setup-token` 은 브라우저의 로그인 계정으로 토큰을 만든다
+2. 아래 두 줄을 차례로 친다
 
 ```bash
-claude setup-token                # 브라우저에서 승인하면 토큰이 화면에 출력된다 (저장되지 않음)
-scripts/save-claude-token.sh      # 안내가 뜬 «뒤에» 화면의 토큰(sk-ant-oat01-…)을 복사해 붙여 넣고 Enter → Ctrl-D
+claude setup-token                       # 브라우저에서 승인하면 토큰이 화면에 출력된다 (저장되지 않음)
+scripts/save-claude-token.sh <계정 이름>  # 안내가 뜬 «뒤에» 화면의 토큰(sk-ant-oat01-…)을 붙여 넣고 Enter → Ctrl-D
 ```
 
+3. 토큰은 `~/.blog-auto/keys/claude/<계정 이름>`(권한 600)에 저장된다. 그 계정으로 바꾸는 것은 `uv run blog account use <계정 이름>`(`docs/COMMANDS.md`) — 키 파일 `~/.blog-auto/keys/claude-oauth-token` 이 그 토큰을 가리키는 링크로 바뀌고 바로 그 계정의 사용률을 잰다. 설정은 바뀌지 않는다
+
 - 명령을 먼저 실행하고 토큰은 그다음에 복사한다 — 토큰을 먼저 복사하면 명령을 복사할 때 클립보드가 덮인다
-- 붙여 넣은 값은 화면에 보이지 않는다. 공백 · 줄바꿈을 떼어(줄바꿈으로 끊긴 복사도 이어 붙임) 토큰 형태일 때만 키 파일을 바꾸고 권한을 600 으로 둔다. 형태가 아니면 기존 파일을 그대로 둔다
+- 붙여 넣은 값은 화면에 보이지 않는다. 공백 · 줄바꿈을 떼어(줄바꿈으로 끊긴 복사도 이어 붙임) 토큰 형태일 때만 저장하고 권한을 600 으로 둔다. 형태가 아니면 기존 파일을 그대로 둔다
+- 계정 이름 없이 `scripts/save-claude-token.sh` 만 치면 지금 계정의 토큰을 바꾼다 (만료 뒤 다시 받을 때)
 - 키 파일 위치는 `config/config.toml` 의 `[agent] token_file` 이다 (아래 「설정 파일과 .env」)
 
 확인:
@@ -62,7 +70,7 @@ claude auth status
 
 `claude auth status` 는 토큰 변수가 있는지만 보고, 토큰이 맞는지는 검사하지 않는다 — `[실측] 2026-11-17` 토큰이 아닌 값으로도 `loggedIn: true` 가 나왔고, 실제 호출은 `401 Invalid bearer token` 으로 거부됐다. 맞는지는 모델을 한 번 호출해 봐야 안다.
 
-유효기간은 1년이다 (「one-year OAuth token」, code.claude.com/docs/en/authentication). 만료되면 같은 방법으로 다시 발급해 파일만 바꾼다. 토큰을 다른 곳(plist, .env, 셸 프로필, 채팅)에 복사하지 않는다.
+유효기간은 1년이다 (「one-year OAuth token」, code.claude.com/docs/en/authentication). 만료되면 같은 방법으로 다시 발급해 그 계정 이름으로 다시 저장한다. 토큰을 다른 곳(plist, .env, 셸 프로필, 채팅)에 복사하지 않는다.
 
 ## 4. 비공개 GitHub 저장소
 

@@ -7,6 +7,7 @@ import time
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 
 from blog_auto.agent.billing_guard import ensure_no_api_key
 from blog_auto.agent.failures import FailureKind, classify_agent_failure
+from blog_auto.clock import KST
 from blog_auto.config import AgentConfig, StepConfig
 from blog_auto.fileio import write_text_atomic
 from blog_auto.masking import mask_secrets
@@ -51,6 +53,9 @@ class RateLimit:
 
     five_hour_utilization: float | None
     seven_day_utilization: float | None
+    five_hour_resets_at: datetime | None = None  # 그 창이 다시 차는 시각 (KST)
+    seven_day_resets_at: datetime | None = None
+    status: str | None = None  # allowed · allowed_warning · rejected — rejected 면 지금 호출이 거부된다
 
 
 @dataclass(frozen=True)
@@ -349,16 +354,31 @@ def _find_rate_limit(stdout: str) -> RateLimit | None:
         return None
     windows = info.get("unifiedWindows")
     windows = windows if isinstance(windows, dict) else {}
+    status = info.get("status")
     return RateLimit(
         five_hour_utilization=_utilization(windows, "five_hour"),
         seven_day_utilization=_utilization(windows, "seven_day"),
+        five_hour_resets_at=_resets_at(windows, "five_hour"),
+        seven_day_resets_at=_resets_at(windows, "seven_day"),
+        status=status if isinstance(status, str) else None,
     )
 
 
 def _utilization(windows: Mapping[str, Any], name: str) -> float | None:
+    value = _window_number(windows, name, "utilization")
+    return None if value is None else float(value)
+
+
+def _resets_at(windows: Mapping[str, Any], name: str) -> datetime | None:
+    # resetsAt 은 유닉스 초 ([실측] 2026-11-20 rate_limit_info.unifiedWindows)
+    value = _window_number(windows, name, "resetsAt")
+    return None if value is None else datetime.fromtimestamp(value, KST)
+
+
+def _window_number(windows: Mapping[str, Any], name: str, key: str) -> int | float | None:
     window = windows.get(name)
-    value = window.get("utilization") if isinstance(window, dict) else None
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+    value = window.get(key) if isinstance(window, dict) else None
+    return value if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 def _find_payload(envelope: Mapping[str, Any]) -> dict[str, Any] | None:

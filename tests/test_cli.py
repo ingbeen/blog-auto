@@ -13,9 +13,11 @@ import pytest
 from typer.testing import CliRunner
 
 from blog_auto import cli, doctor
+from blog_auto.agent.invoke import RateLimit
+from blog_auto.agent.isolation import ProbeReport
 from blog_auto.browser import chrome
 from blog_auto.clock import KST
-from blog_auto.config import BrowserConfig, Settings, load_settings
+from blog_auto.config import AgentConfig, BrowserConfig, Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.db.runs import AgentCallUsage
@@ -621,3 +623,82 @@ def test_schedule_install_with_y_installs_and_shows_status(
     assert len(installed) == 1 and b"local.blog-auto.run" in installed[0]
     assert "등록했습니다" in result.output
     assert "지금 로드됨: 예" in result.output
+
+
+# ---------------------------------------------------------------- 사용 한도 · 계정 (D129 · D130)
+
+
+def _accounts_settings(write_config: WriteConfig, tmp_path: Path, *names: str) -> Settings:
+    # 실제 키 폴더(~/.blog-auto/keys)를 건드리지 않게 tmp_path 에 계정 토큰 · 키 파일 링크를 꾸민다
+    keys = tmp_path / "keys"
+    (keys / "claude").mkdir(parents=True)
+    for name in names:
+        token = keys / "claude" / name
+        token.write_text(f"sk-ant-oat01-{name}", encoding="utf-8")
+        token.chmod(0o600)
+    token_file = keys / "claude-oauth-token"
+    token_file.symlink_to(Path("claude") / names[0])
+    config_file = write_config({'token_file = "~/.blog-auto/keys/claude-oauth-token"': f'token_file = "{token_file}"'})
+    return load_settings(config_file, tmp_path / ".env")
+
+
+REJECTED = RateLimit(
+    five_hour_utilization=0.0,
+    seven_day_utilization=1.0,
+    five_hour_resets_at=datetime(2026, 11, 22, 23, 20, tzinfo=KST),
+    seven_day_resets_at=datetime(2026, 11, 23, 4, 0, tzinfo=KST),
+    status="rejected",
+)
+
+
+@pytest.mark.parametrize(("args", "probed"), [(["usage"], ["main"]), (["usage", "--all"], ["main", "sub"])])
+def test_usage_shows_rates_reset_times_and_status(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], probed: list[str]
+) -> None:
+    """`blog usage` 는 지금 계정(--all 이면 계정마다)의 5시간 · 7일 사용률 · 다시 차는 시각 · 상태를 보인다 —
+    호출이 거부돼 점검 문제가 있어도 사용률을 받았으면 정상 종료다 (D129).
+
+    Given: 계정 main(지금) · sub, 점검은 「응답 없음」 문제와 함께 7일 100% · 거부 사용률을 돌려줌
+    When: blog usage / blog usage --all
+    Then: 종료 코드 0, 「main (지금 계정)」 · 「7일 100% — 다시 참 11-23 04:00」 · 「막힘」, 잰 계정의 토큰 파일
+    """
+    loaded = _accounts_settings(write_config, tmp_path, "main", "sub")
+    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
+    seen: list[Path] = []
+
+    def fake_probe(agent: AgentConfig, **_: object) -> ProbeReport:
+        seen.append(agent.token_file)
+        return ProbeReport(problems=("응답 없음",), total_cost_usd=0.0, rate_limit=REJECTED)
+
+    monkeypatch.setattr(cli, "probe_isolation", fake_probe)
+
+    result = runner.invoke(cli.app, args, env={"COLUMNS": "200"})
+
+    assert result.exit_code == 0, result.output
+    assert "main (지금 계정)" in result.output
+    assert "7일 100% — 다시 참 11-23 04:00" in result.output
+    assert "막힘" in result.output
+    assert [path.name for path in seen] == (["claude-oauth-token"] if args == ["usage"] else probed)
+
+
+def test_usage_without_rates_fails_with_the_problem(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """경계: 사용률을 받지 못하면(키 파일 문제 등) 점검 문제를 보이고 종료 코드 1.
+
+    Given: 점검이 사용률 없이 「키 파일이 비어 있습니다」를 돌려줌
+    When: blog usage
+    Then: 종료 코드 1, 출력에 그 문제
+    """
+    loaded = _accounts_settings(write_config, tmp_path, "main")
+    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
+    monkeypatch.setattr(
+        cli,
+        "probe_isolation",
+        lambda agent, **_: ProbeReport(problems=("키 파일이 비어 있습니다",), total_cost_usd=None),
+    )
+
+    result = runner.invoke(cli.app, ["usage"], env={"COLUMNS": "200"})
+
+    assert result.exit_code == 1
+    assert "[문제] 키 파일이 비어 있습니다" in result.output

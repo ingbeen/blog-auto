@@ -70,7 +70,7 @@ blog-auto/
 │   └── <name>/               추출·다듬은 팩 (samples/ 는 git 제외)
 ├── templates/                이미지용 HTML 템플릿 (표, 제목 카드)
 ├── assets/fonts/             번들 폰트 (OFL)
-├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사, `save-claude-token.sh` — 키 파일에 토큰 저장)
+├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사, `save-claude-token.sh` — 계정마다 토큰 저장)
 ├── poc/out/                  (git 제외) 끝난 PoC 의 측정 원문 — docs/POC.md 가 가리킨다. 스크립트는 지움 (D123)
 ├── tests/
 ├── docs/
@@ -84,7 +84,8 @@ blog-auto/
 ~/.blog-auto/
 ├── claude-home/              CLAUDE_CONFIG_DIR — 파이프라인 전용 Claude 홈
 ├── chrome-profile/           블로그 전용 크롬 프로필 (네이버 로그인)
-├── keys/claude-oauth-token   `claude setup-token` 결과, 권한 600
+├── keys/claude/<계정 이름>   계정마다 `claude setup-token` 결과, 권한 600 (D130)
+├── keys/claude-oauth-token   키 파일 — 지금 계정의 토큰을 가리키는 링크(`blog account use`)
 └── run.lock                  동시 실행 방지 (지우지 않는다)
 ~/Library/Logs/blog-auto/     launchd 표준출력 · 에러 (run.out.log · run.err.log)
 ~/Library/LaunchAgents/local.blog-auto.run.plist
@@ -489,6 +490,8 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 | `blog notify test` | 알림 시험 한 통 — 지금 무음인지와 그 까닭(날의 종류 · 구간)을 출력 |
 | `blog schedule install / status / remove` | launchd 등록 · 확인 · 해제 (아래). 상태에 문제가 있으면 종료 코드 1 |
 | `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 — 마이그레이션 없이 연다, 없는 DB 는 만들지 않는다 |
+| `blog usage [--all]` | 지금 계정(`--all` 이면 저장된 계정마다)의 5시간 · 7일 사용률 · 다시 차는 시각 · 상태 — 격리 점검과 같은 짧은 실제 호출 1번(`probe_isolation`). 호출이 거부돼도 사용률은 온다. 사용률을 못 받으면 종료 코드 1 (D129) |
+| `blog account list` / `blog account use NAME` | 저장된 계정 · 지금 계정 / 키 파일을 그 계정 토큰의 링크로 바꾸고(임시 링크 → 한 번에 바꿈, 실행 잠금을 잡는다) 바로 사용률을 잰다 — `agent/accounts.py` (D130) |
 | `blog doctor` | 환경 점검 — API 키 부재, 설정, `.env` 권한 600, 저장소 밖 폴더 권한 700, 키 파일(존재·비어 있지 않음·권한 600. 내용은 읽지 않는다), 크롬 경로, `claude` 실행 파일·버전. Claude 인증·격리 (§4.3 — 짧은 실제 호출 1번). 하나라도 정상이 아니면 종료 코드 1 |
 
 **스케줄 (launchd, `schedule.py`)**
