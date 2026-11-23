@@ -45,13 +45,13 @@ chmod 700 ~/.blog-auto/keys ~/.blog-auto/claude-home ~/.blog-auto/chrome-profile
 
 ```bash
 claude setup-token                       # 브라우저에서 승인하면 토큰이 화면에 출력된다 (저장되지 않음)
-scripts/save-claude-token.sh <계정 이름>  # 안내가 뜬 «뒤에» 화면의 토큰(sk-ant-oat01-…)을 붙여 넣고 Enter → Ctrl-D
+scripts/save-claude-token.sh <계정 이름>  # 안내가 뜬 «뒤에» 화면의 토큰(sk-ant-oat01-…)을 붙여 넣고 Enter 두 번
 ```
 
 3. 토큰은 `~/.blog-auto/keys/claude/<계정 이름>`(권한 600)에 저장된다. 그 계정으로 바꾸는 것은 `uv run blog account use <계정 이름>`(`docs/COMMANDS.md`) — 키 파일 `~/.blog-auto/keys/claude-oauth-token` 이 그 토큰을 가리키는 링크로 바뀌고 바로 그 계정의 사용률을 잰다. 설정은 바뀌지 않는다
 
 - 명령을 먼저 실행하고 토큰은 그다음에 복사한다 — 토큰을 먼저 복사하면 명령을 복사할 때 클립보드가 덮인다
-- 붙여 넣은 값은 화면에 보이지 않는다. 공백 · 줄바꿈을 떼어(줄바꿈으로 끊긴 복사도 이어 붙임) 토큰 형태일 때만 저장하고 권한을 600 으로 둔다. 형태가 아니면 기존 파일을 그대로 둔다
+- 붙여 넣은 값은 화면에 보이지 않는다. 빈 줄(Enter 두 번째)이나 Ctrl-D 에서 입력이 끝난다 — 한 번의 Enter 로 끝내지 않는 것은 줄바꿈으로 끊긴 복사를 이어 붙이기 위해서다(첫 Enter 에서 끝나면 잘린 토큰이 저장되고 남은 조각이 셸 기록에 남는다). 공백 · 줄바꿈을 떼어 토큰 형태일 때만 저장하고 권한을 600 으로 둔다. 형태가 아니면 기존 파일을 그대로 둔다
 - 계정 이름 없이 `scripts/save-claude-token.sh` 만 치면 지금 계정의 토큰을 바꾼다 (만료 뒤 다시 받을 때)
 - 키 파일 위치는 `config/config.toml` 의 `[agent] token_file` 이다 (아래 「설정 파일과 .env」)
 

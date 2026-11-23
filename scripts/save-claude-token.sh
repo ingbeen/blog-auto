@@ -42,12 +42,24 @@ tmp="$(mktemp "$key.XXXXXX")"
 trap 'stty echo 2>/dev/null || true; rm -f "$tmp"' EXIT
 trap 'exit 130' INT TERM
 
-echo "토큰을 붙여 넣고 Enter 를 친 뒤 Ctrl-D 를 누르세요 (입력은 화면에 보이지 않습니다)"
+echo "Claude 장기 토큰을 저장합니다 — 대상: ${name:-지금 계정(키 파일)}"
+echo "  1. claude setup-token 이 화면에 낸 토큰(sk-ant-oat01-…)을 복사해 여기에 붙여 넣으세요"
+echo "  2. Enter 를 두 번 치면 끝납니다 (빈 줄에서 입력이 끝남 · Ctrl-D 로 끝내도 됨)"
+echo "  입력은 화면에 보이지 않습니다. 줄이 끊겨 붙여져도 이어 붙입니다"
 stty -echo 2>/dev/null || true
-# 공백 · 줄바꿈을 모두 뗌 — 터미널 줄바꿈으로 끊긴 복사도 이어 붙임
-tr -d '[:space:]' > "$tmp"
+# 줄마다 공백을 떼고 이어 붙임 — 빈 줄(앞쪽 빈 줄은 건너뜀)이나 입력 끝(Ctrl-D)에서 멈춤
+token=""
+while IFS= read -r line || [[ -n "$line" ]]; do
+  line="${line//[[:space:]]/}"
+  if [[ -n "$line" ]]; then
+    token+="$line"
+  elif [[ -n "$token" ]]; then
+    break
+  fi
+done
 stty echo 2>/dev/null || true
 echo
+printf '%s' "$token" > "$tmp"
 
 if ! grep -q '^sk-ant-oat01-[A-Za-z0-9_-]*$' "$tmp"; then
   echo "토큰 형태가 아니라 저장하지 않았습니다 (sk-ant-oat01- 로 시작해야 합니다). 기존 파일은 그대로입니다" >&2
