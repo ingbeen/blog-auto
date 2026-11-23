@@ -63,13 +63,6 @@ def ecos_chart_data(series: EcosSeriesConfig, points: Sequence[tuple[str, float,
 _registered: set[Path] = set()
 
 
-def chart_font_file(images: ImagesConfig) -> Path:
-    """matplotlib 가 이 이름으로 실제 고르는 파일 — 번들 폰트가 아니면 대체 글꼴로 그려진 것."""
-    _register_fonts(images)
-    found = font_manager.findfont(font_manager.FontProperties(family=images.font_family), fallback_to_default=False)
-    return Path(found)
-
-
 def render_chart(images: ImagesConfig, data: ChartData, out: Path) -> Rendered:
     figure = chart_figure(images, data)
     buffer = io.BytesIO()

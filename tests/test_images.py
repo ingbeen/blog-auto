@@ -11,13 +11,13 @@ from pathlib import Path
 
 import matplotlib.image
 import pytest
+from matplotlib import font_manager
 
 from blog_auto.config import REPO_ROOT, EcosCycle, Settings, load_settings
 from blog_auto.images.chart import (
     ECOS_NOTE,
     ChartData,
     chart_figure,
-    chart_font_file,
     ecos_chart_data,
     period_date,
     render_chart,
@@ -100,7 +100,10 @@ def test_chart_is_drawn_with_bundled_font_and_source_note(settings: Settings, tm
     rendered = render_chart(settings.images, data, tmp_path / "chart.png")
 
     assert (rendered.width, rendered.height) == (settings.images.width, settings.images.height)
-    assert chart_font_file(settings.images).parent == settings.images.font_dir
+    chosen = font_manager.findfont(
+        font_manager.FontProperties(family=settings.images.font_family), fallback_to_default=False
+    )
+    assert Path(chosen).parent == settings.images.font_dir
     assert data.note == ECOS_NOTE
 
 

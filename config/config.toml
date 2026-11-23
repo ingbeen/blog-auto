@@ -24,7 +24,7 @@ economy = 9
 finance = 10
 
 [run]
-daily_drafts = 1                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다. 11-24 00:30 전에 2 로 (D111)
+daily_drafts = 1                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다. 2 로 올리는 때는 사람이 정한다 (D111 · D132)
 schedule_time = "00:30"                         # launchd 실행 시각 (KST, D113 — 날짜가 바뀌는 00:00 을 피함). 바꾼 뒤 `blog schedule install`
 max_rewrites = 3                                # 검사 · 검토 재작성 횟수 — 다 쓰고도 지적이 남으면 AI 마무리 (D131 · D136)
 factcheck_samples = 2                           # 검사 회차마다 AI 검증 횟수 — 찾은 지적을 합친다 (D135)
@@ -50,7 +50,7 @@ timeout_seconds = 1800
 model = "claude-opus-5-5"
 effort = "high"
 tools = []
-budget_usd = 1.5                                # opus 로 바꿈 — 실측 전 추정값
+budget_usd = 1.5
 max_turns = 5
 
 [agent.steps.research]

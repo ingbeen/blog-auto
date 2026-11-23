@@ -164,8 +164,6 @@ Block = (
     | StickerBlock
     | DisclaimerBlock
 )
-# source_ids 를 다는 블록 — 숫자 · 날짜가 들어가면 출처가 있어야 함 (DESIGN §7.3)
-SourcedBlock = ParagraphBlock | ListBlock | QuoteBlock | TableBlock
 
 
 class PostDraft(BaseModel):
