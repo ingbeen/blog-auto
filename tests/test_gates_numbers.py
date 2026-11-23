@@ -109,7 +109,7 @@ def test_small_counters_are_structure_not_facts(sentence: str, flagged: str | No
 
     Given: 아무 숫자도 없는 리서치와 셈말 · 기간이 든 문장
     When: 대조하면
-    Then: 셈말은 통과, 12단계(오늘 날짜 11 · 18 과 겹치지 않는 값)와 3개월은 근거 없음
+    Then: 셈말은 통과, 12단계(오늘의 연 · 월 2026 · 11 과 겹치지 않는 값)와 3개월은 근거 없음
     """
     reasons = check_numbers(_draft(sentence), _research("관련 사실"), ALLOWED)
 
@@ -121,7 +121,7 @@ def test_small_counters_are_structure_not_facts(sentence: str, flagged: str | No
 
 
 def test_today_and_keyword_numbers_are_allowed() -> None:
-    """오늘 날짜(「2026년 11월 기준」)와 키워드 · 검색 의도의 숫자는 리서치에 없어도 된다 — 다른 해는 아니다.
+    """오늘의 연 · 월(「2026년 11월 기준」)과 키워드 · 검색 의도의 숫자는 리서치에 없어도 된다 — 다른 해는 아니다.
 
     Given: 오늘 2026-11-18, 검색 의도에 「4대보험」, 숫자 없는 리서치
     When: 「2026년 11월 기준」 · 「4대보험」 · 「2025년」이 든 글을 대조하면
@@ -134,6 +134,21 @@ def test_today_and_keyword_numbers_are_allowed() -> None:
 
     assert len(reasons) == 1
     assert "「2025」" in reasons[0]
+
+
+def test_today_day_is_not_allowed() -> None:
+    """기준일은 월까지만 쓴다 — 오늘의 일(日)은 리서치 없이 쓸 수 있는 값이 아니다 (D134).
+
+    Given: 오늘 2026-11-18, 숫자 없는 리서치
+    When: 「2026년 11월 18일 기준」이 든 글을 대조하면
+    Then: 18 만 근거 없음 — 연 · 월은 통과
+    """
+    draft = _draft("2026년 11월 18일 기준으로 정리했어요.")
+
+    reasons = check_numbers(draft, _research("요율은 고용노동부가 고시한다"), ALLOWED)
+
+    assert len(reasons) == 1
+    assert "「18」" in reasons[0]
 
 
 def test_title_candidates_and_summary_are_checked_too() -> None:

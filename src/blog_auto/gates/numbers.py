@@ -98,8 +98,9 @@ def research_values(research: Research) -> frozenset[Decimal]:
 
 
 def allowed_values(today: date, texts: Iterable[str]) -> frozenset[Decimal]:
-    """리서치에 없어도 쓸 수 있는 값 — 오늘 날짜(「2026년 11월 기준」)와 키워드 · 검색 의도의 숫자."""
-    return frozenset({Decimal(today.year), Decimal(today.month), Decimal(today.day)}) | known_values(texts)
+    """리서치에 없어도 쓸 수 있는 값 — 오늘의 연 · 월(「2026년 11월 기준」)과 키워드 · 검색 의도의 숫자.
+    오늘의 일(日)은 넣지 않는다 — 기준일은 월까지만 쓴다 (D134)."""
+    return frozenset({Decimal(today.year), Decimal(today.month)}) | known_values(texts)
 
 
 def unsupported(text: str, known: frozenset[Decimal]) -> list[NumberMention]:

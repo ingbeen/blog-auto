@@ -59,6 +59,48 @@ def test_investment_advice_fails_on_one_hit(text: str, hit: str) -> None:
     assert f"「{hit}」" in reasons[0]
 
 
+@pytest.mark.parametrize(
+    ("text", "hit"),
+    [
+        ("일요일 오후, 잘 쉬고 계신가요?", "일요일 오후,"),
+        ("주말 잘 보내고 계세요?", "주말 잘 보내"),
+        ("월요일 아침이에요. 이번 달 마감부터 볼게요.", "월요일 아침이에요"),
+        ("즐거운 연휴 되세요.", "즐거운 연휴"),
+    ],
+)
+def test_dated_greeting_fails_on_one_hit(text: str, hit: str) -> None:
+    """쓴 날의 요일 · 주말 · 시간대에 묶인 인사는 1건이라도 실패다 — 사람은 다른 날 발행한다 (D134).
+
+    Given: 요일 · 주말 · 연휴 인사가 한 번 든 문장
+    When: 검사하면
+    Then: 사유 하나, 걸린 글자를 보여 준다
+    """
+    reasons = check_banned(text, RULES)
+
+    assert len(reasons) == 1
+    assert f"「{hit}」" in reasons[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "주말부부도 월세 세액공제를 받을 수 있어요.",
+        "신청은 12월 1일 월요일 오후 6시까지예요.",
+        "상담은 평일과 토요일 오전, 공휴일은 쉬어요.",
+        "설 연휴에는 납부 마감이 다음 날로 미뤄져요.",
+    ],
+    ids=["compound_word", "deadline_time", "opening_hours", "holiday_fact"],
+)
+def test_dates_in_information_are_not_greetings(text: str) -> None:
+    """경계: 요일 · 주말 · 연휴가 든 정보 문장은 인사가 아니라 걸리지 않는다 — 오탐 방지.
+
+    Given: 마감 시각 · 운영 시간 · 낱말 일부로 요일 · 주말 · 연휴가 든 문장
+    When: 검사하면
+    Then: 사유 없음
+    """
+    assert check_banned(text, RULES) == []
+
+
 def test_cliches_fail_only_above_the_limit() -> None:
     """경계: 상투어는 상한 개수까지는 통과, 하나 더 쓰면 실패다.
 
