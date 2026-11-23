@@ -395,7 +395,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 - 팩 탭 줄은 「이전」 · 「다음」으로 넘기는 줄이다 — 패널 폭보다 탭이 많고, 오른쪽 탭을 누르면 줄이 넘어가 왼쪽 탭이 줄 밖(제목 칸 위)으로 밀려 눌리지 않는다(P13). 미리 확인 · 넣기 모두 `Editor.click_pack` 을 지난다: 탭 · 「이전」 · 「다음」의 위치를 한 번에, 두 번 연달아 같을 때(패널이 밀려 들어오거나 줄이 넘어가는 중이 아닐 때) 읽어 탭 가운데가 두 화살표 사이가 될 때까지 넘긴 뒤 누른다. 눌러야 할 화살표가 꺼져 있으면 멈춘다(P14)
 - 줄은 스스로도 넘어간다 — 패널을 다시 연 직후 「다음」으로 판정했는데 누를 때 꺼져 있었다(P15). 그래서 판정 → 쉼 → 다시 판정해 같을 때만 누르고, 화살표 · 탭 클릭은 2초(`PACK_TAB_CLICK_TIMEOUT_MS`)만 기다려 눌리지 않으면 다시 판정한다(기본 30초를 기다리지 않음). 넘김 · 다시 판정은 합쳐 `PACK_TAB_MAX_MOVES` 번
 - 이미지 · 스티커 가운데 정렬 (D57): 넣으면 앞 문단의 왼쪽 정렬을 따라 들어가 — 글을 다 쓴 뒤 그림마다 골라(`safe_select_image` · `safe_select_sticker`) 도구 막대의 「가운데 정렬」(고른 동안 정확히 1개)을 누르고 `se-section-align-center` 를 기다린다. 본문 문단은 왼쪽 그대로
-- 말풍선 인용구 (D137): `style: bubble` 인 인용구도 따옴표로 붙여넣고, 가운데 정렬까지 끝낸 뒤 그 인용구 글자를 눌러(`safe_select_quote`) 모양 도구막대의 「인용구 3」(`safe_set_quote_bubble` — `data-group=propertyToolbar` · `data-value=quotation_bubble` 일 때만)으로 바꾼다. 문서 도구막대의 「인용구 선택」 목록은 열지 않는다(같은 이름표가 하나 더 생김). 대조는 인용구마다 모양 `se-l-default` · `se-l-quotation_bubble`
+- 말풍선 인용구 (D137): `style: bubble` 인 인용구도 따옴표로 붙여넣고, 가운데 정렬까지 끝낸 뒤 그 인용구 글자를 눌러(`safe_select_quote`) 모양 도구막대의 「인용구 3」(`safe_set_quote_bubble` — `data-group=propertyToolbar` · `data-value=quotation_bubble` 일 때만)으로 바꾼다. 문서 도구막대의 「인용구 선택」 목록은 열지 않는다(같은 이름표가 하나 더 생김). 대조는 인용구마다 모양 `se-l-default` · `se-l-quotation_bubble`. 빈 「출처 입력」 칸(`se-cite se-is-empty`)은 읽지 않는다 — 말풍선이면 칸이 켜져 자리표시 글자가 보인다(P20)
 
 **저장 순서** (`save.py`)
 1. 브라우저 전: `post.json` · 그림 파일 · 모양 검사(블록 순서 + 빈 블록 · 표 칸 수 — 사람이 고친 `post.json` 도 걸러짐) · 하루 상한. 걸리면 크롬을 띄우지 않는다

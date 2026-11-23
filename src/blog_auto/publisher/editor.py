@@ -153,7 +153,8 @@ PASTE_FILE_JS = """([b64, name]) => {
 }"""
 
 # 컴포넌트마다 종류 · 글자 · 빈 문단 · 이미지 상태. AI 켜짐은 토글 버튼의 클래스 — 묶음 div 의 것은 선택된 컴포넌트에도
-# 붙는다. 빈 사진 설명 칸은 자리표시 글자가 DOM 에 있어 se-is-empty 로 가른다 (P12)
+# 붙는다. 빈 사진 설명 칸은 자리표시 글자가 DOM 에 있어 se-is-empty 로 가른다 (P12). 인용구의 빈 출처 칸도
+# 같다 — 말풍선이면 칸이 켜져 innerText 에 자리표시 글자가 들어감 (P20)
 SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap > .se-component')].map(c => {
   const kind = [...c.classList].find(n => n.startsWith('se-') && n !== 'se-component' && !n.startsWith('se-l-')) || '';
   const paragraphs = kind === 'se-text' ? [...c.querySelectorAll('p.se-text-paragraph')].map(p => p.innerText) : [];
@@ -171,7 +172,10 @@ SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap
       representative: c.querySelector('.se-set-rep-image-button.se-is-selected') !== null,
     };
   }
-  return {kind, text: c.innerText, paragraphs, image, align, layout};
+  const text = kind === 'se-quotation'
+    ? [...c.querySelectorAll('.se-quote, .se-cite:not(.se-is-empty)')].map(m => m.innerText).join('\\n')
+    : c.innerText;
+  return {kind, text, paragraphs, image, align, layout};
 })"""
 
 # 글은 페이지가 아니라 안쪽 상자에서 스크롤된다 — full_page 스크린샷에 다 안 담긴다 (P7)
