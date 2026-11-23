@@ -411,7 +411,10 @@ def _print_saves(console: Console, report: SaveReport) -> None:
     if report.error is not None:
         console.print(Text(f"[브라우저] {report.error}"))
     if any(saved.result == "SAVED" for saved in report.outcomes):
-        console.print("발행은 사람이 합니다 — 태그 · 카테고리는 발행 창에서 넣으세요 (태그는 글 폴더의 post.json)")
+        console.print(
+            "발행은 사람이 합니다 — 에디터 「임시저장된 글 보기」에서 글을 열어 발행 창의 카테고리 · 태그를 확인한 뒤"
+            " 「발행」하세요"
+        )
 
 
 @app.command()
