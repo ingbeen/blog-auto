@@ -151,6 +151,19 @@ def test_every_format_needs_a_category_name(write_config: WriteConfig, tmp_path:
         load_settings(config_file, tmp_path / ".env")
 
 
+def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_path: Path) -> None:
+    """형식마다 글쓰기 주소의 카테고리 번호가 있어야 한다 — 빠지면 그 형식의 글은 카테고리 없이 저장된다 (P19).
+
+    Given: [blog.category_numbers] 에서 finance 를 뺀 설정
+    When: 설정을 읽으면
+    Then: 메시지에 위치 blog.category_numbers 와 빠진 형식 finance
+    """
+    config_file = write_config({"finance = 10\n": ""})
+
+    with pytest.raises(ConfigError, match=r"blog\.category_numbers: .*finance"):
+        load_settings(config_file, tmp_path / ".env")
+
+
 @pytest.mark.parametrize(
     ("old", "new", "location"),
     [

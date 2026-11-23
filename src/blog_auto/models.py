@@ -94,6 +94,15 @@ class QuoteBlock(BaseModel):
     type: Literal["quote"]
     text: str
     source_ids: list[str]
+    style: Literal["default", "bubble"]  # bubble = 핵심 문구 말풍선 (D126 · P19)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _quote_before_style(cls, data: Any) -> Any:
+        # D137 전의 글 패키지 인용구 — 따옴표 모양으로 읽는다
+        if isinstance(data, dict) and data.get("type") == "quote" and "style" not in data:
+            return {**data, "style": "default"}
+        return data
 
     def text_lines(self) -> list[str]:
         return _lines(self.text)

@@ -205,3 +205,33 @@ def test_snapshot_counts_blank_paragraphs_only_in_text_components() -> None:
     assert snapshot.blanks == 2
     assert snapshot.title == "근로장려금 신청"
     assert snapshot.lines == ("가", "나")
+
+
+def _quote_snapshot(layout: str) -> list[dict[str, Any]]:
+    return [
+        {"kind": "se-documentTitle", "text": TITLE, "paragraphs": [], "image": None},
+        {"kind": "se-quotation", "text": "핵심", "paragraphs": [], "image": None, "layout": layout},
+    ]
+
+
+def test_quote_layout_is_compared() -> None:
+    """인용구 모양도 대조한다 — 말풍선으로 바꾸지 못한 채 저장하지 않게 (D126 · P19).
+
+    Given: 말풍선 하나를 기대하는 대조 기준, 에디터의 인용구가 말풍선 · 따옴표인 두 화면
+    When: 대조하면
+    Then: 말풍선이면 차이 없음, 따옴표면 「인용구 모양」 차이
+    """
+    expected = Expected(
+        title=TITLE,
+        lines=("핵심",),
+        components={"se-quotation": 1},
+        blanks=0,
+        images=(),
+        quote_layouts=("quotation_bubble",),
+    )
+
+    same = compare(expected, snapshot_from_components(_quote_snapshot("quotation_bubble")))
+    different = compare(expected, snapshot_from_components(_quote_snapshot("default")))
+
+    assert same == []
+    assert len(different) == 1 and "인용구 모양" in different[0]

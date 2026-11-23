@@ -46,6 +46,7 @@ def check_structure(
 ) -> list[str]:
     reasons = check_editor_shape(draft.blocks)
     reasons += check_thumbnail(draft.thumbnail_lines, thumbnail_line_chars_max)
+    reasons += check_tags(draft.tags)
     for index, block in enumerate(draft.blocks):
         if isinstance(block, TableBlock) and len(block.headers) > table_columns_max:
             reasons.append(
@@ -85,6 +86,15 @@ def check_thumbnail(lines: Sequence[str], max_chars: int) -> list[str]:
                 f"썸네일 문구 {number}줄 「{text}」이 {len(text)}자입니다 — {max_chars}자(공백 포함) 이하로 줄이세요"
             )
     return reasons
+
+
+def check_tags(tags: Sequence[str]) -> list[str]:
+    """태그는 발행 창 태그 칸에 글자 + Enter 로 그대로 친다 (D137) — 공백 · # 이 있거나 비면 칸이 나누거나 버린다."""
+    bad = [tag for tag in tags if not tag.strip() or any(char.isspace() or char == "#" for char in tag)]
+    if not bad:
+        return []
+    shown = ", ".join(f"「{tag}」" if tag.strip() else "빈 태그" for tag in bad)
+    return [f"태그에 공백 · # 이 있거나 빈 태그가 있습니다: {shown} → 붙여 쓰거나 빼세요"]
 
 
 def check_editor_shape(blocks: Sequence[Block]) -> list[str]:

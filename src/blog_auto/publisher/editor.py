@@ -20,20 +20,29 @@ from blog_auto.config import PublisherConfig
 from blog_auto.fileio import write_bytes_atomic
 from blog_auto.publisher.guard import (
     AI_MARK_TOGGLE,
+    BUBBLE_LABEL,
     INTERACTIVE_SELECTOR,
+    PUBLISH_LABEL,
+    TAG_INPUT,
     safe_click,
     safe_click_text,
+    safe_open_publish_layer,
     safe_select_image,
+    safe_select_quote,
     safe_select_sticker,
+    safe_set_quote_bubble,
     safe_toggle_ai_mark,
 )
 from blog_auto.publisher.plan import (
     COUNTED_COMPONENTS,
     IMAGE,
     PICTURE_ALIGN,
+    QUOTATION,
+    QUOTE_LAYOUTS,
     SECTION_TITLE,
     STICKER,
     AlignPicture,
+    BubbleQuote,
     EditorPlan,
     Expected,
     FillCaption,
@@ -60,6 +69,18 @@ MAX_SHOTS = 40
 
 IMAGE_COMPONENTS = "article.se-components-wrap > .se-component.se-image"
 STICKER_COMPONENTS = "article.se-components-wrap > .se-component.se-sticker"
+QUOTE_COMPONENTS = "article.se-components-wrap > .se-component.se-quotation"
+# 발행 창 (D137 · P19) — 카테고리 버튼의 글자가 지금 카테고리, 붙은 태그는 「#태그」 글자로 이어져 보인다
+CATEGORY_BUTTON = "카테고리 목록 버튼"
+LAYER_TAGS_JS = """(sel) => {
+  const tag = document.querySelector(sel);
+  if (!tag) return null;
+  let box = tag.parentElement;
+  while (box && !box.querySelector('[aria-label="카테고리 목록 버튼"]')) box = box.parentElement;
+  if (!box) return null;
+  return (box.innerText || '').split('\\n').map(line => line.trim()).filter(line => line.startsWith('#'))
+    .flatMap(line => line.split('#')).map(part => part.trim()).filter(Boolean);
+}"""
 # 그림을 고르면 뜨는 도구 막대의 정렬 — 고른 동안 정확히 1개 (P12)
 ALIGN_CENTER = "가운데 정렬"
 SECTION = ".se-section"
@@ -139,6 +160,8 @@ SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap
   const section = c.querySelector('.se-section');
   const alignClass = section ? [...section.classList].find(n => n.startsWith('se-section-align-')) : null;
   const align = alignClass ? alignClass.slice('se-section-align-'.length) : null;
+  const layoutClass = [...c.classList].find(n => n.startsWith('se-l-'));
+  const layout = layoutClass ? layoutClass.slice('se-l-'.length) : null;
   let image = null;
   if (kind === 'se-image') {
     const caption = c.querySelector('.se-caption:not(.se-is-empty) .se-text-paragraph');
@@ -148,7 +171,7 @@ SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap
       representative: c.querySelector('.se-set-rep-image-button.se-is-selected') !== null,
     };
   }
-  return {kind, text: c.innerText, paragraphs, image, align};
+  return {kind, text: c.innerText, paragraphs, image, align, layout};
 })"""
 
 # 글은 페이지가 아니라 안쪽 상자에서 스크롤된다 — full_page 스크린샷에 다 안 담긴다 (P7)
@@ -217,10 +240,81 @@ class Editor:
                 self._mark_ai(action)
             elif isinstance(action, AlignPicture):
                 self._align_picture(action)
+            elif isinstance(action, BubbleQuote):
+                self._bubble_quote(action)
             else:
                 raise RuntimeError(f"내부 불변조건 위반: 처리하지 않은 동작 {action!r}")
 
+    def fill_publish_layer(self, category: str, tags: Sequence[str]) -> "PublishLayerResult":
+        """발행 창을 열어 카테고리를 확인하고 태그마다 글자 + Enter, Escape 로 닫는다 — 창 안은 누르지 않는다 (D137).
+
+        카테고리가 다르거나 · 이미 태그가 있거나 · 붙은 태그가 넣은 태그와 다르거나 · 창이 닫히지 않으면 EditorError.
+        """
+        self._pause()
+        safe_open_publish_layer(self._page, self._rules)
+        found = self._layer_category()
+        if found != category:
+            self._close_layer()
+            raise EditorError(
+                f"발행 창의 카테고리가 「{found}」입니다 — 설정의 「{category}」와 달라 저장하지 않습니다"
+            )
+        if self._layer_tags():
+            self._close_layer()
+            raise EditorError(
+                f"발행 창에 이미 태그가 있습니다: {self._layer_tags()} — 넣을 태그와 섞여 저장하지 않습니다"
+            )
+        box = self._page.locator(TAG_INPUT).filter(visible=True)
+        if box.count() != 1:
+            raise EditorError(f"발행 창의 태그 칸이 {box.count()}개라 태그를 넣지 않았습니다")
+        box.focus()
+        for tag in tags:
+            self._pause()
+            self._page.keyboard.type(tag, delay=TYPE_DELAY_MS)
+            self._page.keyboard.press("Enter")
+        wanted = tuple(tags)
+        if not self._appears(lambda: tuple(self._layer_tags()) == wanted, STEP_TIMEOUT_SECONDS):
+            attached = self._layer_tags()
+            self._close_layer()
+            raise EditorError(f"발행 창에 붙은 태그가 다릅니다 — 넣으려던 {list(wanted)}, 발행 창 {attached}")
+        self._close_layer()
+        return PublishLayerResult(category=found, tags=wanted)
+
+    def _layer_category(self) -> str:
+        button = self._page.get_by_role("button", name=CATEGORY_BUTTON, exact=True)
+        if button.count() != 1:
+            raise EditorError(f"발행 창의 「{CATEGORY_BUTTON}」이 {button.count()}개라 카테고리를 읽지 못했습니다")
+        return " ".join(button.inner_text().split())
+
+    def _layer_tags(self) -> list[str]:
+        tags = self._page.evaluate(LAYER_TAGS_JS, TAG_INPUT)
+        if tags is None:
+            raise EditorError("발행 창에서 태그 칸을 찾지 못했습니다")
+        return [str(tag) for tag in tags]
+
+    def _close_layer(self) -> None:
+        self._pause()
+        self._page.keyboard.press("Escape")
+        if not self._appears(lambda: publish_layer_closed(self._page), STEP_TIMEOUT_SECONDS):
+            raise EditorError("발행 창이 Escape 로 닫히지 않아 저장하지 않습니다")
+
     # ------------------------------------------------------------ 동작
+
+    def _bubble_quote(self, action: BubbleQuote) -> None:
+        """따옴표 인용구를 눌러 커서를 두고 모양 도구막대의 말풍선으로 바꾼다 (P19) — 컴포넌트 수 · 글자는 그대로."""
+        component = self._page.locator(QUOTE_COMPONENTS).nth(action.ordinal)
+        _scroll_to_center(component)
+        self._pause()
+        safe_select_quote(component)
+        bubble = self._page.get_by_role("button", name=BUBBLE_LABEL, exact=True)
+        self._wait(lambda: bubble.count() == 1, STEP_TIMEOUT_SECONDS, f"인용구 {action.ordinal}의 모양 도구막대")
+        self._pause()
+        safe_set_quote_bubble(self._page, self._rules)
+        layout = "se-l-" + QUOTE_LAYOUTS["bubble"]
+        self._wait(
+            lambda: layout in (component.get_attribute("class") or "").split(),
+            STEP_TIMEOUT_SECONDS,
+            f"인용구 {action.ordinal}을 말풍선으로",
+        )
 
     def _paste_image(self, key: str, path: Path) -> None:
         before = self._count(IMAGE)
@@ -451,6 +545,18 @@ def _scroll_to_center(image: Locator) -> None:
     time.sleep(SCROLL_SETTLE_SECONDS)
 
 
+def publish_layer_closed(page: Page) -> bool:
+    """발행 창이 닫혔는지 — 태그 칸이 안 보이고 보이는 「발행」은 머리줄 하나 (P19)."""
+    tag_input = page.locator(TAG_INPUT).filter(visible=True).count()
+    return tag_input == 0 and page.get_by_role("button", name=PUBLISH_LABEL, exact=True).count() == 1
+
+
+@dataclass(frozen=True)
+class PublishLayerResult:
+    category: str
+    tags: tuple[str, ...]
+
+
 def _selected(locator: Locator) -> bool:
     return SELECTED in (locator.get_attribute("class") or "").split()
 
@@ -481,6 +587,7 @@ class Snapshot:
     blanks: int
     images: tuple[ImageState, ...]
     picture_aligns: tuple[tuple[str, str | None], ...]  # 이미지 · 스티커마다 (종류, 정렬) — 화면 순서
+    quote_layouts: tuple[str | None, ...] = ()  # 인용구마다 모양 se-l-<값> — 화면 순서
 
 
 def read_snapshot(page: Page) -> Snapshot:
@@ -521,7 +628,16 @@ def snapshot_from_components(components: Sequence[Mapping[str, Any]]) -> Snapsho
     )
     counts = {kind: sum(1 for c in components if c["kind"] == kind) for kind in COUNTED_COMPONENTS}
     aligns = tuple((str(c["kind"]), c.get("align")) for c in components if c["kind"] in (IMAGE, STICKER))
-    return Snapshot(title=title, lines=lines, components=counts, blanks=blanks, images=images, picture_aligns=aligns)
+    layouts = tuple(c.get("layout") for c in components if c["kind"] == QUOTATION)
+    return Snapshot(
+        title=title,
+        lines=lines,
+        components=counts,
+        blanks=blanks,
+        images=images,
+        picture_aligns=aligns,
+        quote_layouts=layouts,
+    )
 
 
 def compare(expected: Expected, snapshot: Snapshot) -> list[str]:
@@ -555,6 +671,10 @@ def compare(expected: Expected, snapshot: Snapshot) -> list[str]:
     ]
     if misaligned:
         problems.append(f"가운데 정렬이 아닌 이미지 · 스티커가 있습니다 (D57) — {misaligned}")
+    if expected.quote_layouts and snapshot.quote_layouts != expected.quote_layouts:
+        problems.append(
+            f"인용구 모양이 다릅니다 — 넣으려던 {list(expected.quote_layouts)}, 에디터 {list(snapshot.quote_layouts)}"
+        )
     return problems
 
 

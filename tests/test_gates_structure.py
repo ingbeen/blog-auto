@@ -266,3 +266,39 @@ def test_body_length_excludes_tables_and_images() -> None:
     assert body_length(draft) == 5
     assert _check(draft, length_min=5, length_max=5) == []
     assert any("본문이 5자" in reason for reason in _check(draft, length_min=6, length_max=9))
+
+
+@pytest.mark.parametrize(
+    ("tags", "word"),
+    [
+        (["근로장려금", "정기 신청"], "정기 신청"),
+        (["근로장려금", "#자녀장려금"], "#자녀장려금"),
+        (["근로장려금", " "], "빈 태그"),
+    ],
+    ids=["space", "hash", "empty"],
+)
+def test_tags_must_be_typeable_into_the_tag_box(tags: list[str], word: str) -> None:
+    """태그는 발행 창 태그 칸에 글자 + Enter 로 그대로 친다 — 공백 · # 이 있거나 빈 태그면 재작성 사유 (D137).
+
+    Given: 공백이 든 태그 · # 로 시작하는 태그 · 빈 태그
+    When: 글 모양을 검사하면
+    Then: 사유 하나에 그 태그가 보인다
+    """
+    draft = _draft([ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])])
+
+    reasons = _check(draft.model_copy(update={"tags": tags}))
+
+    assert len(reasons) == 1
+    assert word in reasons[0]
+
+
+def test_plain_tags_pass() -> None:
+    """경계: 공백 · # 없는 태그는 통과한다.
+
+    Given: 「근로장려금」 · 「2026연말정산」
+    When: 글 모양을 검사하면
+    Then: 사유 없음
+    """
+    draft = _draft([ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])])
+
+    assert _check(draft.model_copy(update={"tags": ["근로장려금", "2026연말정산"]})) == []

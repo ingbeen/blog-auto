@@ -95,6 +95,20 @@ def test_paragraph_emphasis_is_required_in_the_response_but_old_paragraphs_load(
     assert ParagraphBlock.model_validate(old).emphasis == []
 
 
+def test_quote_style_is_required_in_the_response_but_old_quotes_load_as_default() -> None:
+    """작성 응답 스키마에서 인용구의 style 은 필수다 — D137 전의 인용구(칸 없음)는 따옴표(default)로 읽힌다.
+
+    Given: 인용구 모델의 스키마, style 칸이 없는 인용구, 말풍선 인용구
+    When: 스키마의 필수 칸을 보고 읽으면
+    Then: style 이 필수, 칸 없는 인용구는 default, 말풍선은 bubble
+    """
+    old = {"type": "quote", "text": "핵심", "source_ids": []}
+
+    assert "style" in QuoteBlock.model_json_schema()["required"]
+    assert QuoteBlock.model_validate(old).style == "default"
+    assert QuoteBlock.model_validate({**old, "style": "bubble"}).style == "bubble"
+
+
 def test_old_package_without_thumbnail_still_loads() -> None:
     """경계: 썸네일 문구가 생기기 전(D127)의 글 패키지도 읽힌다 — 대표 이미지는 이미 그려져 있어 다시 저장할 수 있다.
 

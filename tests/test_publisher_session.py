@@ -7,19 +7,27 @@
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Route, sync_playwright
 
 from blog_auto.clock import KST
-from blog_auto.publisher.session import Entry, classify_entry, logged_in, open_editor, parse_resume_time
+from blog_auto.publisher.session import Entry, classify_entry, editor_url, logged_in, open_editor, parse_resume_time
 
 FIXTURES = Path(__file__).parent / "fixtures" / "publisher"
 BLOG_ID = "testblog"
 EDITOR = f"https://blog.naver.com/{BLOG_ID}/postwrite"
 LOGIN = "https://nid.naver.com/nidlogin.login?mode=form&url=https%3A%2F%2Fblog.naver.com"
+
+
 # 조각은 즉시 그려진다 — 기다림을 줄여 테스트를 빠르게
-FAST = {"timeout": 1.0, "settle": 0.0}
+class Fast(TypedDict):
+    timeout: float
+    settle: float
+
+
+FAST: Fast = {"timeout": 1.0, "settle": 0.0}
 
 Pages = dict[str, tuple[int, dict[str, str], str]]
 
@@ -206,3 +214,17 @@ def test_logged_in_needs_both_login_cookies(browser: Browser, names: set[str], e
         assert logged_in(context) is expected
     finally:
         context.close()
+
+
+def test_editor_url_carries_the_category_number() -> None:
+    """글쓰기 주소에 형식의 카테고리 번호를 붙이면 그 카테고리가 임시저장에 남는다 (P19) — 없으면 카테고리 없이.
+
+    Given: 블로그 ID 와 카테고리 번호 8 · 번호 없음
+    When: 글쓰기 주소를 만들면
+    Then: …/postwrite?categoryNo=8 · …/postwrite, 둘 다 글쓰기 화면으로 판별
+    """
+    with_number = editor_url(BLOG_ID, 8)
+
+    assert with_number == f"https://blog.naver.com/{BLOG_ID}/postwrite?categoryNo=8"
+    assert editor_url(BLOG_ID) == f"https://blog.naver.com/{BLOG_ID}/postwrite"
+    assert classify_entry(with_number, blog_id=BLOG_ID, title_placeholder=True, resume_popup=False) is Entry.READY

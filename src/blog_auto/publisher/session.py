@@ -38,9 +38,10 @@ class Entry(StrEnum):
     UNKNOWN = "unknown"
 
 
-def editor_url(blog_id: str) -> str:
-    # 카테고리 없이 들어간다 (P6)
-    return f"{NAVER_BLOG}/{blog_id}/postwrite"
+def editor_url(blog_id: str, category_no: int | None = None) -> str:
+    """카테고리 번호를 붙이면 그 카테고리가 임시저장에 남는다 (P19). 없으면 카테고리 없이 (P6)."""
+    base = f"{NAVER_BLOG}/{blog_id}/postwrite"
+    return base if category_no is None else f"{base}?categoryNo={category_no}"
 
 
 def classify_entry(url: str, *, blog_id: str, title_placeholder: bool, resume_popup: bool) -> Entry:
@@ -59,12 +60,13 @@ def open_editor(
     context: BrowserContext,
     *,
     blog_id: str,
+    category_no: int | None = None,
     timeout: float = ENTRY_TIMEOUT_SECONDS,
     settle: float = POPUP_SETTLE_SECONDS,
 ) -> tuple[Page, Entry]:
     """새 탭으로 글쓰기 화면에 들어가 판별한다 — 아무것도 누르지 않는다."""
     page = context.new_page()
-    _goto(page, editor_url(blog_id))
+    _goto(page, editor_url(blog_id, category_no))
     return page, wait_for_entry(page, blog_id=blog_id, timeout=timeout, settle=settle)
 
 

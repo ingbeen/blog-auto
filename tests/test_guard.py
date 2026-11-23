@@ -11,12 +11,16 @@ import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
 
 from blog_auto.config import PublisherConfig, load_settings
+from blog_auto.publisher.editor import Editor, EditorError
 from blog_auto.publisher.guard import (
     PublishGuardError,
     safe_click,
     safe_click_text,
+    safe_open_publish_layer,
     safe_select_image,
+    safe_select_quote,
     safe_select_sticker,
+    safe_set_quote_bubble,
     safe_toggle_ai_mark,
 )
 
@@ -431,3 +435,253 @@ def test_duplicate_text_is_blocked(page: Page, rules: PublisherConfig) -> None:
         safe_click_text(page, "제목", rules)
 
     assert _clicked(page) == []
+
+
+# ---------------------------------------------------------------- 발행 창 열기 (D137) — P19 의 형제 구조를 흉내
+# 머리줄 「발행」과 발행 창은 같은 상자의 형제, 최종 「발행」은 창 안 (docs/POC.md P19)
+OPEN_SCRIPT = "document.getElementById('layer').style.display = 'block'"
+HIDDEN_TAG_INPUT = '<input id="tag-input" style="display:none">'
+# 눌린 뒤에 숨긴다 — mousedown 에 바로 숨기면 click 이 그 버튼에 닿지 않는다
+OPEN_AND_HIDE_HEADER_SCRIPT = OPEN_SCRIPT + "; setTimeout(() => { this.style.visibility = 'hidden' }, 50)"
+
+
+def _publish_header(
+    *, layer_open: bool = False, header: str = "", open_script: str = OPEN_SCRIPT, tag_input: str = ""
+) -> str:
+    open_button = header or _button("open", "발행", f'onmousedown="{open_script}"')
+    display = "block" if layer_open else "none"
+    tag = tag_input or '<input id="tag-input" role="combobox" placeholder="태그 입력 (최대 30개)">'
+    return (
+        '<div class="header"><div class="publish_area"><div>'
+        f"{open_button}"
+        f'<div id="layer" style="display:{display}"><div class="content">'
+        '<button aria-label="카테고리 목록 버튼">정책 · 지원금 · 세금</button>'
+        f"{tag}"
+        f'<div class="btns">{_button("confirm", "발행")}</div>'
+        "</div></div>"
+        "</div></div></div>"
+    )
+
+
+def test_publish_layer_opens_only_from_the_header_button(page: Page, rules: PublisherConfig) -> None:
+    """태그를 넣으려고 머리줄 「발행」으로 발행 창을 «여는» 것만 허용한다 (D137).
+
+    Given: 발행 창이 닫혀 있고 보이는 「발행」은 머리줄 버튼 하나
+    When: safe_open_publish_layer 하면
+    Then: 머리줄 버튼만 눌리고 창(태그 칸)이 보인다 — 창 안 최종 「발행」은 안 눌림
+    """
+    _show(page, _publish_header())
+
+    safe_open_publish_layer(page, rules)
+
+    assert _clicked(page) == ["open"]
+    assert page.locator("#tag-input").is_visible()
+
+
+@pytest.mark.parametrize(
+    ("markup", "message"),
+    [
+        (_publish_header(layer_open=True), "이미 열려"),
+        (_publish_header(layer_open=True, header=" ", tag_input=HIDDEN_TAG_INPUT), "창 안"),
+        (_publish_header(header=_button("open", "발행") + _button("open2", "발행")), "2개"),
+        (_publish_header(header=" "), "0개"),
+    ],
+    ids=["layer_already_open", "only_the_final_button_is_visible", "two_header_buttons", "no_header_button"],
+)
+def test_publish_layer_is_not_opened_unless_it_is_exactly_the_header_button(
+    page: Page, rules: PublisherConfig, markup: str, message: str
+) -> None:
+    """창이 이미 열렸거나, 보이는 「발행」이 창 안의 최종 버튼뿐이거나, 1개가 아니면 아무것도 누르지 않는다 (D137).
+
+    창이 열린 동안 다시 「발행」을 누르면 최종 발행이 될 수 있다 — 네이버가 머리줄 버튼을 숨기는 경우까지 막는다.
+
+    Given: 창이 열려 있음 / 머리줄 버튼 없이 창 안 「발행」만 보임(태그 칸은 숨음) / 머리줄 「발행」 2개 / 0개
+    When: safe_open_publish_layer 하면
+    Then: PublishGuardError, 아무것도 눌리지 않음
+    """
+    _show(page, markup)
+
+    with pytest.raises(PublishGuardError, match=message):
+        safe_open_publish_layer(page, rules)
+
+    assert _clicked(page) == []
+
+
+@pytest.mark.parametrize(
+    "open_script", ["", OPEN_AND_HIDE_HEADER_SCRIPT], ids=["nothing_opens", "header_hidden_after_open"]
+)
+def test_header_click_that_shows_no_layer_stops(page: Page, rules: PublisherConfig, open_script: str) -> None:
+    """경계: 머리줄 「발행」을 눌렀는데 창이 예상한 모양(태그 칸 · 「발행」 2개)으로 열리지 않으면 멈춘다 —
+    무엇이 열렸는지 모르는 채 이어 가지 않게. 머리줄 버튼이 숨으면 보이는 「발행」이 최종 버튼 하나가 된다.
+
+    Given: 누르면 아무것도 열리지 않는 · 창은 열리지만 머리줄 버튼이 숨는 머리줄 「발행」
+    When: safe_open_publish_layer 하면
+    Then: 머리줄 버튼은 눌렸고, PublishGuardError(열리지 않음)
+    """
+    _show(page, _publish_header(open_script=open_script))
+
+    with pytest.raises(PublishGuardError, match="열리지 않"):
+        safe_open_publish_layer(page, rules, timeout_seconds=1)
+
+    assert _clicked(page) == ["open"]
+
+
+def test_final_publish_button_is_still_blocked_by_safe_click(page: Page, rules: PublisherConfig) -> None:
+    """발행 창을 연 뒤에도 일반 safe_click 으로는 「발행」을 누르지 못한다 — 예외는 여는 함수 하나뿐 (D137).
+
+    Given: 발행 창이 열려 「발행」이 2개 보임
+    When: safe_click(「발행」) 하면
+    Then: PublishGuardError, 아무것도 눌리지 않음
+    """
+    _show(page, _publish_header(layer_open=True))
+
+    with pytest.raises(PublishGuardError):
+        safe_click(page, "발행", rules)
+
+    assert _clicked(page) == []
+
+
+# ---------------------------------------------------------------- 말풍선 인용구 (D126 · P19)
+def _bubble_button(data_id: str, group: str = "propertyToolbar", value: str = "quotation_bubble") -> str:
+    return _button(data_id, "인용구 3", f'data-group="{group}" data-value="{value}"')
+
+
+def test_bubble_switch_clicks_only_the_property_toolbar_bubble(page: Page, rules: PublisherConfig) -> None:
+    """인용구 안에 커서가 있을 때 보이는 모양 도구막대의 「인용구 3」(말풍선)만 누른다 (P19).
+
+    Given: data-group=propertyToolbar · data-value=quotation_bubble 인 「인용구 3」 하나
+    When: safe_set_quote_bubble 하면
+    Then: 그 버튼만 눌림
+    """
+    _show(page, _bubble_button("bubble"))
+
+    safe_set_quote_bubble(page, rules)
+
+    assert _clicked(page) == ["bubble"]
+
+
+@pytest.mark.parametrize(
+    ("markup", "message"),
+    [
+        (_bubble_button("doc", group="documentToolbar"), "모양 도구막대"),
+        (_bubble_button("line", value="quotation_line"), "말풍선"),
+        (_bubble_button("doc", group="documentToolbar") + _bubble_button("prop"), "2개"),
+    ],
+    ids=["document_toolbar", "other_style", "document_list_open"],
+)
+def test_bubble_switch_refuses_anything_else(page: Page, rules: PublisherConfig, markup: str, message: str) -> None:
+    """문서 도구막대의 「인용구 3」(새 인용구 넣기) · 다른 모양 · 2개면 누르지 않는다 (P19).
+
+    Given: 문서 도구막대 쪽 · 말풍선이 아닌 모양 · 문서 목록을 열어 둘 다 보임
+    When: safe_set_quote_bubble 하면
+    Then: PublishGuardError, 눌리지 않음
+    """
+    _show(page, markup)
+
+    with pytest.raises(PublishGuardError, match=message):
+        safe_set_quote_bubble(page, rules)
+
+    assert _clicked(page) == []
+
+
+def _quote_component(data_id: str, *, inner: str = "") -> str:
+    paragraph = (
+        inner
+        or f'<p class="se-text-paragraph" data-id="{data_id}" onclick="window.clicked.push(this.dataset.id)">핵심</p>'
+    )
+    return f'<div class="se-component se-quotation"><div class="se-quote">{paragraph}</div></div>'
+
+
+def test_select_quote_clicks_its_text(page: Page) -> None:
+    """인용구 컴포넌트 하나의 글자를 눌러 커서를 둔다 — 모양 도구막대는 그래야 나타난다 (P19).
+
+    Given: 인용구 컴포넌트 하나
+    When: safe_select_quote 하면
+    Then: 그 인용구 글자만 눌림
+    """
+    _show(page, _quote_component("quote"))
+
+    safe_select_quote(page.locator(".se-component.se-quotation"))
+
+    assert _clicked(page) == ["quote"]
+
+
+def test_quote_text_inside_link_is_blocked(page: Page) -> None:
+    """인용구 글자가 링크 · 버튼 안이면 누르지 않는다.
+
+    Given: 글자가 링크 안인 인용구
+    When: safe_select_quote 하면
+    Then: PublishGuardError(버튼 · 링크 안), 눌리지 않음
+    """
+    linked = '<a href="#" data-id="link"><p class="se-text-paragraph">핵심</p></a>'
+    _show(page, _quote_component("x", inner=linked))
+
+    with pytest.raises(PublishGuardError, match="버튼 · 링크 안"):
+        safe_select_quote(page.locator(".se-component.se-quotation"))
+
+    assert _clicked(page) == []
+
+
+# ---------------------------------------------------------------- 발행 창에 태그 넣기 (D137)
+# 가짜 칸: Enter 로 태그가 붙고 Escape 로 창이 닫힌다 — data-drop 의 태그는 붙지 않는다
+TAG_ENTER = (
+    "if (event.key === 'Enter') { const v = this.value.trim();"
+    " if (v && !this.dataset.drop.split(',').includes(v)) {"
+    " const s = document.createElement('span'); s.textContent = '#' + v;"
+    " document.getElementById('chips').appendChild(s); }"
+    " this.value = ''; }"
+)
+ESCAPE_CLOSES = (
+    "<script>document.addEventListener('keydown', e => { if (e.key === 'Escape')"
+    " document.getElementById('layer').style.display = 'none'; });</script>"
+)
+
+
+def _tag_layer(*, category: str = "정책 · 지원금 · 세금", drop: str = "", closes: bool = True) -> str:
+    tag = f'<input id="tag-input" role="combobox" data-drop="{drop}" onkeydown="{TAG_ENTER}"><div id="chips"></div>'
+    layer = _publish_header(tag_input=tag).replace("정책 · 지원금 · 세금", category)
+    return layer + (ESCAPE_CLOSES if closes else "")
+
+
+def _editor(page: Page, rules: PublisherConfig) -> Editor:
+    return Editor(page, rules, lambda: None)
+
+
+def test_tags_are_typed_into_the_publish_layer_and_it_closes(page: Page, rules: PublisherConfig) -> None:
+    """발행 창을 열어 카테고리를 확인하고 태그마다 글자 + Enter, Escape 로 닫는다 — 창 안은 누르지 않는다 (D137 · P19).
+
+    Given: 닫힌 발행 창, 카테고리 「정책 · 지원금 · 세금」
+    When: 그 카테고리 · 태그 둘로 fill_publish_layer 하면
+    Then: 머리줄 「발행」만 눌림, 붙은 태그가 그대로, 창은 닫힘
+    """
+    _show(page, _tag_layer())
+
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금", "자녀장려금"])
+
+    assert _clicked(page) == ["open"]
+    assert result.tags == ("근로장려금", "자녀장려금")
+    assert not page.locator("#tag-input").is_visible()
+
+
+@pytest.mark.parametrize(
+    ("layer", "message"),
+    [
+        (_tag_layer(category="재테크"), "카테고리"),
+        (_tag_layer(drop="자녀장려금"), "태그"),
+        (_tag_layer(closes=False), "닫히지"),
+    ],
+    ids=["other_category", "tag_not_attached", "layer_stays_open"],
+)
+def test_publish_layer_mismatch_stops(page: Page, rules: PublisherConfig, layer: str, message: str) -> None:
+    """카테고리가 설정과 다르거나 · 붙은 태그가 넣은 태그와 다르거나 · 창이 닫히지 않으면 멈춘다 — 저장하지 않게.
+
+    Given: 다른 카테고리 · 둘째 태그가 붙지 않는 칸 · Escape 로 안 닫히는 창
+    When: fill_publish_layer 하면
+    Then: EditorError, 최종 「발행」은 눌리지 않음
+    """
+    _show(page, layer)
+
+    with pytest.raises(EditorError, match=message):
+        _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금", "자녀장려금"])
+
+    assert "confirm" not in _clicked(page)

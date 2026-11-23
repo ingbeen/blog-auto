@@ -37,6 +37,8 @@ TABLE_BORDER = "border:1px solid #333"
 # 대조할 컴포넌트 — 에디터 클래스 이름 (docs/EDITOR_NOTES.md 4절)
 SECTION_TITLE = "se-sectionTitle"
 QUOTATION = "se-quotation"
+# 인용구 모양 — 붙여넣은 인용구는 따옴표, 말풍선은 바꾼 뒤 (P19)
+QUOTE_LAYOUTS = {"default": "default", "bubble": "quotation_bubble"}
 HORIZONTAL_LINE = "se-horizontalLine"
 TABLE = "se-table"
 IMAGE = "se-image"
@@ -145,8 +147,24 @@ class AlignPicture:
     ordinal: int  # 그 종류 안의 순번 — 이미지 0 은 제목 카드
 
 
+@dataclass(frozen=True)
+class BubbleQuote:
+    """따옴표로 붙여넣은 인용구를 모양 도구막대에서 말풍선으로 바꾼다 (D126 · P19)."""
+
+    ordinal: int  # 인용구 안의 순번
+
+
 Action = (
-    TypeTitle | FocusBody | PasteImage | PasteHtml | TypeHeading | InsertSticker | FillCaption | MarkAi | AlignPicture
+    TypeTitle
+    | FocusBody
+    | PasteImage
+    | PasteHtml
+    | TypeHeading
+    | InsertSticker
+    | FillCaption
+    | MarkAi
+    | AlignPicture
+    | BubbleQuote
 )
 
 
@@ -166,6 +184,7 @@ class Expected:
     components: Mapping[str, int]
     blanks: int  # 빈 문단 수 (D100)
     images: tuple[ImageExpectation, ...]
+    quote_layouts: tuple[str, ...] = ()  # 인용구마다 모양 클래스 se-l-<값> — 화면 순서 (P19)
 
 
 @dataclass(frozen=True)
@@ -200,6 +219,9 @@ class _Builder:
     captions: list[Action] = field(default_factory=list)
     # 사진 설명까지 넣은 뒤 — 고르는 동작이 사진 설명 칸 · 토글을 건드리지 않게 맨 끝
     aligns: list[Action] = field(default_factory=list)
+    # 가운데 정렬까지 끝낸 뒤 — 인용구를 눌러 커서가 인용구 안에 남아도 뒤에 쓸 것이 없게 (P19)
+    bubbles: list[Action] = field(default_factory=list)
+    quote_layouts: list[str] = field(default_factory=list)
     stickers: int = 0
     lines: list[str] = field(default_factory=list)
     blanks: int = 0
@@ -235,8 +257,9 @@ class _Builder:
             components=dict(self.counts),
             blanks=self.blanks + trailing,
             images=tuple(self.images),
+            quote_layouts=tuple(self.quote_layouts),
         )
-        actions = (*self.actions, *self.ai_marks, *self.captions, *self.aligns)
+        actions = (*self.actions, *self.ai_marks, *self.captions, *self.aligns, *self.bubbles)
         return EditorPlan(actions=actions, expected=expected, problems=())
 
     def _image(self, key: str, *, caption: str, ai: bool) -> None:
@@ -347,6 +370,9 @@ class _Builder:
             pasted += block.text_lines()
             return f"<{tag}>" + "".join(f"<li>{_inline(item)}</li>" for item in block.items) + f"</{tag}>"
         if isinstance(block, QuoteBlock):
+            if block.style == "bubble":
+                self.bubbles.append(BubbleQuote(len(self.quote_layouts)))
+            self.quote_layouts.append(QUOTE_LAYOUTS[block.style])
             self.counts[QUOTATION] += 1
             pasted += block.text_lines()
             return f"<blockquote>{_inline(block.text)}</blockquote>"

@@ -17,6 +17,11 @@ policy = "정책 · 지원금 · 세금"
 economy = "경제 지표"
 finance = "재테크"
 
+[blog.category_numbers]                         # 형식마다 글쓰기 주소의 카테고리 번호 — 블로그 첫 화면 카테고리 링크의 categoryNo (P19)
+policy = 8
+economy = 9
+finance = 10
+
 [run]
 daily_drafts = 2                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다
 schedule_time = "00:30"                         # launchd 실행 시각 (KST, D113 — 날짜가 바뀌는 00:00 을 피함). 바꾼 뒤 `blog schedule install`

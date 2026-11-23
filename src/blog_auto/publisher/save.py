@@ -38,7 +38,7 @@ from blog_auto.db.saves import (
     start_save,
 )
 from blog_auto.fileio import write_bytes_atomic, write_text_atomic
-from blog_auto.gates.structure import check_editor_shape
+from blog_auto.gates.structure import check_editor_shape, check_tags
 from blog_auto.models import ImageBlock, PostPackage, StickerBlock
 from blog_auto.publisher.editor import (
     PACK_TAB_STRIP,
@@ -46,6 +46,7 @@ from blog_auto.publisher.editor import (
     EditorError,
     capture_editor,
     draft_count,
+    publish_layer_closed,
     wait_for_match,
 )
 from blog_auto.publisher.guard import PublishGuardError, safe_click
@@ -166,6 +167,7 @@ def load_target(post_dir: Path, *, runs_dir: Path, connection: sqlite3.Connectio
     except ValidationError as exc:
         raise TargetError(f"post.json 이 글 패키지 모양이 아닙니다: {post_file}\n→ {exc}") from exc
     problems = check_editor_shape(package.blocks)
+    problems += check_tags(package.tags)
     problems += _missing_images(package, post_dir)
     if problems:
         listed = "\n".join(f"- {problem}" for problem in problems)
@@ -417,6 +419,9 @@ class ChromeDriver:
     ) -> DriverResult:
         package = target.package
         rules = self._settings.publisher
+        blog = self._settings.blog
+        # 카테고리는 글쓰기 주소의 번호로 정하고 발행 창에서 이름으로 대조한다 (P19 · D137)
+        category_no, category = blog.category_numbers[package.format], blog.categories[package.format]
         dialogs: list[str] = []
         page: Page | None = None
         input_started = False
@@ -431,9 +436,9 @@ class ChromeDriver:
             {str(block): {"pack": choice.pack, "item": choice.item} for block, choice in chosen.items()},
         )
         try:
-            page, entry = self._open(dialogs)
+            page, entry = self._open(dialogs, category_no)
             if entry is Entry.RESUME:
-                page, entry = self._cancel_resume(page, own_resume, dialogs, notes)
+                page, entry = self._cancel_resume(page, own_resume, dialogs, notes, category_no)
             _check_entry(entry, page)
             editor = Editor(page, rules, self._pause)
             missing = editor.check_stickers(chosen)
@@ -455,6 +460,12 @@ class ChromeDriver:
                 raise SaveStop(
                     FailureKind.OTHER, "저장 전 대조가 다릅니다 — " + " / ".join(differences), input_started=True
                 )
+            # 태그는 발행 창에만 칸이 있다 — 창을 여는 것만 허용, 창 안은 누르지 않음 (D137)
+            layer = editor.fill_publish_layer(category, package.tags)
+            _write_json(
+                shots_dir / "compare.json",
+                {"differences": differences, "notes": notes, "category": layer.category, "tags": list(layer.tags)},
+            )
             if confirm is not None and not confirm(_summary(package.title, shots_dir, notes)):
                 return DriverResult(declined=True, draft_count_before=None, draft_count_after=None, notes=tuple(notes))
             # 누르기 직전 — 로그인 · 주소 · 대조를 다시 본다 (사람이 확인하는 동안 바뀌었을 수 있음)
@@ -467,12 +478,19 @@ class ChromeDriver:
                 raise SaveStop(
                     FailureKind.OTHER, "누르기 직전 대조가 다릅니다 — " + " / ".join(differences), input_started=True
                 )
+            if not publish_layer_closed(page):
+                raise SaveStop(
+                    FailureKind.OTHER, "누르기 직전 발행 창이 열려 있어 저장하지 않았습니다", input_started=True
+                )
             before = draft_count(page)
             before_click(before)
             clicked_at = now_kst()
             self._pause()
             safe_click(page, SAVE_LABEL, rules)
-            after = _wait_for_count(page, before)
+            try:
+                after = _wait_for_count(page, before)
+            finally:
+                _check_still_writing(page, blog.blog_id)
             write_bytes_atomic(shots_dir / "after-save.png", page.screenshot())
             entries = self._read_list(page, after, package.title)
             write_bytes_atomic(shots_dir / "list.png", page.screenshot())
@@ -499,13 +517,18 @@ class ChromeDriver:
             if page is not None and not page.is_closed():
                 _keep_last_state(page, shots_dir, notes)
 
-    def _open(self, dialogs: list[str]) -> tuple[Page, Entry]:
-        page, entry = open_editor(self._context, blog_id=self._settings.blog.blog_id)
+    def _open(self, dialogs: list[str], category_no: int | None) -> tuple[Page, Entry]:
+        page, entry = open_editor(self._context, blog_id=self._settings.blog.blog_id, category_no=category_no)
         page.on("dialog", lambda dialog: _dismiss(dialog, dialogs))
         return page, entry
 
     def _cancel_resume(
-        self, page: Page, own_resume: Callable[[datetime], bool], dialogs: list[str], notes: list[str]
+        self,
+        page: Page,
+        own_resume: Callable[[datetime], bool],
+        dialogs: list[str],
+        notes: list[str],
+        category_no: int | None,
     ) -> tuple[Page, Entry]:
         """이어쓰기 팝업은 누구의 보관이든 「취소」하고 새 탭으로 다시 들어간다 (D118).
 
@@ -527,7 +550,7 @@ class ChromeDriver:
         notes.append(resume_note(moment, ours=ours))
         # 아무것도 입력하지 않은 탭 — 닫아도 보관 내용이 생기지 않는다
         page.close(run_before_unload=False)
-        return self._open(dialogs)
+        return self._open(dialogs, category_no)
 
     def _choose_stickers(self, package: PostPackage) -> tuple[dict[int, StickerChoice], list[str]]:
         stickers = load_sticker_map(package.tone)
@@ -588,6 +611,17 @@ def _check_entry(entry: Entry, page: Page) -> None:
             " — blog chrome login 으로 글쓰기 화면을 열어 확인하세요(임시저장 글은 지워지지 않음)",
             input_started=False,
             blocks_next_run=True,
+        )
+
+
+def _check_still_writing(page: Page, blog_id: str) -> None:
+    """「저장」 뒤에도 글쓰기 화면인지 — 아니면 발행됐을 수 있다 (D137). 되돌리는 것은 사람이다."""
+    if not page.url.startswith(editor_url(blog_id)):
+        raise SaveStop(
+            FailureKind.AUTH,
+            f"[경고] 「저장」 뒤 글쓰기 화면이 아닌 곳({page.url})으로 넘어갔습니다 — 발행됐을 수 있습니다."
+            " 블로그에서 이 글이 보이면 비공개로 돌리거나 지우세요. 원인을 확인하기 전까지 저장을 멈춥니다",
+            input_started=True,
         )
 
 

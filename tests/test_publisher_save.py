@@ -602,13 +602,21 @@ def test_package_outside_runs_has_no_post(settings: Settings, db: sqlite3.Connec
             True,
             "글자가 없습니다",
         ),
+        (
+            _package(
+                "t", [ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])]
+            ).model_copy(update={"tags": ["정기 신청"]}),
+            True,
+            "태그",
+        ),
     ],
-    ids=["missing_image_file", "image_block_without_png", "untested_shape", "empty_paragraph"],
+    ids=["missing_image_file", "image_block_without_png", "untested_shape", "empty_paragraph", "tag_with_space"],
 )
 def test_unsavable_package_is_refused_before_the_browser(
     settings: Settings, db: sqlite3.Connection, tmp_path: Path, package: PostPackage, with_images: bool, word: str
 ) -> None:
-    """그림이 없거나 시험하지 않은 모양 · 빈 블록이면 브라우저를 띄우기 전에 거부한다 (사람이 고친 post.json).
+    """그림이 없거나 시험하지 않은 모양 · 빈 블록 · 태그 칸에 칠 수 없는 태그면 브라우저를 띄우기 전에 거부한다
+    (사람이 고친 post.json, D137).
 
     Given: 그런 패키지
     When: 읽으면

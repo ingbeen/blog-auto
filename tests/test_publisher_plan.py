@@ -25,6 +25,7 @@ from blog_auto.publisher.plan import (
     BLANK,
     TITLE_CARD_KEY,
     AlignPicture,
+    BubbleQuote,
     FillCaption,
     FocusBody,
     ImageExpectation,
@@ -254,6 +255,44 @@ def test_pictures_without_enter_or_blank_and_finishing_steps_last() -> None:
     )
 
 
+def _quote(text: str, style: str) -> QuoteBlock:
+    return QuoteBlock.model_validate({"type": "quote", "text": text, "source_ids": [], "style": style})
+
+
+def test_bubble_quote_is_pasted_as_a_quote_and_switched_after_everything() -> None:
+    """말풍선 인용구는 따옴표 인용구로 붙여넣고, 글을 다 쓴 뒤(가운데 정렬 다음) 모양 도구막대에서 말풍선으로 바꾼다 —
+    인용구에서 빠져나와 다음 문단을 쓰는 일이 없게 (D126 · P19).
+
+    Given: 문단 → 따옴표 인용구 → 문단 → 말풍선 인용구 → 문단
+    When: 계획하면
+    Then: 두 인용구 모두 <blockquote> 로 붙여넣고, 맨 끝에 두 번째 인용구(순번 1)만 바꾸기, 기대 모양은 순서대로
+          default · quotation_bubble
+    """
+    blocks: list[Block] = [_p("앞"), _quote("공식", "default"), _p("가"), _quote("핵심", "bubble"), _p("나")]
+
+    plan = plan_editor(TITLE, blocks)
+
+    assert plan.expected is not None
+    pasted = "".join(action.html for action in plan.actions if isinstance(action, PasteHtml))
+    assert pasted.count("<blockquote>") == 2
+    assert plan.actions[-2:] == (TITLE_ALIGN, BubbleQuote(1))
+    assert plan.expected.quote_layouts == ("default", "quotation_bubble")
+
+
+def test_default_quotes_need_no_switch() -> None:
+    """경계: 따옴표 인용구만 있으면 바꾸는 동작이 없다 — 지금까지의 글과 같은 동작.
+
+    Given: 문단 → 따옴표 인용구 → 문단
+    When: 계획하면
+    Then: 바꾸기 동작 없음, 기대 모양 default 하나
+    """
+    plan = plan_editor(TITLE, [_p("앞"), _quote("공식", "default"), _p("뒤")])
+
+    assert plan.expected is not None
+    assert not any(isinstance(action, BubbleQuote) for action in plan.actions)
+    assert plan.expected.quote_layouts == ("default",)
+
+
 def test_skipped_sticker_plans_as_if_it_was_never_there() -> None:
     """경계: 못 고른 스티커를 빼면 그 스티커가 없던 글과 같은 동작이고, 다른 블록 번호는 그대로다.
 
@@ -324,7 +363,7 @@ def test_line_breaks_inside_quote_heading_and_list_item() -> None:
     When: 계획하면
     Then: <br> 로 이어 붙이고, 소제목은 공백으로 이은 한 줄
     """
-    quote = QuoteBlock(type="quote", text="가\n나", source_ids=[])
+    quote = QuoteBlock(type="quote", text="가\n나", source_ids=[], style="default")
     items = ListBlock(type="list", items=["하나\n둘", "셋"], ordered=False, source_ids=[])
 
     plan = plan_editor(TITLE, [_p(), quote, _p(), _h("위\n아래"), _p(), items, _p()])
@@ -360,7 +399,7 @@ ALPHABET: dict[str, Callable[[], Block]] = {
     "C": lambda: _p("가운데", "center"),
     "H": lambda: _h(),
     "L": lambda: ListBlock(type="list", items=["항목"], ordered=False, source_ids=[]),
-    "Q": lambda: QuoteBlock(type="quote", text="인용", source_ids=[]),
+    "Q": lambda: QuoteBlock(type="quote", text="인용", source_ids=[], style="default"),
     "T": lambda: _table(caption="표 설명"),
     "D": lambda: DIVIDER,
     "I": lambda: _image("illustration", "설명"),
