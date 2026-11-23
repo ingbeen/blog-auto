@@ -37,17 +37,18 @@ from blog_auto.db.posts import (
 )
 from blog_auto.fileio import write_text_atomic
 from blog_auto.gates.banned import Rule, banned_md
-from blog_auto.gates.numbers import allowed_values, flag_numbers
+from blog_auto.gates.numbers import NumberFlag, allowed_values, flag_numbers
 from blog_auto.gates.readability import readability_notes
 from blog_auto.gates.research import check_research
 from blog_auto.gates.sources import UrlChecker
 from blog_auto.gates.svg import check_svg
 from blog_auto.images.render import RenderError
-from blog_auto.models import FactCheck, Illustration, ImageBlock, PostDraft, Research
+from blog_auto.models import Decision, FactCheck, FinalDraft, Finding, Illustration, ImageBlock, PostDraft, Research
 from blog_auto.runlog import RunLog
 from blog_auto.writer.assemble import STEP_ILLUSTRATION, Painter, assemble, illustration_variables, write_package
 from blog_auto.writer.caller import StepCaller, call_with_retry
 from blog_auto.writer.drafting import (
+    STEP_FINALIZE,
     STEP_REWRITE,
     STEP_WRITE,
     ChartSeriesInfo,
@@ -63,9 +64,13 @@ from blog_auto.writer.review import (
     DraftLimits,
     Review,
     apply_number_reviews,
+    carried_number_failures,
     combine,
     factcheck_variables,
+    finalize_items,
+    finalize_text,
     mechanical_failures,
+    merge_factchecks,
     number_ids,
 )
 from blog_auto.writer.select import Pick
@@ -112,8 +117,9 @@ class PostOutcome:
     rewrites: int
     notes: tuple[str, ...]
     revised_reviews: int = 0  # 재작성에 넘긴 검토 항목 수 — 회차를 합친 것 (D120)
-    # 마지막 재작성 뒤에도 AI 검증이 찾아 타협하고 둔 검토 항목 수 — 사람에게 가지 않고 gate.json 에만 (D131)
-    settled_reviews: int = 0
+    # AI 마무리가 고친 지적 · 판정해 그대로 둔 검토 항목 수 — 사람에게 가지 않고 gate.json 에 판정과 함께 (D136)
+    fixed_findings: int = 0
+    kept_reviews: int = 0
 
 
 @dataclass
@@ -125,7 +131,7 @@ class _Record:
     rounds: list[dict[str, Any]] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
     emphasis_dropped: list[str] = field(default_factory=list)
-    settled_reviews: list[str] = field(default_factory=list)
+    finalize: dict[str, Any] | None = None  # AI 마무리 — 넘긴 지적 · 회차마다 판정과 다시 본 자동 검사 (D136)
     failure: str | None = None
 
 
@@ -171,6 +177,8 @@ class _PostFlow:
         self._record = _Record()
         self._rewrites = 0
         self._revised = 0
+        self._fixed = 0
+        self._kept = 0
         self._last_review: Review | None = None
 
     def run(self) -> tuple[PostDraft, Review]:
@@ -231,7 +239,7 @@ class _PostFlow:
         allowed = allowed_values(run.today, [pick.candidate.keyword, pick.search_intent])
         patterns = patterns_md(run.recent[: run.settings.writer.avoid_recent_count])
 
-        def variables(feedback: tuple[str, ...], previous: PostDraft | None, *, final: bool) -> dict[str, Any]:
+        def variables(feedback: tuple[str, ...], previous: PostDraft | None, finalize: bool = False) -> dict[str, Any]:
             return write_variables(
                 today=run.today,
                 keyword=pick.candidate.keyword,
@@ -256,47 +264,111 @@ class _PostFlow:
                 table_cell_chars_max=run.settings.writer.table_cell_chars_max,
                 rewrite_feedback=feedback,
                 previous=previous,
-                final_rewrite=final,
+                finalize=finalize,
             )
 
-        prompt = render_prompt("write.md", **variables((), None, final=False))
+        prompt = render_prompt("write.md", **variables((), None))
         draft, _ = self._call(STEP_WRITE, run.settings.agent.steps.write, prompt, PostDraft)
         _write_json(self._dir / "draft.json", draft.model_dump(mode="json"))
-        # 검토 항목만 남아 통과한 원고 — 검토 재작성이 검사에 걸리면 이것으로 저장한다 (D120)
+        # 검토 항목만 남아 통과한 원고 — 검토 재작성이 검사에 걸리면 이것으로 돌아가 마무리한다 (D120 · D136)
         passing: tuple[PostDraft, Review] | None = None
-        max_rewrites = run.settings.run.max_rewrites
+        from_earlier = False
         while True:
             review = self._review(draft, research, allowed)
             self._last_review = review
-            can_rewrite = self._rewrites < max_rewrites
+            if review.passed and not review.should_fix:
+                return draft, review
             if review.passed:
-                if not (review.should_fix and can_rewrite):
-                    return draft, self._settle(review)
                 passing = (draft, review)
             elif passing is not None:
-                failed = len(review.failures)
-                draft, kept = passing
-                note = f"검토 항목을 고친 재작성이 검사에 걸려({failed}건, gate.json) 앞 원고로 저장했습니다"
-                return draft, self._settle(replace(kept, notes=(*kept.notes, note)))
-            elif not can_rewrite:
-                raise _Quality(f"재작성 {self._rewrites}회 뒤에도 검사 실패 {len(review.failures)}건")
+                draft, review = passing
+                from_earlier = True
+                break
+            if self._rewrites >= run.settings.run.max_rewrites:
+                break
             self._rewrites += 1
             self._revised += len(review.should_fix)
-            feedback = (*review.failures, *review.revisions)
-            prompt = render_prompt("write.md", **variables(feedback, draft, final=self._rewrites == max_rewrites))
+            prompt = render_prompt("write.md", **variables((*review.failures, *review.revisions), draft))
             draft, _ = self._call(STEP_REWRITE, run.settings.agent.steps.rewrite, prompt, PostDraft)
             _write_json(self._dir / f"draft-rewrite-{self._rewrites}.json", draft.model_dump(mode="json"))
+        return self._finalize(draft, review, research, allowed, variables, from_earlier=from_earlier)
 
-    def _settle(self, review: Review) -> Review:
-        """최종본의 검토 — 남은 검토 항목은 사람에게 보내지 않고 gate.json 에만 남긴다 (D131)."""
-        self._record.settled_reviews = list(review.should_fix)
-        self._last_review = replace(review, should_fix=())
-        return self._last_review
+    def _finalize(
+        self,
+        draft: PostDraft,
+        review: Review,
+        research: Research,
+        allowed: frozenset[Decimal],
+        variables: Callable[[tuple[str, ...], PostDraft | None, bool], dict[str, Any]],
+        *,
+        from_earlier: bool,
+    ) -> tuple[PostDraft, Review]:
+        """AI 마무리 (D136) — 남은 지적은 AI 가 고치거나(반드시 고칠 것은 언제나) 판정해 최종본을 쓰고, AI 검증 없이
+        자동 검사만 다시 본다. 걸리면 그 사유만 고치는 마무리를 `finalize_max_rounds` 번까지."""
+        settings = self._run.settings
+        items = finalize_items(review.findings)
+        texts = [finalize_text(item_id, finding) for item_id, finding in items.items()]
+        rounds: list[dict[str, Any]] = []
+        record: dict[str, Any] = {"from_earlier_draft": from_earlier, "findings": texts, "rounds": rounds}
+        self._record.finalize = record
+        feedback = (*review.checks, *texts, *self._readability(draft))
+        current = draft
+        problems: list[str] = []
+        for number in range(1, settings.run.finalize_max_rounds + 1):
+            prompt = render_prompt("write.md", **variables(feedback, current, True))
+            try:
+                result, _ = self._call(STEP_FINALIZE, settings.agent.steps.finalize, prompt, FinalDraft)
+            except AgentStepError as exc:
+                if exc.kind in STOP_KINDS or not review.passed:
+                    raise
+                # 통과한 원고는 버리지 않는다 — 남은 검토는 고치지 못한 채 저장 (D120)
+                left = len(review.should_fix)
+                note = f"AI 마무리 호출 실패({exc.kind}) — 남은 검토 {left}건을 고치지 못하고 저장했습니다"
+                record["error"] = f"{exc.kind} — {exc}"
+                return draft, replace(review, should_fix=(), notes=(*review.notes, note))
+            current = PostDraft.model_validate(result.model_dump(mode="json", exclude={"decisions"}))
+            _write_json(self._dir / f"draft-final-{number}.json", current.model_dump(mode="json"))
+            problems = self._recheck(current, research, allowed, review.dismissed_flags)
+            rounds.append(
+                {
+                    "decisions": [decision.model_dump(mode="json") for decision in result.decisions],
+                    "decision_problems": _decision_problems(items, result.decisions) if number == 1 else [],
+                    "problems": problems,
+                }
+            )
+            if number == 1:
+                known = [decision for decision in result.decisions if decision.id in items]
+                self._fixed = sum(decision.verdict == "fixed" for decision in known)
+                self._kept = sum(decision.verdict == "kept" for decision in known)
+            if not problems:
+                drafted = set(self._readability(draft))
+                notes = (*(note for note in review.notes if note not in drafted), *self._readability(current))
+                return current, replace(
+                    review, failures=(), should_fix=(), revisions=(), notes=notes, checks=(), findings=()
+                )
+            feedback = tuple(problems)
+        raise _Quality(f"AI 마무리 {settings.run.finalize_max_rounds}번 뒤에도 자동 검사 실패 {len(problems)}건")
 
-    def _review(self, draft: PostDraft, research: Research, allowed: frozenset[Decimal]) -> Review:
+    def _recheck(
+        self, draft: PostDraft, research: Research, allowed: frozenset[Decimal], dismissed: tuple[NumberFlag, ...]
+    ) -> list[str]:
+        """AI 마무리 원고의 자동 검사 — 기계 검사와 숫자 대조만. AI 검증은 다시 하지 않는다 (D136)."""
+        numbers = carried_number_failures(flag_numbers(draft, research, allowed), dismissed)
+        return [*self._mechanical(draft, research, allowed), *numbers]
+
+    def _readability(self, draft: PostDraft) -> list[str]:
+        writer = self._run.settings.writer
+        return readability_notes(
+            draft.blocks,
+            line_chars_max=writer.line_chars_max,
+            block_lines_max=writer.block_lines_max,
+            table_cell_chars_max=writer.table_cell_chars_max,
+        )
+
+    def _mechanical(self, draft: PostDraft, research: Research, allowed: frozenset[Decimal]) -> list[str]:
         run, pick = self._run, self._pick
         settings = run.settings
-        mechanical = mechanical_failures(
+        return mechanical_failures(
             draft,
             research=research,
             fmt=pick.format,
@@ -316,6 +388,11 @@ class _PostFlow:
             recent_bodies=[(text.label, text.body) for text in run.recent],
             references=run.references,
         )
+
+    def _review(self, draft: PostDraft, research: Research, allowed: frozenset[Decimal]) -> Review:
+        run, pick = self._run, self._pick
+        settings = run.settings
+        mechanical = self._mechanical(draft, research, allowed)
         flagged = number_ids(flag_numbers(draft, research, allowed))
         prompt = render_prompt(
             "factcheck.md",
@@ -330,29 +407,28 @@ class _PostFlow:
                 flagged=flagged,
             ),
         )
-        factcheck: FactCheck | None = None
-        error: str | None = None
-        try:
-            factcheck, _ = self._call(STEP_FACTCHECK, settings.agent.steps.factcheck, prompt, FactCheck)
-        except AgentStepError as exc:
-            if exc.kind in STOP_KINDS:
-                raise
-            # 검토 단계 실패는 기계 결과로 진행 (D95) — 걸린 숫자는 모두 실패로 남는다
-            error = f"{exc.kind} — {exc}"
+        checks: list[FactCheck] = []
+        errors: list[str] = []
+        for _ in range(settings.run.factcheck_samples):
+            try:
+                check, _ = self._call(STEP_FACTCHECK, settings.agent.steps.factcheck, prompt, FactCheck)
+            except AgentStepError as exc:
+                if exc.kind in STOP_KINDS:
+                    raise
+                # 검토 단계 실패는 남은 검증 · 기계 결과로 진행 (D95 · D135) — 모두 실패면 걸린 숫자는 모두 실패
+                errors.append(f"{exc.kind} — {exc}")
+                continue
+            checks.append(check)
+        factcheck = merge_factchecks(checks) if checks else None
         review = combine(
             mechanical,
             apply_number_reviews(flagged, None if factcheck is None else factcheck.number_reviews),
             factcheck,
-            error,
+            None if checks else " / ".join(errors),
             blocks=draft.blocks,
         )
         # 가독성만으로는 재작성하지 않는다 — 다른 까닭으로 재작성할 때 함께 넘긴다 (D56 · D120)
-        readability = readability_notes(
-            draft.blocks,
-            line_chars_max=settings.writer.line_chars_max,
-            block_lines_max=settings.writer.block_lines_max,
-            table_cell_chars_max=settings.writer.table_cell_chars_max,
-        )
+        readability = self._readability(draft)
         review = replace(review, notes=(*review.notes, *readability), revisions=(*review.revisions, *readability))
         self._record.rounds.append(
             {
@@ -364,6 +440,8 @@ class _PostFlow:
                 "dismissed_numbers": list(review.dismissed_numbers),
                 "notes": list(review.notes),
                 "factcheck": None if factcheck is None else factcheck.model_dump(mode="json"),
+                "factchecks": [check.model_dump(mode="json") for check in checks],
+                "factcheck_errors": errors,
             }
         )
         return review
@@ -471,7 +549,8 @@ class _PostFlow:
             rewrites=self._rewrites,
             notes=() if last is None else last.notes,
             revised_reviews=self._revised,
-            settled_reviews=len(self._record.settled_reviews),
+            fixed_findings=self._fixed,
+            kept_reviews=self._kept,
         )
 
     def save_record(self) -> None:
@@ -483,10 +562,23 @@ class _PostFlow:
                 "rounds": self._record.rounds,
                 "omitted": self._record.omitted,
                 "emphasis_dropped": self._record.emphasis_dropped,
-                "settled_reviews": self._record.settled_reviews,
+                "finalize": self._record.finalize,
                 "failure": self._record.failure,
             },
         )
+
+
+def _decision_problems(items: dict[str, Finding], decisions: list[Decision]) -> list[str]:
+    """AI 마무리 판정의 응답 문제 — gate.json 에만 남기고 실패로 다루지 않는다 (D136)."""
+    decided = {decision.id for decision in decisions}
+    problems = [f"판정이 빠짐: {item_id}" for item_id in items if item_id not in decided]
+    problems += [f"모르는 id: {decision.id}" for decision in decisions if decision.id not in items]
+    problems += [
+        f"반드시 고칠 것을 그대로 둠: {decision.id}"
+        for decision in decisions
+        if decision.id in items and items[decision.id].severity == "must_fix" and decision.verdict == "kept"
+    ]
+    return problems
 
 
 def _write_json(path: Path, value: Any) -> None:

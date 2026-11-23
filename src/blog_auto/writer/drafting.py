@@ -17,6 +17,7 @@ from blog_auto.models import PostDraft, Research
 
 STEP_WRITE = "WRITE"
 STEP_REWRITE = "REWRITE"
+STEP_FINALIZE = "FINALIZE"
 STYLE_PACKS_DIR = REPO_ROOT / "style_packs"
 
 
@@ -165,7 +166,7 @@ def write_variables(
     table_cell_chars_max: int,
     rewrite_feedback: Sequence[str] = (),
     previous: PostDraft | None = None,
-    final_rewrite: bool = False,
+    finalize: bool = False,
 ) -> dict[str, Any]:
     return {
         "today": today.isoformat(),
@@ -193,7 +194,7 @@ def write_variables(
         "table_cell_chars_max": table_cell_chars_max,
         "rewrite_feedback": "\n".join(f"- {reason}" for reason in rewrite_feedback),
         "previous_draft_json": "" if previous is None else previous.model_dump_json(indent=2),
-        "final_rewrite": final_rewrite,
+        "finalize": finalize,
     }
 
 

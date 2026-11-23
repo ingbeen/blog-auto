@@ -86,6 +86,8 @@ class RunConfig(_Section):
     daily_drafts: NonNegativeInt
     schedule_time: time
     max_rewrites: NonNegativeInt
+    factcheck_samples: PositiveInt
+    finalize_max_rounds: PositiveInt
     max_research_reruns: NonNegativeInt
     other_max_retries: NonNegativeInt
     backup_weekday: Weekday
@@ -114,6 +116,7 @@ class AgentStepsConfig(_Section):
     write: StepConfig
     rewrite: StepConfig
     factcheck: StepConfig
+    finalize: StepConfig
     illustration: StepConfig
     news_keywords: StepConfig
     keyword_review: StepConfig

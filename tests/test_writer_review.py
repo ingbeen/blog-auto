@@ -2,11 +2,22 @@
 
 from typing import Any, get_args
 
+import pytest
+
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.gates.sources import UrlCheck, UrlStatus
 from blog_auto.models import Fact, FactCheck, Finding, HeadingBlock, NumberReview, ParagraphBlock, Research, Source
 from blog_auto.writer.research import drop_dead_sources
-from blog_auto.writer.review import KIND_LABELS, apply_number_reviews, combine, number_ids
+from blog_auto.writer.review import (
+    KIND_LABELS,
+    apply_number_reviews,
+    carried_number_failures,
+    combine,
+    finalize_items,
+    finalize_text,
+    merge_factchecks,
+    number_ids,
+)
 
 BLOCKS: list[Any] = [
     ParagraphBlock(type="paragraph", text="도입", align="left", source_ids=[], emphasis=[]),
@@ -116,6 +127,161 @@ def test_review_item_names_heading_and_kind_but_rewrite_reason_keeps_block_numbe
 
     assert review.should_fix == ("[오해 소지] 소제목 「누가 받나요」 아래: 「모두」 — 두 곳만 → 줄이기",)
     assert review.failures == ("[검증 · overclaim] 블록 2: 「받습니다」 — 예정 → 예정으로",)
+
+
+def _finding(block: int, quote: str, severity: str, kind: str = "misleading") -> Finding:
+    return Finding.model_validate(
+        {"block_index": block, "quote": quote, "kind": kind, "severity": severity, "reason": "r", "fix": "f"}
+    )
+
+
+def test_merged_factchecks_keep_every_finding_once_with_the_stricter_severity() -> None:
+    """검증을 여러 번 돌리면 지적을 모두 합친다 — 같은 블록 · 같은 인용은 하나로, 엄격도가 갈리면 반드시 쪽 (D135).
+
+    Given: 첫 검증 — 블록 2 「모두 받습니다」 검토 · 블록 0 「도입」 검토,
+           둘째 검증 — 블록 2 「모두  받습니다」(공백만 다름) 반드시 · 블록 -1 「제목」 검토
+    When: 합치면
+    Then: 지적 3개 — 블록 2 · 0 · -1 순서, 블록 2 는 반드시 하나
+    """
+    first = FactCheck(
+        findings=[_finding(2, "모두 받습니다", "should_fix"), _finding(0, "도입", "should_fix")],
+        number_reviews=[],
+        verdict="pass",
+    )
+    second = FactCheck(
+        findings=[_finding(2, "모두  받습니다", "must_fix", "unsupported"), _finding(-1, "제목", "should_fix")],
+        number_reviews=[],
+        verdict="fail",
+    )
+
+    merged = merge_factchecks([first, second])
+
+    assert [(f.block_index, f.severity) for f in merged.findings] == [
+        (2, "must_fix"),
+        (0, "should_fix"),
+        (-1, "should_fix"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("severities", "said", "expected"),
+    [((None, "should_fix"), "fail", "pass"), (("must_fix", None), "pass", "fail")],
+    ids=["no_must_fix", "must_fix_in_one"],
+)
+def test_merged_verdict_is_counted_from_the_merged_findings(
+    severities: tuple[str | None, str | None], said: str, expected: str
+) -> None:
+    """합친 verdict 는 응답이 적은 verdict 가 아니라 합친 지적에서 다시 센다 — 반드시 고칠 것이 있어야 fail.
+
+    Given: 두 검증 — 지적은 severities(없음이면 None), 두 응답 모두 verdict 를 기대와 반대로(said) 적음
+    When: 합치면
+    Then: expected — 어느 응답의 verdict 도 따르지 않는다
+    """
+    checks = [
+        FactCheck(
+            findings=[] if severity is None else [_finding(1, f"누가 {index}", severity)],
+            number_reviews=[],
+            verdict="fail" if said == "fail" else "pass",
+        )
+        for index, severity in enumerate(severities)
+    ]
+
+    assert merge_factchecks(checks).verdict == expected
+
+
+def test_merged_number_reviews_dismiss_only_when_every_check_agrees() -> None:
+    """숫자 판정은 이어 붙인다 — 여러 검증이 모두 관용 표현 · 글 구성이라 해야 넘어간다 (D38 · D135).
+
+    Given: n1 — 첫 검증 idiom · 둘째 검증 unsupported, n2 — 둘 다 unsupported, n3 — 둘 다 structure
+    When: 합쳐서 판정을 적용하면
+    Then: 남는 것 n1 · n2, 넘긴 것 n3
+    """
+    first = FactCheck(
+        findings=[],
+        number_reviews=[_review("n1", "idiom"), _review("n2", "unsupported"), _review("n3", "structure")],
+        verdict="pass",
+    )
+    second = FactCheck(
+        findings=[],
+        number_reviews=[_review("n1", "unsupported"), _review("n2", "unsupported"), _review("n3", "structure")],
+        verdict="pass",
+    )
+
+    outcome = apply_number_reviews(FLAGGED, merge_factchecks([first, second]).number_reviews)
+
+    assert [item.id for item in outcome.remaining] == ["n1", "n2"]
+    assert [item.id for item, _ in outcome.dismissed] == ["n3"]
+
+
+def test_merging_no_factcheck_is_refused() -> None:
+    """경계: 합칠 검증이 없으면 빈 통과를 만들지 않고 ValueError — 검증 실패를 통과로 바꾸지 않게.
+
+    Given: 빈 목록
+    When: 합치면
+    Then: ValueError
+    """
+    with pytest.raises(ValueError, match="검증"):
+        merge_factchecks([])
+
+
+def test_combine_keeps_mechanical_reasons_and_findings_apart_for_finalize() -> None:
+    """AI 마무리에 넘길 것을 따로 둔다 — 자동 검사 사유(기계 · 근거 없는 숫자)와 AI 지적, 넘긴 숫자 (D136).
+
+    Given: 기계 실패 1, 근거 없는 숫자 n2, 넘긴 숫자 n1 · n3, 반드시 1 · 검토 1
+    When: 합치면
+    Then: 자동 검사 사유 2개(기계 · n2), 지적 2개, 넘긴 숫자 꼬리표 2개
+    """
+    factcheck = FactCheck(
+        findings=[_finding(2, "모두", "must_fix", "overclaim"), _finding(0, "도입", "should_fix")],
+        number_reviews=[_review("n1", "idiom"), _review("n2", "unsupported"), _review("n3", "structure")],
+        verdict="fail",
+    )
+
+    review = combine(
+        ["본문이 10자입니다"], apply_number_reviews(FLAGGED, factcheck.number_reviews), factcheck, None, blocks=BLOCKS
+    )
+
+    assert review.checks[0] == "본문이 10자입니다"
+    assert "「0」" in review.checks[1] and len(review.checks) == 2
+    assert [f.quote for f in review.findings] == ["모두", "도입"]
+    assert [flag.text for flag in review.dismissed_flags] == ["13", "12"]
+
+
+def test_finalize_items_carry_ids_with_block_numbers() -> None:
+    """마무리 AI 에게는 지적마다 id 를 붙여 넘기고 판정을 id 로 받는다 — 블록 번호 · 영어 종류는 재작성 사유와 같게.
+
+    Given: 반드시 1(블록 2) · 검토 1(제목 영역)
+    When: 마무리 사유를 만들면
+    Then: f1 · f2 — 「[f1 · 반드시 고칠 것 · overclaim] 블록 2: …」, 「[f2 · 검토 항목 · misleading] 제목 …」
+    """
+    items = finalize_items([_finding(2, "모두", "must_fix", "overclaim"), _finding(-1, "제목", "should_fix")])
+
+    texts = [finalize_text(item_id, finding) for item_id, finding in items.items()]
+
+    assert texts == [
+        "[f1 · 반드시 고칠 것 · overclaim] 블록 2: 「모두」 — r → f",
+        "[f2 · 검토 항목 · misleading] 제목 · 썸네일 문구 · 요약 · 태그: 「제목」 — r → f",
+    ]
+
+
+def test_numbers_dismissed_before_finalize_stay_dismissed_only_in_the_same_context() -> None:
+    """마무리 뒤에는 AI 숫자 판정을 다시 받지 않는다 — 앞 검증이 넘긴 숫자는 같은 숫자 · 같은 문맥일 때만 넘긴다 (D136).
+
+    Given: 앞에서 넘긴 「13」(문맥 「13월의월급」), 마무리 원고에서 걸린 「13」 같은 문맥 · 「13」 다른 문맥 · 「24」
+    When: 이어받으면
+    Then: 사유 2개 — 다른 문맥의 13 과 24
+    """
+    dismissed = [NumberFlag("태그", "13", "13월의월급")]
+    flags = [
+        NumberFlag("블록 4(paragraph)", "13", "13월의월급"),
+        NumberFlag("블록 5(paragraph)", "13", "13일까지"),
+        NumberFlag("블록 6(paragraph)", "24", "24시간"),
+    ]
+
+    reasons = carried_number_failures(flags, dismissed)
+
+    assert len(reasons) == 2
+    assert "「13일까지」" in reasons[0] and "「24」" in reasons[1]
 
 
 def test_every_finding_kind_has_a_label() -> None:

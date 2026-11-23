@@ -1,4 +1,4 @@
-"""검사 — 기계 검사(DESIGN §7.3)와 AI 검증(D36)의 결과를 합쳐 재작성 사유를 만든다.
+"""검사 — 기계 검사(DESIGN §7.3)와 AI 검증(D36)의 결과를 합쳐 재작성 · AI 마무리(D136)의 사유를 만든다.
 
 숫자 대조가 걸러 낸 숫자는 AI 검증이 판정한다 — 스크립트는 관용 표현 · 글 구성 판정만 통과로 받고, 판정이 없거나
 모르는 판정이면 실패로 둔다. LLM 검증이 「0원」을 놓친 적이 있어(P11) AI 가 넘길 수 있는 문을 좁게 둔다
@@ -24,6 +24,7 @@ from blog_auto.models import Block, FactCheck, Finding, NumberReview, PostDraft,
 STEP_FACTCHECK = "FACTCHECK"
 DISMISSIBLE_VERDICTS = frozenset({"idiom", "structure"})
 TITLE_AREA = "제목 · 썸네일 문구 · 요약 · 태그"
+SEVERITY_LABELS: Mapping[str, str] = {"must_fix": "반드시 고칠 것", "should_fix": "검토 항목"}
 # 검토 항목(should_fix)에 붙이는 종류 이름 — 사람이 읽는 말 (D116). 재작성 사유는 영어 코드 그대로
 KIND_LABELS: Mapping[str, str] = {
     "misleading": "오해 소지",
@@ -133,6 +134,29 @@ def factcheck_variables(
     }
 
 
+def merge_factchecks(checks: Sequence[FactCheck]) -> FactCheck:
+    """여러 번 돌린 검증을 하나로 (D135).
+
+    지적은 합집합(같은 블록 · 같은 인용은 하나, 엄격도는 반드시 쪽), 숫자 판정은 이어 붙인다(`apply_number_reviews` 가
+    판정이 갈리면 근거 없음으로 둔다), verdict 는 지적에서 다시 센다.
+    """
+    if not checks:
+        raise ValueError("합칠 검증 응답이 없습니다")
+    merged: dict[tuple[int, str], Finding] = {}
+    for check in checks:
+        for finding in check.findings:
+            key = (finding.block_index, " ".join(finding.quote.split()))
+            kept = merged.get(key)
+            if kept is None or (kept.severity == "should_fix" and finding.severity == "must_fix"):
+                merged[key] = finding
+    findings = list(merged.values())
+    return FactCheck(
+        findings=findings,
+        number_reviews=[review for check in checks for review in check.number_reviews],
+        verdict="fail" if any(finding.severity == "must_fix" for finding in findings) else "pass",
+    )
+
+
 @dataclass(frozen=True)
 class NumberOutcome:
     remaining: tuple[FlaggedNumber, ...]  # 실패로 남는 숫자
@@ -174,6 +198,10 @@ class Review:
     dismissed_numbers: tuple[str, ...]
     notes: tuple[str, ...]  # 응답 문제 · 검증 실패 경고
     revisions: tuple[str, ...] = ()  # 재작성할 때 함께 넘길 것 — 검토 항목(블록 번호 · 영어 종류) · 가독성 (D120)
+    # AI 마무리에 넘길 것 (D136) — 자동 검사 사유(기계 · 근거 없는 숫자), AI 지적, 관용 · 구성으로 넘긴 숫자
+    checks: tuple[str, ...] = ()
+    findings: tuple[Finding, ...] = ()
+    dismissed_flags: tuple[NumberFlag, ...] = ()
 
     @property
     def passed(self) -> bool:
@@ -197,8 +225,9 @@ def combine(
         notes.append(
             f"AI 검증의 verdict({factcheck.verdict})가 must_fix 개수({len(must_fix)})와 맞지 않음 — 개수로 판정"
         )
+    checks = (*mechanical, *(item.flag.reason() for item in numbers.remaining))
     return Review(
-        failures=(*mechanical, *(item.flag.reason() for item in numbers.remaining), *map(finding_text, must_fix)),
+        failures=(*checks, *map(finding_text, must_fix)),
         should_fix=tuple(review_text(finding, blocks) for finding in findings if finding.severity == "should_fix"),
         dismissed_numbers=tuple(
             f"「{item.flag.text}」 — {item.flag.where}: {review.verdict} ({review.note})"
@@ -206,12 +235,35 @@ def combine(
         ),
         notes=tuple(notes),
         revisions=tuple(finding_text(finding) for finding in findings if finding.severity == "should_fix"),
+        checks=checks,
+        findings=tuple(findings),
+        dismissed_flags=tuple(item.flag for item, _ in numbers.dismissed),
     )
 
 
 def finding_text(finding: Finding) -> str:
+    return f"[검증 · {finding.kind}] {_finding_body(finding)}"
+
+
+def finalize_items(findings: Sequence[Finding]) -> dict[str, Finding]:
+    """AI 마무리에 넘길 지적 — id(f1, f2 …)로 판정을 받는다 (D136)."""
+    return {f"f{number}": finding for number, finding in enumerate(findings, start=1)}
+
+
+def finalize_text(item_id: str, finding: Finding) -> str:
+    return f"[{item_id} · {SEVERITY_LABELS[finding.severity]} · {finding.kind}] {_finding_body(finding)}"
+
+
+def _finding_body(finding: Finding) -> str:
     where = TITLE_AREA if finding.block_index < 0 else f"블록 {finding.block_index}"
-    return f"[검증 · {finding.kind}] {where}: 「{finding.quote}」 — {finding.reason} → {finding.fix}"
+    return f"{where}: 「{finding.quote}」 — {finding.reason} → {finding.fix}"
+
+
+def carried_number_failures(flags: Sequence[NumberFlag], dismissed: Sequence[NumberFlag]) -> list[str]:
+    """AI 마무리 원고의 숫자 대조 — 다시 AI 판정을 받지 않으므로, 앞 검증이 관용 · 구성으로 넘긴 숫자만
+    같은 숫자 · 같은 문맥일 때 넘기고 나머지는 근거 없음 (D136)."""
+    kept = {(flag.text, flag.context) for flag in dismissed}
+    return [flag.reason() for flag in flags if (flag.text, flag.context) not in kept]
 
 
 def review_text(finding: Finding, blocks: Sequence[Block]) -> str:

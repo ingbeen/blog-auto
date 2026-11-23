@@ -225,6 +225,20 @@ class FactCheck(BaseModel):
     verdict: Literal["pass", "fail"]
 
 
+class Decision(BaseModel):
+    """AI 마무리가 남은 지적 하나를 어떻게 했는지 — 반드시 고칠 것은 언제나 fixed (D136)."""
+
+    id: str
+    verdict: Literal["fixed", "kept"]
+    note: str
+
+
+class FinalDraft(PostDraft):
+    """AI 마무리 응답 — 최종본과 지적마다의 판정 (D136)."""
+
+    decisions: list[Decision]
+
+
 # ---------------------------------------------------------------- 글 패키지 (임시저장의 유일한 입력, DESIGN §7.5)
 
 

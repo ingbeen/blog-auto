@@ -358,6 +358,9 @@ def _print_write(console: Console, outcome: WriteOutcome) -> None:
     for post in outcome.posts:
         if post.revised_reviews:
             console.print(Text(f"  재작성에 넘긴 검토 {post.revised_reviews}건"))
+        if post.fixed_findings or post.kept_reviews:
+            counts = f"고친 지적 {post.fixed_findings}건 · 그대로 둔 검토 {post.kept_reviews}건"
+            console.print(Text(f"  AI 마무리 — {counts} (gate.json)"))
         for item in post.notes:
             console.print(Text(f"  [알림] {item}"))
     numbers = {post.post_id: post.number for post in outcome.posts}

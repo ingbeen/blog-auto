@@ -27,6 +27,7 @@ from blog_auto.models import (
     Emphasis,
     Fact,
     FactCheck,
+    FinalDraft,
     Finding,
     HeadingBlock,
     Illustration,
@@ -197,6 +198,14 @@ BANNED_DRAFT = _draft("근로장려금은 일하는 가구를 돕는 제도예�
 PASS = FactCheck(findings=[], number_reviews=[], verdict="pass")
 # 한 줄이 가독성 상한(50자)을 넘는 문단
 LONG_LINE = "근로장려금은 일하는 가구를 돕는 제도이고 최대 330만 원까지 받을 수 있으며 정기 신청은 5월에 해요."
+# AI 마무리가 고친 원고 — 첫 문단만 다르다
+FINAL_DRAFT = _draft("근로장려금은 일하는 가구를 돕는 제도예요. 국세청 안내로는 최대 330만 원까지 받을 수 있어요.")
+
+
+def _final(draft: PostDraft, *decisions: tuple[str, str]) -> FinalDraft:
+    """AI 마무리 응답 — decisions 는 (id, verdict) 쌍."""
+    made = [{"id": item_id, "verdict": verdict, "note": "메모"} for item_id, verdict in decisions]
+    return FinalDraft.model_validate({**draft.model_dump(mode="json"), "decisions": made})
 
 
 def _select(*ids: str, fmt: str = "policy") -> SelectResult:
@@ -220,6 +229,12 @@ def settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
 def settings_three_rewrites(write_config: WriteConfig, tmp_path: Path) -> Settings:
     # 운영 설정의 재작성 상한 (D131) — 테스트 설정은 1
     return _settings(write_config, tmp_path, {"max_rewrites = 1": "max_rewrites = 3"})
+
+
+@pytest.fixture
+def settings_two_samples(write_config: WriteConfig, tmp_path: Path) -> Settings:
+    # 운영 설정의 검사 회차마다 AI 검증 횟수 (D135) — 테스트 설정은 1
+    return _settings(write_config, tmp_path, {"factcheck_samples = 1": "factcheck_samples = 2"})
 
 
 def _settings(write_config: WriteConfig, tmp_path: Path, extra: dict[str, str] | None = None) -> Settings:
@@ -454,7 +469,7 @@ def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -
     Given: 검사는 통과하지만 첫 검증에 검토 항목 1건, 첫 문단 한 줄이 상한을 넘는 초안, 재작성 뒤 검증 통과
     When: blog write --pick 1
     Then: 재작성 1번 — 프롬프트에 「[검증 · misleading] 블록 0」(재작성 AI 용 꼴)과 「[가독성]」,
-          DRAFTED, 재작성에 넘긴 검토 1건, 타협하고 둔 검토 없음
+          DRAFTED, 재작성에 넘긴 검토 1건, 깨끗해져 AI 마무리 없음
     """
     caller = FakeCaller(
         {
@@ -472,16 +487,21 @@ def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -
     prompt = caller.prompts("REWRITE")[0]
     assert "[검증 · misleading] 블록 0" in prompt
     assert "[가독성] 도입부" in prompt
-    assert (post.status, post.rewrites, post.revised_reviews, post.settled_reviews) == ("DRAFTED", 1, 1, 0)
+    assert (post.status, post.rewrites, post.revised_reviews) == ("DRAFTED", 1, 1)
+    assert (post.fixed_findings, post.kept_reviews) == (0, 0)
+    assert "FINALIZE" not in caller.steps()
 
 
-def test_review_items_left_at_the_last_rewrite_are_settled_not_sent(settings: Settings) -> None:
-    """마지막 재작성에는 타협해서라도 끝내라고 하고, 그 뒤에도 AI 검증이 찾은 검토 항목은 사람에게 보내지 않는다 —
-    gate.json 에만 남기고 그 원고를 최종본으로 저장한다 (D131).
+def test_review_items_left_after_the_last_rewrite_are_finalized_by_ai(settings: Settings) -> None:
+    """재작성 상한 뒤에도 남은 검토 항목은 사람에게 가지 않고 AI 마무리가 id 별로 판정해 최종본을 쓴다 (D136).
 
-    Given: 재작성 상한 1, 첫 검증 · 재작성 뒤 검증 모두 검토 항목 1건
+    「끝내라」 지시는 마지막 재작성이 아니라 마무리에만 붙는다.
+
+    Given: 재작성 상한 1, 첫 검증 · 재작성 뒤 검증 모두 검토 항목 1건, 마무리는 고친 원고와 f1 fixed
     When: blog write --pick 1
-    Then: 재작성 1번 — 그 프롬프트에 「마지막 재작성」, DRAFTED, 타협하고 둔 검토 1건(gate.json 에 사람이 읽는 꼴)
+    Then: 재작성 1번(「마무리」 지시 없음) 뒤 마무리 1번 — 그 프롬프트에 「마무리」 지시와
+          「[f1 · 검토 항목 · misleading]」, DRAFTED, 글 패키지는 마무리 원고, 고친 지적 1건,
+          gate.json 에 넘긴 지적과 판정
     """
     caller = FakeCaller(
         {
@@ -490,6 +510,7 @@ def test_review_items_left_at_the_last_rewrite_are_settled_not_sent(settings: Se
             "WRITE": [_draft()],
             "REWRITE": [_draft()],
             "FACTCHECK": [_review_finding(), _review_finding("5월 1일부터")],
+            "FINALIZE": [_final(FINAL_DRAFT, ("f1", "fixed"))],
         }
     )
 
@@ -497,18 +518,151 @@ def test_review_items_left_at_the_last_rewrite_are_settled_not_sent(settings: Se
 
     post = outcome.posts[0]
     gate = json.loads((post.post_dir / "gate.json").read_text(encoding="utf-8"))
+    finalize_prompt = caller.prompts("FINALIZE")[0]
     assert caller.steps().count("REWRITE") == 1
-    assert "이번이 마지막 재작성이다" in caller.prompts("REWRITE")[0]
-    assert (post.status, post.revised_reviews, post.settled_reviews) == ("DRAFTED", 1, 1)
-    assert gate["settled_reviews"][0].startswith("[오해 소지] 도입부: 「5월 1일부터」")
+    assert "이번이 마무리다" not in caller.prompts("REWRITE")[0]
+    assert "이번이 마무리다" in finalize_prompt
+    assert "[f1 · 검토 항목 · misleading] 블록 0: 「5월 1일부터」" in finalize_prompt
+    assert (post.status, post.revised_reviews, post.fixed_findings, post.kept_reviews) == ("DRAFTED", 1, 1, 0)
+    assert _package(outcome).blocks[0].text_lines() == FINAL_DRAFT.blocks[0].text_lines()
+    assert gate["finalize"]["findings"][0].startswith("[f1 · 검토 항목")
+    assert gate["finalize"]["rounds"][0]["decisions"][0]["verdict"] == "fixed"
 
 
-def test_review_rewrite_that_fails_checks_keeps_the_earlier_draft(settings: Settings) -> None:
-    """검토 항목을 고친 재작성이 자동 검사에 걸리면 통과했던 앞 원고로 저장하고 알린다 — 멀쩡한 글을 버리지 않게.
+def test_must_fix_left_after_the_last_rewrite_is_fixed_by_ai_finalize(
+    settings: Settings, db: sqlite3.Connection
+) -> None:
+    """재작성 상한 뒤에도 남은 반드시 고칠 것은 실패가 아니라 AI 마무리가 다듬어 고친다 (D136).
 
-    Given: 첫 원고는 검사 통과 · 검토 항목 1건, 재작성은 금지 표현이 든 원고
+    Given: 재작성 상한 1, 첫 검증 · 재작성 뒤 검증 모두 must_fix 1건, 마무리는 고친 원고
     When: blog write --pick 1
-    Then: DRAFTED, 글 패키지는 첫 원고, 첫 검증의 검토 1건은 타협하고 둠, 알림에 「앞 원고로 저장」
+    Then: 마무리 프롬프트에 「[f1 · 반드시 고칠 것 · overclaim]」, DRAFTED, 키워드 USED
+    """
+    must = FactCheck(
+        findings=[
+            Finding(block_index=0, quote="최대 330만 원", kind="overclaim", severity="must_fix", reason="r", fix="f")
+        ],
+        number_reviews=[],
+        verdict="fail",
+    )
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [must, must],
+            "FINALIZE": [_final(FINAL_DRAFT, ("f1", "fixed"))],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    assert "[f1 · 반드시 고칠 것 · overclaim] 블록 0" in caller.prompts("FINALIZE")[0]
+    assert outcome.posts[0].status == "DRAFTED"
+    assert _keyword_status(db, "근로장려금")[0] == "USED"
+
+
+def test_finalized_draft_failing_checks_is_fixed_again_only_for_those_reasons(settings: Settings) -> None:
+    """마무리 원고는 AI 검증 없이 자동 검사만 다시 보고, 걸리면 그 사유만 넘겨 다시 마무리한다 (D136).
+
+    Given: 남은 검토 1건, 첫 마무리는 금지 표현이 든 원고, 둘째 마무리는 깨끗한 원고
+    When: blog write --pick 1
+    Then: 마무리 2번 — 둘째 프롬프트에는 금지 표현 사유만(지적 id 없음), DRAFTED, 검증은 처음 두 회차뿐,
+          gate.json 마무리 기록 2회차(첫째에 자동 검사 사유), 고친 지적 수는 첫 마무리의 판정
+    """
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [_review_finding(), _review_finding()],
+            "FINALIZE": [_final(BANNED_DRAFT, ("f1", "fixed")), _final(FINAL_DRAFT)],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    second = caller.prompts("FINALIZE")[1]
+    gate = json.loads((post.post_dir / "gate.json").read_text(encoding="utf-8"))
+    assert "1인칭 경험을 지어낸 표현" in second
+    assert "[f1 · " not in second
+    assert caller.steps().count("FACTCHECK") == 2
+    assert (post.status, post.fixed_findings) == ("DRAFTED", 1)
+    assert [bool(round_["problems"]) for round_ in gate["finalize"]["rounds"]] == [True, False]
+
+
+@pytest.mark.parametrize(("passed", "status"), [(True, "DRAFTED"), (False, "SKIPPED")], ids=["passing", "failing"])
+def test_finalize_call_failure_keeps_a_passing_draft(settings: Settings, passed: bool, status: str) -> None:
+    """마무리 호출이 실패하면(한도 · 인증이 아닌 이유) 검사를 통과한 원고는 버리지 않고 그대로 저장한다 —
+    반드시 고칠 것이 남은 원고는 다른 단계의 호출 실패와 같이 SKIPPED (D120 · D136).
+
+    Given: 남은 지적이 검토 항목(passing) 또는 반드시 고칠 것(failing), 마무리는 other 로 재시도까지 모두 실패
+    When: blog write --pick 1
+    Then: passing 이면 DRAFTED · 패키지는 마무리 전 원고 · 알림에 「AI 마무리 호출 실패」, failing 이면 SKIPPED
+    """
+    severity = "should_fix" if passed else "must_fix"
+    finding = Finding(block_index=0, quote="최대 330만 원", kind="misleading", severity=severity, reason="r", fix="f")
+    left = FactCheck(findings=[finding], number_reviews=[], verdict="pass" if passed else "fail")
+    failure = AgentStepError("FINALIZE", FailureKind.OTHER, "응답이 스키마와 맞지 않습니다")
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [left, left],
+            "FINALIZE": [failure] * 3,
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    assert post.status == status
+    if passed:
+        assert _package(outcome).blocks[0].text_lines() == _draft().blocks[0].text_lines()
+        assert any("AI 마무리 호출 실패" in note for note in post.notes)
+
+
+def test_number_dismissed_before_finalize_stays_dismissed(settings: Settings) -> None:
+    """마무리 뒤에는 AI 숫자 판정을 다시 받지 않는다 — 앞 검증이 관용 표현으로 넘긴 숫자는 같은 문맥이면 이어받는다.
+
+    Given: 「24시간」(리서치에 없음 · 검증은 idiom)이 든 원고와 검토 항목 1건, 마무리는 그 문단을 그대로 둔 원고
+    When: blog write --pick 1
+    Then: 마무리 1번으로 DRAFTED — 「24」가 자동 검사 사유로 되살아나지 않는다
+    """
+    draft = _draft("근로장려금은 24시간 언제든 신청할 수 있어요. 최대 330만 원까지 받을 수 있어요.")
+    finding = Finding(block_index=0, quote="언제든", kind="misleading", severity="should_fix", reason="r", fix="f")
+    idiom = NumberReview.model_validate({"id": "n1", "verdict": "idiom", "note": "메모"})
+    review = FactCheck(findings=[finding], number_reviews=[idiom], verdict="pass")
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [draft],
+            "REWRITE": [draft],
+            "FACTCHECK": [review, review],
+            "FINALIZE": [_final(draft, ("f1", "kept"))],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    assert caller.steps().count("FINALIZE") == 1
+    assert (post.status, post.kept_reviews) == ("DRAFTED", 1)
+
+
+def test_review_rewrite_that_fails_checks_goes_back_to_the_earlier_draft_and_finalizes(settings: Settings) -> None:
+    """검토 항목을 고친 재작성이 자동 검사에 걸리면 통과했던 앞 원고로 돌아가 그 원고를 마무리한다 — 멀쩡한 글을
+    버리지 않게 (D120 · D136). 사람에게 알리지 않고 gate.json 에만 남긴다.
+
+    Given: 첫 원고는 검사 통과 · 검토 항목 1건, 재작성은 금지 표현이 든 원고, 마무리는 고친 원고
+    When: blog write --pick 1
+    Then: DRAFTED, 마무리에 넘긴 원고는 첫 원고(금지 표현 없음), gate.json 에 앞 원고로 돌아감, 알림 없음
     """
     caller = FakeCaller(
         {
@@ -517,23 +671,27 @@ def test_review_rewrite_that_fails_checks_keeps_the_earlier_draft(settings: Sett
             "WRITE": [_draft()],
             "REWRITE": [BANNED_DRAFT],
             "FACTCHECK": [_review_finding(), PASS],
+            "FINALIZE": [_final(FINAL_DRAFT, ("f1", "fixed"))],
         }
     )
 
     outcome = _run(settings, caller)
 
     post = outcome.posts[0]
-    assert (post.status, post.rewrites, post.settled_reviews) == ("DRAFTED", 1, 1)
-    assert _package(outcome).blocks[0].text_lines() == _draft().blocks[0].text_lines()
-    assert any("앞 원고로 저장" in note for note in post.notes)
+    gate = json.loads((post.post_dir / "gate.json").read_text(encoding="utf-8"))
+    assert (post.status, post.rewrites) == ("DRAFTED", 1)
+    assert "직접 신청해 보니" not in caller.prompts("FINALIZE")[0]
+    assert gate["finalize"]["from_earlier_draft"] is True
+    assert _package(outcome).blocks[0].text_lines() == FINAL_DRAFT.blocks[0].text_lines()
+    assert not any("앞 원고" in note for note in post.notes)
 
 
 def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> None:
     """첫 원고가 자동 검사에 걸려 재작성할 때 검토 항목도 함께 넘긴다 — 재작성은 그 한 번뿐이다.
 
-    Given: 첫 원고에 금지 표현과 검토 항목 1건, 재작성은 깨끗하지만 검토 항목 1건이 또 나옴
+    Given: 첫 원고에 금지 표현과 검토 항목 1건, 재작성은 깨끗하지만 검토 항목 1건이 또 나옴, 마무리는 f1 을 그대로 둠
     When: blog write --pick 1
-    Then: 재작성 프롬프트에 금지 표현 사유와 검토 항목, 재작성 1번만, DRAFTED, 타협하고 둔 검토 1건
+    Then: 재작성 프롬프트에 금지 표현 사유와 검토 항목, 재작성 1번만, DRAFTED, 그대로 둔 검토 1건
     """
     caller = FakeCaller(
         {
@@ -542,6 +700,7 @@ def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> N
             "WRITE": [BANNED_DRAFT],
             "REWRITE": [_draft()],
             "FACTCHECK": [_review_finding(), _review_finding("5월 1일부터")],
+            "FINALIZE": [_final(_draft(), ("f1", "kept"))],
         }
     )
 
@@ -552,22 +711,23 @@ def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> N
     assert "직접 신청해 보니" in prompt
     assert "[검증 · misleading] 블록 0" in prompt
     assert caller.steps().count("REWRITE") == 1
-    assert (post.status, post.settled_reviews) == ("DRAFTED", 1)
+    assert (post.status, post.kept_reviews) == ("DRAFTED", 1)
 
 
 @pytest.mark.parametrize(
-    ("factchecks", "rewrites", "settled"),
-    [(4, 3, 1), (1, 1, 0)],
+    ("factchecks", "rewrites", "finalized"),
+    [(4, 3, True), (1, 1, False)],
     ids=["never_clean", "clean_after_first"],
 )
 def test_reviews_are_rewritten_until_clean_up_to_three_times(
-    settings_three_rewrites: Settings, factchecks: int, rewrites: int, settled: int
+    settings_three_rewrites: Settings, factchecks: int, rewrites: int, finalized: bool
 ) -> None:
-    """검토 항목이 없어질 때까지 재작성한다 — 운영 상한 3번, 「마지막 재작성」 지시는 마지막 회차에만 (D131).
+    """검토 항목이 없어질 때까지 재작성한다 — 운영 상한 3번, 그래도 남으면 AI 마무리 (D131 · D136).
 
     Given: 재작성 상한 3, 검증이 factchecks 번 연달아 검토 항목 1건을 내고 그다음은 통과
     When: blog write --pick 1
-    Then: 재작성 rewrites 번, 「마지막 재작성」은 3번째 프롬프트에만, 넘긴 검토는 회차를 합친 수, 타협하고 둔 것 settled
+    Then: 재작성 rewrites 번(어느 재작성에도 「마무리」 지시 없음), 넘긴 검토는 회차를 합친 수,
+          마무리는 finalized 일 때만
     """
     caller = FakeCaller(
         {
@@ -576,30 +736,27 @@ def test_reviews_are_rewritten_until_clean_up_to_three_times(
             "WRITE": [_draft()],
             "REWRITE": [_draft()] * rewrites,
             "FACTCHECK": [*([_review_finding()] * factchecks), PASS],
+            "FINALIZE": [_final(_draft(), ("f1", "fixed"))] if finalized else [],
         }
     )
 
     outcome = _run(settings_three_rewrites, caller)
 
     post = outcome.posts[0]
-    finals = ["이번이 마지막 재작성이다" in prompt for prompt in caller.prompts("REWRITE")]
-    assert finals == [number == 3 for number in range(1, rewrites + 1)]
-    assert (post.status, post.rewrites, post.revised_reviews, post.settled_reviews) == (
-        "DRAFTED",
-        rewrites,
-        rewrites,
-        settled,
-    )
+    assert not any("이번이 마무리다" in prompt for prompt in caller.prompts("REWRITE"))
+    assert caller.steps().count("FINALIZE") == int(finalized)
+    assert (post.status, post.rewrites, post.revised_reviews) == ("DRAFTED", rewrites, rewrites)
 
 
-def test_still_failing_after_rewrite_is_gate_failed_and_keyword_skipped(
+def test_still_failing_after_the_last_finalize_is_gate_failed_and_keyword_skipped(
     settings: Settings, db: sqlite3.Connection
 ) -> None:
-    """재작성(설정 1회) 뒤에도 걸리면 GATE_FAILED, 키워드는 SKIPPED — 다음 선정에서 다시 고르지 않게.
+    """AI 마무리를 상한(테스트 설정 2번)까지 해도 자동 검사에 걸리면 GATE_FAILED, 키워드는 SKIPPED — 금지 표현이 든
+    글을 저장하지 않게. 폭주를 막는 상한이고 정상 흐름에서는 생기지 않는다 (D136).
 
-    Given: 첫 초안 · 재작성 모두 금지 표현
+    Given: 첫 초안 · 재작성 · 두 번의 마무리 모두 금지 표현
     When: blog write --pick 1
-    Then: GATE_FAILED, 실패 갈래 quality, 키워드 SKIPPED(사유 있음), 종료 코드 1, gate.json 에 두 회차
+    Then: GATE_FAILED, 실패 갈래 quality, 키워드 SKIPPED(사유 있음), 종료 코드 1, gate.json 에 두 회차 · 마무리 두 번
     """
     caller = FakeCaller(
         {
@@ -608,6 +765,7 @@ def test_still_failing_after_rewrite_is_gate_failed_and_keyword_skipped(
             "WRITE": [BANNED_DRAFT],
             "REWRITE": [BANNED_DRAFT],
             "FACTCHECK": [PASS, PASS],
+            "FINALIZE": [_final(BANNED_DRAFT), _final(BANNED_DRAFT)],
         }
     )
 
@@ -619,6 +777,67 @@ def test_still_failing_after_rewrite_is_gate_failed_and_keyword_skipped(
     assert status == "SKIPPED" and reason is not None
     gate = json.loads((post.post_dir / "gate.json").read_text(encoding="utf-8"))
     assert [round_["passed"] for round_ in gate["rounds"]] == [False, False]
+    assert len(gate["finalize"]["rounds"]) == 2
+
+
+def test_two_factchecks_per_round_are_merged(settings_two_samples: Settings) -> None:
+    """검사 회차마다 AI 검증을 설정 횟수만큼 돌려 지적을 합친다 — 한쪽만 찾은 지적도 재작성 사유 (D135).
+
+    Given: 검증 2번 설정, 첫 회차는 통과 · must_fix 1건, 재작성 뒤 회차는 둘 다 통과
+    When: blog write --pick 1
+    Then: 검증 4번, 재작성 1번(프롬프트에 「[검증 · overclaim]」), DRAFTED, gate.json 첫 회차에 응답 2개
+    """
+    must = FactCheck(
+        findings=[
+            Finding(block_index=0, quote="최대 330만 원", kind="overclaim", severity="must_fix", reason="r", fix="f")
+        ],
+        number_reviews=[],
+        verdict="fail",
+    )
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [PASS, must, PASS, PASS],
+        }
+    )
+
+    outcome = _run(settings_two_samples, caller)
+
+    post = outcome.posts[0]
+    gate = json.loads((post.post_dir / "gate.json").read_text(encoding="utf-8"))
+    assert caller.steps().count("FACTCHECK") == 4
+    assert "[검증 · overclaim] 블록 0" in caller.prompts("REWRITE")[0]
+    assert (post.status, post.rewrites) == ("DRAFTED", 1)
+    assert len(gate["rounds"][0]["factchecks"]) == 2
+
+
+def test_one_failed_factcheck_is_covered_by_the_other(settings_two_samples: Settings) -> None:
+    """검증 한 번이 실패해도(한도 · 인증이 아닌 이유) 나머지 검증으로 판정한다 — 사람에게 경고하지 않고 gate.json 에만.
+
+    Given: 검증 2번 설정, 첫 검증은 other 로 재시도까지 모두 실패, 둘째 검증은 통과
+    When: blog write --pick 1
+    Then: DRAFTED, 알림에 「AI 검증 실패」 없음, gate.json 첫 회차에 실패 1건 · 응답 1개
+    """
+    failure = AgentStepError("FACTCHECK", FailureKind.OTHER, "응답이 스키마와 맞지 않습니다")
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "FACTCHECK": [failure, failure, failure, PASS],
+        }
+    )
+
+    outcome = _run(settings_two_samples, caller)
+
+    post = outcome.posts[0]
+    gate = json.loads((post.post_dir / "gate.json").read_text(encoding="utf-8"))
+    assert post.status == "DRAFTED"
+    assert not any("AI 검증 실패" in note for note in post.notes)
+    assert (len(gate["rounds"][0]["factcheck_errors"]), len(gate["rounds"][0]["factchecks"])) == (1, 1)
 
 
 def test_limit_stops_the_remaining_posts_and_keeps_keyword_new(settings: Settings, db: sqlite3.Connection) -> None:
@@ -803,13 +1022,16 @@ def test_dead_source_is_dropped_before_writing(settings: Settings) -> None:
     assert "s4" in gate["research"][0]["dropped"][0]
 
 
-@pytest.mark.parametrize(("verdict", "status"), [("idiom", "DRAFTED"), ("unsupported", "GATE_FAILED")])
-def test_flagged_number_goes_to_factcheck_and_only_idiom_passes(settings: Settings, verdict: str, status: str) -> None:
-    """리서치에 없는 숫자는 검증 AI 에 id 와 함께 넘어가고, 관용 표현 판정이면 넘어가며 근거 없음이면 실패다.
+@pytest.mark.parametrize("verdict", ["idiom", "unsupported"])
+def test_flagged_number_goes_to_factcheck_and_only_idiom_passes(settings: Settings, verdict: str) -> None:
+    """리서치에 없는 숫자는 검증 AI 에 id 와 함께 넘어가고, 관용 표현 판정이면 넘어가며 근거 없음이면 재작성 ·
+    AI 마무리의 고칠 사유다 — 마무리는 판정 없이 고친다 (D38 · D136).
 
-    Given: 첫 문단에 「24시간」(리서치에 없음)이 든 초안 — 재작성도 같은 초안, 검증은 n1 을 두 번 같은 판정
+    Given: 첫 문단에 「24시간」(리서치에 없음)이 든 초안 — 재작성도 같은 초안, 검증은 n1 을 두 번 같은 판정,
+           마무리는 그 숫자를 뺀 원고
     When: blog write --pick 1
-    Then: 검증 프롬프트에 n1 · 「24」, idiom 이면 DRAFTED(넘긴 숫자 기록), unsupported 면 GATE_FAILED
+    Then: 검증 프롬프트에 n1 · 「24」, idiom 이면 마무리 없이 DRAFTED(넘긴 숫자 기록),
+          unsupported 면 마무리 프롬프트에 「24」 사유 · DRAFTED
     """
     draft = _draft("근로장려금은 24시간 언제든 신청할 수 있어요. 최대 330만 원까지 받을 수 있어요.")
     review = FactCheck(
@@ -824,6 +1046,7 @@ def test_flagged_number_goes_to_factcheck_and_only_idiom_passes(settings: Settin
             "WRITE": [draft],
             "REWRITE": [draft],
             "FACTCHECK": [review, review],
+            "FINALIZE": [_final(_draft())],
         }
     )
 
@@ -831,9 +1054,12 @@ def test_flagged_number_goes_to_factcheck_and_only_idiom_passes(settings: Settin
 
     assert '"id": "n1"' in caller.prompts("FACTCHECK")[0]
     assert '"text": "24"' in caller.prompts("FACTCHECK")[0]
-    assert outcome.posts[0].status == status
+    assert outcome.posts[0].status == "DRAFTED"
     gate = json.loads((outcome.posts[0].post_dir / "gate.json").read_text(encoding="utf-8"))
     assert bool(gate["rounds"][-1]["dismissed_numbers"]) is (verdict == "idiom")
+    finalize_prompts = caller.prompts("FINALIZE")
+    assert len(finalize_prompts) == (verdict == "unsupported")
+    assert all("없는 숫자 「24」" in prompt for prompt in finalize_prompts)
 
 
 def test_manual_keyword_new_to_db_is_added_with_the_fixed_format(settings: Settings, db: sqlite3.Connection) -> None:
@@ -1095,7 +1321,7 @@ def test_chart_uses_collected_series(settings: Settings, db: sqlite3.Connection)
 def test_gate_failed_post_has_no_package(settings: Settings) -> None:
     """검사에 끝내 걸린 글은 패키지를 만들지 않는다 — 임시저장 입력이 생기지 않게.
 
-    Given: 첫 초안 · 재작성 모두 금지 표현
+    Given: 첫 초안 · 재작성 · 두 번의 마무리 모두 금지 표현
     When: blog write --pick 1
     Then: GATE_FAILED, post.json 없음, 그린 것 없음
     """
@@ -1107,6 +1333,7 @@ def test_gate_failed_post_has_no_package(settings: Settings) -> None:
             "WRITE": [BANNED_DRAFT],
             "REWRITE": [BANNED_DRAFT],
             "FACTCHECK": [PASS, PASS],
+            "FINALIZE": [_final(BANNED_DRAFT), _final(BANNED_DRAFT)],
         }
     )
 

@@ -21,6 +21,8 @@ finance = "재테크"
 daily_drafts = 2                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다
 schedule_time = "00:30"                         # launchd 실행 시각 (KST, D113 — 날짜가 바뀌는 00:00 을 피함). 바꾼 뒤 `blog schedule install`
 max_rewrites = 1                                # 검사 · 검토 재작성 횟수 — 운영 설정은 3 (D131), 테스트는 1
+factcheck_samples = 1                           # 검사 회차마다 AI 검증 횟수 — 운영 설정은 2 (D135), 테스트는 1
+finalize_max_rounds = 2                         # AI 마무리 횟수 상한 — 운영 설정은 3 (D136), 테스트는 2
 max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수
 other_max_retries = 2                           # 'other' 실패 재시도 횟수
 backup_weekday = 7                              # 1=월 … 7=일. 이 요일 첫 실행 때 DB 백업
@@ -71,6 +73,13 @@ model = "claude-opus-5-5"
 effort = "xhigh"
 tools = []
 budget_usd = 1.5                                # P11 실측 0.29 ~ 0.32 USD
+max_turns = 5
+
+[agent.steps.finalize]                          # 재작성 상한 뒤 남은 지적을 고치거나 판정해 최종본을 쓴다 (D136)
+model = "claude-opus-5-5"
+effort = "high"
+tools = []
+budget_usd = 2.0
 max_turns = 5
 
 [agent.steps.illustration]

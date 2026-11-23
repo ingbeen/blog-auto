@@ -138,24 +138,25 @@ def test_saved_post_shows_readability_as_count_and_other_notes_in_full(tmp_path:
     assert "한 줄이 61자" not in text
 
 
-@pytest.mark.parametrize(("revised", "settled"), [(3, 1), (0, 0)], ids=["revised_and_settled", "none"])
-def test_reviews_are_shown_only_as_the_revised_count(tmp_path: Path, revised: int, settled: int) -> None:
-    """검토 항목은 사람에게 가지 않는다 — 알림에는 「재작성에 넘긴 검토」 개수만, 타협하고 둔 것은 보이지 않는다 (D131).
+@pytest.mark.parametrize(("revised", "fixed", "kept"), [(3, 2, 1), (0, 0, 0)], ids=["revised_and_finalized", "none"])
+def test_reviews_are_shown_only_as_the_revised_count(tmp_path: Path, revised: int, fixed: int, kept: int) -> None:
+    """검토 항목은 사람에게 가지 않는다 — 알림에는 「재작성에 넘긴 검토」 개수만, AI 마무리가 고치거나 둔 것은
+    보이지 않는다 (D131 · D136).
 
     고쳐졌는지는 다음 AI 검증으로만 알 수 있어 「고쳤다」가 아니라 「넘겼다」로 쓴다.
 
-    Given: 재작성에 넘긴 수 · 타협하고 둔 수가 다른 저장된 글
+    Given: 재작성에 넘긴 수 · AI 마무리가 고친 수 · 그대로 둔 수가 다른 저장된 글
     When: 요약을 만들면
-    Then: 넘긴 수는 0 이 아닐 때만 보이고, 「남은 검토」 · 타협한 수는 어디에도 없다
+    Then: 넘긴 수는 0 이 아닐 때만 보이고, 「남은 검토」 · AI 마무리는 어디에도 없다
     """
     run_dir = tmp_path / "20261120-0030-abcd"
-    post = _post(run_dir, 1, revised_reviews=revised, settled_reviews=settled)
+    post = _post(run_dir, 1, revised_reviews=revised, fixed_findings=fixed, kept_reviews=kept)
 
     text = summary_message(_report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir))
 
     assert ("   재작성에 넘긴 검토 3건" in text) is bool(revised)
     assert "남은 검토" not in text
-    assert "타협" not in text
+    assert "마무리" not in text
 
 
 def test_unsaved_post_gets_the_save_command(tmp_path: Path) -> None:
