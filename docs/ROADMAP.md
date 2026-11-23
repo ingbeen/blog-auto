@@ -51,4 +51,4 @@
 | 08 이후 | 시험 임시저장 글 지우기 — 「[테스트] 08 실험 20261119-083324」 · 「[테스트] 08 시험 패키지 20261119-095338」 (P12) |
 | 09 이전 | 참고할 블로그 목록 정리 |
 | 10 이전 | 텔레그램 봇 토큰·chat id |
-| 12 이전 (D139) | 예약 실행 다시 등록 — `blog schedule install`(plist 를 보고 y, `docs/COMMANDS.md`). `daily_drafts` 2 는 설정에 반영돼 있다 |
+| 12 이전 (D139) | 예약 실행 다시 등록 — `blog schedule install`(plist 를 보고 y, `docs/COMMANDS.md`). 2026-11-23 21:16 등록함(사람의 요청으로 AI 가), `daily_drafts` 2 |
