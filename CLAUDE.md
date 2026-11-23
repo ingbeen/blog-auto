@@ -9,7 +9,7 @@
 ## 세션 시작할 때
 
 1. `docs/ROADMAP.md` — 지금 어느 단계인지
-2. 지금 단계의 프롬프트 (`prompts/claude-code/NN-*.md`)
+2. 진행 중인 단계가 있으면 그 프롬프트 (`prompts/claude-code/NN-*.md`)
 3. `docs/DESIGN.md` 중 해당 절
 
 작업 순서: **계획을 먼저 제시 → 사용자 승인 → 구현 → 테스트 → 문서 갱신**.

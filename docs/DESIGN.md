@@ -11,23 +11,23 @@
 | 주제 선정, 리서치, 글 작성 (`claude -p`) | 네이버 로그인, 캡차·보안 확인 처리 |
 | 검사 게이트, 이미지 생성, 글 조립 | 매매일지·퀀트 글 |
 | 전용 크롬으로 **임시저장** | 사진형 이미지 생성 |
-| 텔레그램 알림, 노출 모니터링, 편수 자동 감속 | 텔레그램으로 조종 |
+| 텔레그램 알림 | 텔레그램으로 조종, 노출 모니터링 · 편수 자동 감속 (D138) |
 
 ## 2. 전체 흐름
 
 ```
 launchd 00:30 ─┐
-blog run ──────┴─▶ [사전 점검] ─▶ [모니터링] ─▶ [트렌드 수집] ─▶ [주제 선정]
-                                     │ 편수 감속          │            │ claude -p 1회
-                                     ▼                    ▼            ▼
-                                  (SQLite) ◀──────────────┘     글마다 반복:
-                                                                [리서치] claude -p
-                                                                [작성]   claude -p (+일러스트)
-                                                                [검사]   → 실패 시 1회 재작성
-                                                                [이미지 렌더] [조립]
-                                                                [임시저장] 전용 크롬 + CDP
-                                                                      │
-                                                         [텔레그램 요약 알림] ─▶ 사람: 검토·발행
+blog run ──────┴─▶ [사전 점검] ─▶ [트렌드 수집] ─▶ [주제 선정]
+                                        │               │ claude -p 1회
+                                        ▼               ▼
+                                     (SQLite)    글마다 반복:
+                                                 [리서치] claude -p
+                                                 [작성]   claude -p (+일러스트)
+                                                 [검사]   → 실패 시 1회 재작성
+                                                 [이미지 렌더] [조립]
+                                                 [임시저장] 전용 크롬 + CDP
+                                                       │
+                                          [텔레그램 요약 알림] ─▶ 사람: 검토·발행
 ```
 
 수동 경로: `blog write --keyword ...` 는 수집을 건너뛰고, 선정 단계를 그 키워드 하나로 돌려 형식 · 검색 의도를 정한 뒤(주제 정책도 이때 본다, D99) 리서치부터 한다. `blog write --pick N` 은 수집된 후보에서 선정 단계가 N편을 고른다. `blog rewrite --post-dir` 는 글 폴더에 남은 선정 · 리서치로 작성부터 다시 한다(§7.9).
@@ -56,7 +56,6 @@ blog-auto/
 │   ├── publisher/            에디터 입력·임시저장·클릭 가드
 │   ├── style/                스타일 추출·분석
 │   ├── notify/               텔레그램(telegram) · 조용한 시간(quiet) · 알림 문구(message)
-│   ├── monitor/              노출 확인, 편수 감속 계산
 │   ├── lock.py               동시 실행 잠금 (run · collect · write · save 공유)
 │   ├── schedule.py           launchd plist 생성 · 등록 · 상태 · 해제
 │   └── run.py                전체 실행 오케스트레이션
@@ -176,7 +175,6 @@ cwd: <repo>/agent
 | 06 수집 | 뉴스 키워드 고르기, 후보 키워드 검토 (§7.1) | 구현 |
 | 07 글 작성 | 선정 · 리서치 · 작성 · 검증 · 일러스트 (§7.2). 기계 검사(§7.3)와 AI 검증(D36)을 함께 돌려 걸린 것을 재작성 단계가 고침. 숫자 대조에 걸린 숫자는 AI 검증이 id 로 판정하고 스크립트는 관용 표현 · 글 구성만 통과로 받음 (D38) | 구현 |
 | 09 스타일 | 추출 · 수치 분석은 기계, `tone.md` 작성은 사람 + 개발 세션의 Claude (§7.7) | 구현 |
-| 11 노출 모니터링 | 노출 확인은 기계. 누락된 글의 제목 · 키워드 패턴을 AI 가 분석할지는 11 계획에서 정한다 | 후보 |
 | 08 임시저장 | 쓰지 않는다 — 누를 요소는 이름표 · 개수로만 찾고 클릭 가드를 거친다 (§7.6) | 쓰지 않음 |
 
 ## 5. 설정
@@ -206,7 +204,7 @@ cwd: <repo>/agent
 | `indicators` | 차트용 지표 시계열(ECOS) — 시리즈 · 기간 · 값 · 단위. 같은 기간은 덮어쓴다 | 06 |
 | `agent_calls` | 에이전트 호출 한 번 — 단계 · 모델 · 비용 · 토큰(`modelUsage` 합, §4.2) · 한도 사용률(`FIVE_HOUR_UTILIZATION` · `SEVEN_DAY_UTILIZATION`, 0 ~ 1, 07 에서 더함) · 실패 갈래 · 원문 경로. `POST_ID` 는 `posts` 보다 먼저 만든 칸이라 외래 키가 없다 | 06 |
 | `keyword_reviews` | AI 후보 검토 판정 이력 — 덧붙이기만 하고, 유효 기간 안의 마지막 판정은 다시 묻지 않고 쓴다 (D95) | 06 |
-| `posts` | 글 한 편 — 실행 · 키워드(외래 키) · 형식 · 검색 의도 · 제목 · 상태와 사유 · 글 폴더(`runs/` 기준) · 저장 / 발행 시각. 상태는 STARTED → RESEARCHED → DRAFTED(패키지 완성) / GATE_FAILED(검사 실패) / SKIPPED(호출 · 이미지 실패) → SAVED(임시저장, `SAVED_AT`) / SAVE_FAILED(입력을 시작한 뒤 저장 실패). 이미 SAVED 인 글을 다시 저장하다 실패하면 SAVED 그대로. STARTED · RESEARCHED 로 남으면 중단된 글. 11 이 PUBLISHED 를 더한다 | 07 · 08 |
+| `posts` | 글 한 편 — 실행 · 키워드(외래 키) · 형식 · 검색 의도 · 제목 · 상태와 사유 · 글 폴더(`runs/` 기준) · 저장 시각. 상태는 STARTED → RESEARCHED → DRAFTED(패키지 완성) / GATE_FAILED(검사 실패) / SKIPPED(호출 · 이미지 실패) → SAVED(임시저장, `SAVED_AT`) / SAVE_FAILED(입력을 시작한 뒤 저장 실패). 이미 SAVED 인 글을 다시 저장하다 실패하면 SAVED 그대로. STARTED · RESEARCHED 로 남으면 중단된 글. 발행은 기록하지 않는다 (D138) | 07 · 08 |
 | `saves` | 임시저장 시도 한 번 — 실행 · 글(DB 에 없는 패키지면 NULL) · 패키지 경로(`runs/` 기준, 밖이면 절대 경로) · 제목 · 시작 / 「저장」 누른 / 끝 시각 · 결과(SAVED · FAILED · DECLINED, NULL 이면 끊김) · 실패 갈래 · 사유 · 저장 전후 글 수 · 화면 폴더. 누른 시각은 누르기 «직전»에 커밋하고 하루 상한은 이 칸으로 센다 (D103). 이어쓰기 팝업이 우리 것인지도 이 기록으로 가른다 (D107) | 08 |
 
 `keyword_snapshots` 칸의 뜻:
@@ -217,21 +215,6 @@ cwd: <repo>/agent
 - `TREND_MULTIPLE`: 검색량 증가율의 배수 값. 사람에게는 `+24%` 로 보인다. NULL = 재지 않음
 - `RAW_JSON`: 검색광고 행 · 데이터랩 일별 비율 · 블로그 total · AI 판정
 - 같은 날 다시 수집하면 **그 날 결과를 통째로 바꾼다** — 이번 실행이 쓰지 않은 그 날 행은 지운다. 한 행도 못 쓴 실행은 지우지 않는다. 지운 행의 원문은 실행 폴더에 있다 (D77)
-
-아직 만들지 않은 테이블 (초안):
-
-```sql
--- 노출 확인 (11)
-CREATE TABLE exposure_checks (
-    ID INTEGER PRIMARY KEY,
-    POST_ID INTEGER NOT NULL REFERENCES posts (ID),
-    CHECKED_ON TEXT NOT NULL,
-    QUERY TEXT NOT NULL,
-    FOUND INTEGER NOT NULL,                    -- 0 / 1
-    RANK INTEGER,
-    UNIQUE (POST_ID, CHECKED_ON, QUERY)
-);
-```
 
 - 백업: `VACUUM INTO` (실행 중에도 일관된 복사본, `blog db backup`). 백업 · 내보내기는 **마이그레이션 없이** 연다 — 스키마를 올리기 전의 사본을 뜰 수 있게(`[실측] 2026-11-18` 백업이 먼저 v3 으로 올렸음). 텍스트 덤프: `iterdump()`
 - 누적 통계 테이블은 만들지 않는다. 필요하면 조회 시점에 계산한다
@@ -490,7 +473,6 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 | `blog save --post-dir PATH [--confirm]` | 글 패키지 하나를 임시저장 — `runs/` 밖의 패키지도 되고(posts 는 건드리지 않음), 이미 SAVED 면 목록에 하나 더 생긴다고 알림. `--confirm` 이면 누르기 직전 대조 요약 · 화면 폴더를 보이고 터미널에서 `y` 를 받아야 누름(D105) |
 | `blog chrome login` | 전용 프로필로 크롬 열기 (사람이 로그인) |
 | `blog style extract / analyze / stickers` | 7.7 — 남의 글 추출(임시 프로필) · 수치 분석 · 내 스티커 패널 확인 |
-| `blog monitor` | 노출 확인만 |
 | `blog notify test` | 알림 시험 한 통 — 지금 무음인지와 그 까닭(날의 종류 · 구간)을 출력 |
 | `blog schedule install / status / remove` | launchd 등록 · 확인 · 해제 (아래). 상태에 문제가 있으면 종료 코드 1 |
 | `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 — 마이그레이션 없이 연다, 없는 DB 는 만들지 않는다 |
@@ -508,13 +490,6 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 - 해제(`remove`)는 `launchctl bootout` **과** `launchctl disable` 둘 다 (하나만 하면 재부팅 후 되살아나거나 반쯤 꺼진 상태가 됨) + plist 삭제. 다시 설치하면 install 이 `enable` 부터 한다
 - 상태는 `launchctl print`(지금 로드됨 — 바깥 칸의 state · runs · last exit code)와 `print-disabled`(재부팅 후)로 따로 보고, plist 의 시각이 설정과 다르면 다시 install 하라고 알린다
 - 잠든 사이 놓친 실행은 launchd 가 깨어날 때 돌린다(`man launchd.plist` — 여러 번 놓쳐도 한 번). 늦은 시작을 막지 않는다 — 알림 머리줄의 시각으로 보인다(D83 · 이 맥은 `pmset` 의 `sleep 0`)
-
-### 7.10 monitor — 노출 모니터링
-
-- 발행된 글 찾기: 블로그 RSS(`https://rss.blog.naver.com/<블로그 ID>.xml`, 최근 50편 — P13)를 읽어 `posts` 와 제목으로 맞춰 `PUBLISHED_URL/AT` 기록
-- 발행 후 `min_age_days`(기본 2)일 ~ `max_age_days`(기본 14)일인 글: 검색 API(블로그)로 제목·키워드 검색 → 내 글 링크가 상위 N 안에 있는지 → `exposure_checks`
-- **실효 편수 = 설정 편수 − 감속**: 최근 `window_days` 동안 확인 글이 `min_samples` 이상이고 누락 비율이 `missing_ratio` 이상이면 1편씩 감속 (최소 1). 저장하지 않고 매 실행 계산
-- 감속이 걸리거나 풀리면 알림
 
 ## 8. 글 패키지 모델
 

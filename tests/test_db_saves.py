@@ -23,7 +23,7 @@ from blog_auto.db.posts import (
 )
 from blog_auto.db.runs import start_run
 from blog_auto.db.saves import attempt_covers, count_clicks_since, finish_save, mark_clicked, start_save
-from blog_auto.db.schema import MIGRATIONS
+from blog_auto.db.schema import MIGRATIONS, SCHEMA_VERSION
 
 NOW = "2026-11-19T10:00:00+09:00"
 
@@ -59,7 +59,7 @@ def test_v3_db_gains_saves_keeping_posts(tmp_path: Path) -> None:
 
     Given: v1 ~ v3 마이그레이션만 돈 DB 에 posts 한 행
     When: connect 하면
-    Then: user_version 4, saves 테이블, posts 행은 남음
+    Then: 현재 버전, saves 테이블, posts 행은 남음
     """
     path = tmp_path / "blog.db"
     old = sqlite3.connect(path, autocommit=True)
@@ -79,7 +79,7 @@ def test_v3_db_gains_saves_keeping_posts(tmp_path: Path) -> None:
     status = opened.execute("SELECT STATUS FROM posts WHERE POST_DIR = 'r/post-01-k1'").fetchone()[0]
     opened.close()
 
-    assert version == 4
+    assert version == SCHEMA_VERSION
     assert "saves" in tables
     assert status == "DRAFTED"
 

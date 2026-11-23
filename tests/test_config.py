@@ -176,7 +176,7 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
             "agent.steps.research.model",
         ),
         ('forbidden_click_pattern = "발행|공개|게시|등록|삭제"', 'forbidden_click_pattern = "발행("', "publisher"),
-        ("missing_ratio = 0.5", "missing_ratio = 1.5", "monitor.missing_ratio"),
+        ("similarity_max = 0.30", "similarity_max = 1.5", "gates.similarity_max"),
         ("length_min = 1500", "length_min = 4000", "writer"),
         ("delay_ms_min = 400", "delay_ms_min = 2000", "browser"),
         ("extract_wait_seconds_min = 10", "extract_wait_seconds_min = 40", "style"),

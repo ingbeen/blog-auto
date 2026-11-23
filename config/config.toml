@@ -242,12 +242,3 @@ enabled = true
 weekday_quiet = ["00:00", "08:00"]              # 이 구간엔 무음 발송
 weekend_quiet = ["00:00", "10:00"]              # 토·일·공휴일
 holidays_country = "KR"
-
-# ---------------------------------------------------------------- 모니터링
-[monitor]
-min_age_days = 2
-max_age_days = 14
-top_n = 30
-window_days = 14
-min_samples = 5
-missing_ratio = 0.5

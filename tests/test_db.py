@@ -95,6 +95,38 @@ def test_v2_db_gains_posts_and_rate_limit_columns_keeping_rows(tmp_path: Path) -
     assert tuple(row) == ("KEYWORD_REVIEW", None, None)
 
 
+def test_v4_db_drops_publish_columns_keeping_posts(tmp_path: Path) -> None:
+    """노출 모니터링을 만들지 않아 posts 의 발행 칸은 쓰는 곳이 없다 — 열 때 칸만 빠지고 글 행은 그대로다 (D138).
+
+    Given: v1 ~ v4 마이그레이션만 돈 DB 에 임시저장한 글 한 행
+    When: connect 하면
+    Then: 현재 버전, posts 에 PUBLISHED_URL · PUBLISHED_AT 이 없고, 그 행의 제목 · 상태 · 저장 시각과 상태 인덱스는 남음
+    """
+    path = tmp_path / "blog.db"
+    old = sqlite3.connect(path, autocommit=True)
+    old.execute("PRAGMA foreign_keys = OFF")
+    for migration in MIGRATIONS[:4]:
+        migration(old)
+    old.execute("PRAGMA user_version = 4")
+    old.execute(
+        "INSERT INTO posts (RUN_ID, KEYWORD_ID, FORMAT, SEARCH_INTENT, TITLE, STATUS, POST_DIR, SAVED_AT, CREATED_AT)"
+        " VALUES (1, 1, 'POLICY', '의도', '제목', 'SAVED', 'r/post-01-k1', '2026-11-23T13:20:06+09:00', '2026-11-23')"
+    )
+    old.close()
+
+    opened = connect(path)
+    version = schema_version(opened)
+    columns = {row[1] for row in opened.execute("PRAGMA table_info(posts)")}
+    row = opened.execute("SELECT TITLE, STATUS, SAVED_AT FROM posts WHERE POST_DIR = 'r/post-01-k1'").fetchone()
+    indexes = {row[1] for row in opened.execute("PRAGMA index_list(posts)")}
+    opened.close()
+
+    assert version == SCHEMA_VERSION
+    assert not {"PUBLISHED_URL", "PUBLISHED_AT"} & columns
+    assert tuple(row) == ("제목", "SAVED", "2026-11-23T13:20:06+09:00")
+    assert "idx_posts_status" in indexes
+
+
 def test_reopening_keeps_data_and_version(tmp_path: Path) -> None:
     """다시 열어도 마이그레이션이 다시 돌지 않아 데이터가 남는다.
 

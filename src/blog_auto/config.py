@@ -304,20 +304,6 @@ class NotifyConfig(_Section):
         return value
 
 
-class MonitorConfig(_Section):
-    min_age_days: NonNegativeInt
-    max_age_days: PositiveInt
-    top_n: PositiveInt
-    window_days: PositiveInt
-    min_samples: PositiveInt
-    missing_ratio: UnitInterval
-
-    @model_validator(mode="after")
-    def _check_age_range(self) -> Self:
-        _require_not_greater(self.min_age_days, self.max_age_days, "min_age_days", "max_age_days")
-        return self
-
-
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         extra="forbid",
@@ -338,7 +324,6 @@ class Settings(BaseSettings):
     browser: BrowserConfig
     publisher: PublisherConfig
     notify: NotifyConfig
-    monitor: MonitorConfig
 
     # .env 의 비밀값 — 비어 있으면 None. 쓰는 단계가 그때 있는지 확인함
     naver_client_id: SecretStr | None = None

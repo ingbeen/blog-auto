@@ -168,6 +168,13 @@ _V4_STATEMENTS = (
 )
 
 
+_V5_STATEMENTS = (
+    # 발행 칸 — 노출 모니터링을 만들지 않아 쓰는 곳이 없음 (D138)
+    "ALTER TABLE posts DROP COLUMN PUBLISHED_URL",
+    "ALTER TABLE posts DROP COLUMN PUBLISHED_AT",
+)
+
+
 def _migrate_to_v1(connection: sqlite3.Connection) -> None:
     for statement in _V1_STATEMENTS:
         connection.execute(statement)
@@ -188,10 +195,16 @@ def _migrate_to_v4(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def _migrate_to_v5(connection: sqlite3.Connection) -> None:
+    for statement in _V5_STATEMENTS:
+        connection.execute(statement)
+
+
 MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v1,
     _migrate_to_v2,
     _migrate_to_v3,
     _migrate_to_v4,
+    _migrate_to_v5,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
