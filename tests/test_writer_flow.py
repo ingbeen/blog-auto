@@ -1423,3 +1423,89 @@ def test_rewrite_needs_the_saved_research(settings: Settings) -> None:
 
     with pytest.raises(RewriteSourceError, match="research.json"):
         load_rewrite_source(post_dir, settings.paths.runs_dir)
+
+
+LIMIT_ERROR = AgentStepError("FACTCHECK", FailureKind.LIMIT, "You've hit your session limit")
+
+
+def _stopped_post(settings: Settings, responses: dict[str, list[Response]]) -> Path:
+    """선정 · 리서치 뒤 한도로 멈춘 글 — 조립 전이라 post.json 이 없다."""
+    outcome = _run(settings, FakeCaller({"SELECT": [_select("c1")], "RESEARCH": [_research()], **responses}))
+    post = outcome.posts[0]
+    assert (post.status, post.failure) == ("SKIPPED", FailureKind.LIMIT)
+    assert not (post.post_dir / "post.json").exists()
+    return post.post_dir
+
+
+def test_rewrite_of_a_post_stopped_before_assembly_takes_the_topic_from_the_run_selection(settings: Settings) -> None:
+    """조립 전에 멈춘 글도 남은 리서치로 다시 쓴다 — 키워드 · 형식 · 검색 의도는 그 실행의 select.json 에서 (D141).
+
+    Given: 작성 뒤 첫 검증이 한도로 멈춘 글 폴더(post.json 없음)
+    When: 그 글 폴더로 다시 쓰면
+    Then: 호출은 작성 → 검증뿐, 새 글은 DRAFTED, 키워드 · 검색 의도는 원래 선정의 것
+    """
+    source = load_rewrite_source(
+        _stopped_post(settings, {"WRITE": [_draft()], "FACTCHECK": [LIMIT_ERROR]}), settings.paths.runs_dir
+    )
+    caller = FakeCaller({"WRITE": [_draft()], "FACTCHECK": [PASS]})
+
+    outcome = _rewrite(settings, source, caller)
+
+    post = outcome.posts[0]
+    assert caller.steps() == ["WRITE", "FACTCHECK"]
+    assert post.status == "DRAFTED"
+    assert (post.keyword, _package(outcome).search_intent) == ("근로장려금", "c1 신청 방법")
+
+
+def test_keep_draft_of_a_stopped_post_starts_from_its_last_draft(settings: Settings) -> None:
+    """조립 전에 멈춘 글의 --keep-draft 는 흐름이 남긴 마지막 원고에서 출발한다 — 첫 원고가 아니라 재작성본 (D141).
+
+    Given: 금지 표현 원고 → 재작성 1번 → 그 재작성본의 검증이 한도로 멈춘 글 폴더 (draft.json · draft-rewrite-1.json)
+    When: 그 글 폴더로 원고를 둔 채 다시 쓰면
+    Then: 호출은 검증 하나뿐, 새 글 패키지의 블록 글자가 재작성본과 같다
+    """
+    post_dir = _stopped_post(
+        settings, {"WRITE": [BANNED_DRAFT], "FACTCHECK": [PASS, LIMIT_ERROR], "REWRITE": [_draft()]}
+    )
+    source = load_rewrite_source(post_dir, settings.paths.runs_dir)
+    caller = FakeCaller({"FACTCHECK": [PASS]})
+
+    outcome = _rewrite(settings, source, caller, keep_draft=True)
+
+    assert caller.steps() == ["FACTCHECK"]
+    assert [block.text_lines() for block in _package(outcome).blocks] == [
+        block.text_lines() for block in _draft().blocks
+    ]
+
+
+def test_rewrite_of_a_stopped_post_refuses_a_folder_that_does_not_match_the_selection(settings: Settings) -> None:
+    """경계: 글 폴더 이름의 키워드 ID 가 그 번호의 선정과 다르면 다른 글의 선정을 쓰지 않고 거부한다.
+
+    Given: 조립 전에 멈춘 글 폴더의 이름을 다른 키워드 ID(k999)로 바꿈
+    When: 다시 쓸 글로 읽으면
+    Then: RewriteSourceError 에 select.json
+    """
+    post_dir = _stopped_post(settings, {"WRITE": [_draft()], "FACTCHECK": [LIMIT_ERROR]})
+    renamed = post_dir.rename(post_dir.with_name("post-01-k999"))
+
+    with pytest.raises(RewriteSourceError, match="select.json"):
+        load_rewrite_source(renamed, settings.paths.runs_dir)
+
+
+def test_keep_draft_needs_a_draft(settings: Settings) -> None:
+    """경계: 작성 전에 멈춘 글은 원고가 없어 --keep-draft 로 다시 쓸 수 없다 — 실행 기록을 만들기 전에 거부한다.
+
+    Given: 리서치 뒤 작성이 한도로 멈춘 글 폴더 (research.json 만)
+    When: 원고를 둔 채 다시 쓰면
+    Then: RewriteSourceError 에 「원고」, 부른 단계 없음
+    """
+    source = load_rewrite_source(
+        _stopped_post(settings, {"WRITE": [AgentStepError("WRITE", FailureKind.LIMIT, "limit")]}),
+        settings.paths.runs_dir,
+    )
+    caller = FakeCaller({})
+
+    with pytest.raises(RewriteSourceError, match="원고"):
+        _rewrite(settings, source, caller, keep_draft=True)
+
+    assert caller.steps() == []

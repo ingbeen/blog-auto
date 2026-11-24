@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 import httpx
 
+from blog_auto.agent.accounts import AccountError, account_tokens
 from blog_auto.agent.billing_guard import BillingGuardError, ensure_no_api_key
 from blog_auto.browser.chrome import quit_running
 from blog_auto.clock import iso, now_kst
@@ -112,9 +113,15 @@ def _preflight(settings: Settings, request: RunRequest, environ: Mapping[str, st
         ensure_no_api_key(environ)
     except BillingGuardError as exc:
         return str(exc)
-    status, detail = check_key_file(settings.agent.token_file)
-    if status is not Status.OK:
-        return f"Claude 키 파일 — {detail}"
+    if settings.agent.accounts:
+        try:
+            account_tokens(settings.agent.token_file, settings.agent.accounts)
+        except AccountError as exc:
+            return f"Claude 계정 — {exc}"
+    else:
+        status, detail = check_key_file(settings.agent.token_file)
+        if status is not Status.OK:
+            return f"Claude 키 파일 — {detail}"
     if request.trigger == "SCHEDULE" and settings.run.daily_drafts == 0:
         return (
             "설정의 daily_drafts 가 0 이라 예약 실행을 하지 않습니다"

@@ -34,7 +34,7 @@ EXPECTED_AUTH_METHOD = "oauth_token"
 STRUCTURED_OUTPUT_TOOL = "StructuredOutput"
 
 
-class _Ack(BaseModel):
+class ProbeAck(BaseModel):
     ok: bool
 
 
@@ -71,7 +71,7 @@ def probe_isolation(
             agent,
             step,
             claude_path=launch.claude_path,
-            schema=_Ack.model_json_schema(),
+            schema=ProbeAck.model_json_schema(),
             session_id=uuid.uuid4(),
         )
         run = runner(args, env=launch.env, stdin=PROBE_PROMPT, cwd=agent.cwd, timeout_seconds=PROBE_TIMEOUT_SECONDS)

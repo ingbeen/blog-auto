@@ -314,6 +314,78 @@ def test_usage_block_sums_cost_and_shows_first_and_last_rates(tmp_path: Path) ->
     ]
 
 
+def _call(post_id: int | None, step: str, account: str, five: float, seven: float, **fields: object) -> AgentCallUsage:
+    values: dict[str, object] = {
+        "post_id": post_id,
+        "step": step,
+        "model": "m",
+        "effort": "high",
+        "cost_usd": 0.1,
+        "elapsed_seconds": 1.0,
+        "five_hour_utilization": five,
+        "seven_day_utilization": seven,
+        "failure_kind": None,
+        "account": account,
+    }
+    values.update(fields)
+    return AgentCallUsage(**values)  # type: ignore[arg-type]
+
+
+def test_rates_are_shown_per_account_in_the_order_first_used(tmp_path: Path) -> None:
+    """계정을 바꿔 부른 실행은 계정마다 처음 → 끝 — 계정이 섞인 한 줄은 뜻이 없다 (D140).
+
+    Given: 수집 · 1편은 dbzoqltm3(5시간 0 → 26% · 7일 27 → 28%), 2편은 dbzoqltm1(0 → 5% · 41 → 42%)
+    When: 요약을 만들면
+    Then: 한도 사용률 묶음에 쓴 차례대로 계정 이름 줄과 그 아래 5시간 · 7일
+    """
+    run_dir = tmp_path / "20261125-0030-abcd"
+    posts = [_post(run_dir, 1), _post(run_dir, 2)]
+    usage = [
+        _call(None, "USAGE_CHECK", "dbzoqltm3", 0.0, 0.27),
+        _call(1, "RESEARCH", "dbzoqltm3", 0.26, 0.28),
+        _call(2, "USAGE_CHECK", "dbzoqltm1", 0.0, 0.41),
+        _call(2, "RESEARCH", "dbzoqltm1", 0.05, 0.42),
+    ]
+    saves = [SaveOutcome(post.post_dir, post.title or "", "SAVED") for post in posts]
+
+    lines = summary_message(_report(_write(run_dir, posts, saves), run_dir, usage=usage)).splitlines()
+
+    start = lines.index("한도 사용률 (계정 전체 · 이 실행 처음 → 끝)")
+    assert lines[start + 1 : start + 7] == [
+        "   dbzoqltm3",
+        "      5시간 0% → 26%",
+        "      7일 27% → 28%",
+        "   dbzoqltm1",
+        "      5시간 0% → 5%",
+        "      7일 41% → 42%",
+    ]
+
+
+def test_post_block_names_the_accounts_that_wrote_it(tmp_path: Path) -> None:
+    """글 묶음에 그 글을 쓴 계정 — 도중에 바꿨으면 차례대로, 재기만 하고 쓰지 않은 계정은 빼고 (D140).
+
+    Given: 1편이 dbzoqltm3 에서 작성을 거부당한 뒤 dbzoqltm5(여유 없음 — 재기만)를 건너 dbzoqltm1 에서 이어 씀
+    When: 요약을 만들면
+    Then: 카테고리 줄 바로 아래 「계정: dbzoqltm3 → dbzoqltm1」
+    """
+    run_dir = tmp_path / "20261125-0030-abcd"
+    post = _post(run_dir, 1)
+    usage = [
+        _call(1, "RESEARCH", "dbzoqltm3", 0.3, 0.3),
+        _call(1, "WRITE", "dbzoqltm3", 1.02, 0.3, failure_kind="limit"),
+        _call(1, "USAGE_CHECK", "dbzoqltm5", 0.7, 0.6),
+        _call(1, "USAGE_CHECK", "dbzoqltm1", 0.0, 0.4),
+        _call(1, "WRITE", "dbzoqltm1", 0.0, 0.4),
+    ]
+
+    lines = summary_message(
+        _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir, usage=usage)
+    ).splitlines()
+
+    start = lines.index("1. 제목 1")
+    assert lines[start + 2] == "   계정: dbzoqltm3 → dbzoqltm1"
+
+
 def test_usage_block_without_any_call(tmp_path: Path) -> None:
     """경계: AI 호출이 하나도 없으면 비용 0 · 호출 0번 · 사용률은 「-」.
 

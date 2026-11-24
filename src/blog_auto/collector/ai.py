@@ -15,8 +15,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from blog_auto.agent.calls import AgentCaller
 from blog_auto.agent.invoke import Runner, run_subprocess
+from blog_auto.agent.pool import step_caller
 from blog_auto.agent.prompts import render_prompt, topic_policy
 from blog_auto.config import AgentConfig, Topic
 from blog_auto.runlog import RunLog
@@ -191,11 +191,11 @@ class ClaudeKeywordAgent:
     ) -> None:
         self._agent = agent
         self._raw_dir = run_log.run_dir / "raw" / "agent"
-        self._caller = AgentCaller(
-            agent=agent,
+        self._caller = step_caller(
+            agent,
             connection=connection,
             run_id=run_id,
-            runs_dir=run_log.runs_dir,
+            run_log=run_log,
             environ=environ,
             known_secrets=known_secrets,
             now=now,

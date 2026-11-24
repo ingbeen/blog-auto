@@ -7,6 +7,7 @@
 import os
 import re
 import stat
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,6 +72,11 @@ def account_token(token_file: Path, name: str) -> Path:
     if mode != TOKEN_FILE_MODE:
         raise AccountError(f"토큰 파일 권한이 {mode:o} 입니다: {path} → chmod 600 {path}")
     return path
+
+
+def account_tokens(token_file: Path, names: Sequence[str]) -> list[tuple[str, Path]]:
+    """설정의 계정 우선순위마다 토큰 파일 — 하나라도 쓸 수 없으면 AccountError (D140)."""
+    return [(name, account_token(token_file, name)) for name in names]
 
 
 def use_account(token_file: Path, name: str) -> Path:

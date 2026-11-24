@@ -219,7 +219,7 @@ def collect() -> None:
         settings = load_settings()
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_collect(settings, trigger_type="MANUAL")
-    except (ConfigError, DatabaseError, LockError) as exc:
+    except (ConfigError, DatabaseError, LockError, AccountError) as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
     if outcome.summary is not None:
@@ -297,7 +297,7 @@ def write(
         settings = load_settings()
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_write(settings, request, trigger_type="MANUAL")
-    except (ConfigError, DatabaseError, LockError) as exc:
+    except (ConfigError, DatabaseError, LockError, AccountError) as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
     _print_write(console, outcome)
@@ -306,16 +306,26 @@ def write(
 
 @app.command()
 def rewrite(
-    post_dir: Annotated[Path, typer.Option("--post-dir", help="다시 쓸 글 폴더 — post.json · research.json 이 있음")],
+    post_dir: Annotated[
+        Path,
+        typer.Option(
+            "--post-dir", help="다시 쓸 글 폴더 — research.json 과 post.json(조립 전에 멈춘 글은 실행의 select.json)"
+        ),
+    ],
     tone: Annotated[str | None, typer.Option(help="말투 팩 이름 — style_packs/<이름>/ (없으면 설정값)")] = None,
     no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않고 글 패키지만 만든다")] = False,
     keep_draft: Annotated[
-        bool, typer.Option("--keep-draft", help="저장된 원고에서 출발 — 작성 없이 검증 · 검토 재작성만 (D131)")
+        bool,
+        typer.Option(
+            "--keep-draft",
+            help="저장된 원고에서 출발 — 작성 없이 검증 · 검토 재작성만 (D131). 조립 전에 멈춘 글은 마지막 원고 (D141)",
+        ),
     ] = False,
 ) -> None:
     """글 폴더에 남은 선정 · 리서치로 작성부터 다시 하고, 다 쓴 뒤 임시저장한다 (--no-save 면 저장 안 함).
 
-    리서치를 다시 하지 않아 사용량을 아낀다 — 말투 · 구성을 다시 볼 때. 결과는 새 실행 폴더에 남는다.
+    리서치를 다시 하지 않아 사용량을 아낀다 — 말투 · 구성을 다시 볼 때, 한도로 멈춘 글을 이어 쓸 때.
+    결과는 새 실행 폴더에 남는다.
     """
     console = Console()
     try:
@@ -323,7 +333,7 @@ def rewrite(
         source = load_rewrite_source(post_dir, settings.paths.runs_dir)
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_rewrite(settings, source, tone=tone, save=not no_save, keep_draft=keep_draft)
-    except (ConfigError, RewriteSourceError, DatabaseError, LockError) as exc:
+    except (ConfigError, RewriteSourceError, DatabaseError, LockError, AccountError) as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
     _print_write(console, outcome)
@@ -364,12 +374,13 @@ def _print_write(console: Console, outcome: WriteOutcome) -> None:
         for item in post.notes:
             console.print(Text(f"  [알림] {item}"))
     numbers = {post.post_id: post.number for post in outcome.posts}
-    usage = Table("글", "단계", "모델 · effort", "비용(USD)", "시간(초)", "5시간 · 7일 사용률", "실패")
+    usage = Table("글", "단계", "계정", "모델 · effort", "비용(USD)", "시간(초)", "5시간 · 7일 사용률", "실패")
     for call in outcome.usage:
         rates = " · ".join(_percent(value) for value in (call.five_hour_utilization, call.seven_day_utilization))
         cells = (
             "-" if call.post_id is None else str(numbers.get(call.post_id, call.post_id)),
             call.step,
+            call.account or "-",
             f"{call.model} · {call.effort}",
             "-" if call.cost_usd is None else f"{call.cost_usd:.4f}",
             "-" if call.elapsed_seconds is None else f"{call.elapsed_seconds:.0f}",

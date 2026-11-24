@@ -127,6 +127,34 @@ def test_v4_db_drops_publish_columns_keeping_posts(tmp_path: Path) -> None:
     assert "idx_posts_status" in indexes
 
 
+def test_v5_db_gains_the_account_column_keeping_calls(tmp_path: Path) -> None:
+    """실행이 계정을 고르면서 호출마다 계정을 남긴다 — 열 때 칸이 생기고, 그 전 호출 행은 계정 모름(NULL) (D140).
+
+    Given: v1 ~ v5 마이그레이션만 돈 DB 에 호출 한 행
+    When: connect 하면
+    Then: 현재 버전, agent_calls 에 ACCOUNT 칸, 그 행은 남고 ACCOUNT 는 NULL
+    """
+    path = tmp_path / "blog.db"
+    old = sqlite3.connect(path, autocommit=True)
+    old.execute("PRAGMA foreign_keys = OFF")
+    for migration in MIGRATIONS[:5]:
+        migration(old)
+    old.execute("PRAGMA user_version = 5")
+    old.execute(
+        "INSERT INTO agent_calls (RUN_ID, STEP, SESSION_ID, MODEL, EFFORT, CREATED_AT)"
+        " VALUES (1, 'SELECT', 's1', 'claude-opus-5-5', 'high', '2026-11-24T00:32:54+09:00')"
+    )
+    old.close()
+
+    opened = connect(path)
+    version = schema_version(opened)
+    row = opened.execute("SELECT STEP, ACCOUNT FROM agent_calls WHERE SESSION_ID = 's1'").fetchone()
+    opened.close()
+
+    assert version == SCHEMA_VERSION
+    assert tuple(row) == ("SELECT", None)
+
+
 def test_reopening_keeps_data_and_version(tmp_path: Path) -> None:
     """다시 열어도 마이그레이션이 다시 돌지 않아 데이터가 남는다.
 

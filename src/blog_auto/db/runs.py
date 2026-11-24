@@ -93,14 +93,15 @@ class AgentCallRecord:
     failure_kind: str | None  # None = 성공
     raw_path: str | None
     created_at: str
+    account: str | None = None  # 부른 Claude 계정 이름 — None = 모름 (D140)
 
 
 def record_agent_call(connection: sqlite3.Connection, run_id: int | None, record: AgentCallRecord) -> None:
     connection.execute(
         "INSERT INTO agent_calls (RUN_ID, POST_ID, STEP, SESSION_ID, MODEL, EFFORT, COST_USD, INPUT_TOKENS,"
         " OUTPUT_TOKENS, CACHE_CREATION_TOKENS, CACHE_READ_TOKENS, ELAPSED_SECONDS, FIVE_HOUR_UTILIZATION,"
-        " SEVEN_DAY_UTILIZATION, FAILURE_KIND, RAW_PATH, CREATED_AT)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " SEVEN_DAY_UTILIZATION, FAILURE_KIND, RAW_PATH, CREATED_AT, ACCOUNT)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run_id,
             record.post_id,
@@ -119,6 +120,7 @@ def record_agent_call(connection: sqlite3.Connection, run_id: int | None, record
             record.failure_kind,
             record.raw_path,
             record.created_at,
+            record.account,
         ),
     )
 
@@ -140,13 +142,14 @@ class AgentCallUsage:
     five_hour_utilization: float | None
     seven_day_utilization: float | None
     failure_kind: str | None
+    account: str | None = None
 
 
 def run_agent_calls(connection: sqlite3.Connection, run_id: int) -> list[AgentCallUsage]:
     """실행 하나의 에이전트 호출 — 부른 순서대로."""
     rows = connection.execute(
         "SELECT POST_ID, STEP, MODEL, EFFORT, COST_USD, ELAPSED_SECONDS, FIVE_HOUR_UTILIZATION, SEVEN_DAY_UTILIZATION,"
-        " FAILURE_KIND FROM agent_calls WHERE RUN_ID = ? ORDER BY ID",
+        " FAILURE_KIND, ACCOUNT FROM agent_calls WHERE RUN_ID = ? ORDER BY ID",
         (run_id,),
     ).fetchall()
     return [
@@ -160,6 +163,7 @@ def run_agent_calls(connection: sqlite3.Connection, run_id: int) -> list[AgentCa
             five_hour_utilization=row["FIVE_HOUR_UTILIZATION"],
             seven_day_utilization=row["SEVEN_DAY_UTILIZATION"],
             failure_kind=row["FAILURE_KIND"],
+            account=row["ACCOUNT"],
         )
         for row in rows
     ]

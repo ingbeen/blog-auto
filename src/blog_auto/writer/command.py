@@ -16,8 +16,9 @@ from typing import Any
 
 import httpx
 
-from blog_auto.agent.calls import AgentCaller, AgentStepError
+from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
+from blog_auto.agent.pool import step_caller
 from blog_auto.agent.prompts import render_prompt, topic_policy
 from blog_auto.clock import iso, now_kst
 from blog_auto.config import Settings, Topic
@@ -412,11 +413,11 @@ def _saves_summary(report: SaveReport) -> dict[str, Any]:
 
 def claude_caller(settings: Settings) -> CallerFactory:
     def build(connection: sqlite3.Connection, run_id: int, run_log: RunLog) -> StepCaller:
-        return AgentCaller(
-            agent=settings.agent,
+        return step_caller(
+            settings.agent,
             connection=connection,
             run_id=run_id,
-            runs_dir=run_log.runs_dir,
+            run_log=run_log,
             environ=os.environ,
             known_secrets=settings.secret_values(),
             now=now_kst,

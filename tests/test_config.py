@@ -187,6 +187,9 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         ("news_phrase_top_n = 20", "news_phrase_top_n = 50", "collector"),
         ('weekday_quiet = ["00:00", "08:00"]', 'weekday_quiet = ["22:00", "08:00"]', "notify.weekday_quiet"),
         ('weekend_quiet = ["00:00", "10:00"]', 'weekend_quiet = ["10:00", "10:00"]', "notify.weekend_quiet"),
+        ("accounts = []", 'accounts = ["dbzoqltm3", "../keys"]', "agent.accounts"),
+        ("accounts = []", 'accounts = ["dbzoqltm3", "dbzoqltm3"]', "agent.accounts"),
+        ("start_five_hour_max = 0.5", "start_five_hour_max = 50", "agent.start_five_hour_max"),
     ],
 )
 def test_invalid_value_is_rejected_with_location(

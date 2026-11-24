@@ -24,6 +24,8 @@ from pydantic import (
 from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
+from blog_auto.agent.accounts import ACCOUNT_NAME
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_FILE = REPO_ROOT / "config" / "config.toml"
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
@@ -129,11 +131,26 @@ class AgentConfig(_Section):
     claude_bin: str
     config_dir: RepoPath
     token_file: RepoPath
+    # 실행이 고르는 계정의 우선순위 — 비면 키 파일 계정 하나로만 (D140)
+    accounts: tuple[str, ...]
+    start_five_hour_max: UnitInterval
+    start_seven_day_max: UnitInterval
     cwd: RepoPath
     system_prompt_file: RepoPath
     system_prompt_mode: Literal["append", "replace"]
     timeout_seconds: PositiveInt
     steps: AgentStepsConfig
+
+    @field_validator("accounts")
+    @classmethod
+    def _check_accounts(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        wrong = [name for name in value if not ACCOUNT_NAME.fullmatch(name)]
+        if wrong:
+            raise ValueError(f"계정 이름은 영문 소문자 · 숫자 · - 로 32자까지입니다: {', '.join(wrong)}")
+        repeated = sorted({name for name in value if value.count(name) > 1})
+        if repeated:
+            raise ValueError(f"같은 계정이 두 번 있습니다: {', '.join(repeated)}")
+        return value
 
 
 class CollectorLimitsConfig(_Section):

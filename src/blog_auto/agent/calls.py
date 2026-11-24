@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from blog_auto.agent.failures import FailureKind
-from blog_auto.agent.invoke import AgentRequest, Runner, invoke, run_subprocess
+from blog_auto.agent.invoke import AgentRequest, RateLimit, Runner, invoke, run_subprocess
 from blog_auto.clock import iso
 from blog_auto.config import AgentConfig, StepConfig
 from blog_auto.db.runs import AgentCallRecord, record_agent_call
@@ -39,7 +39,9 @@ class AgentCaller:
         known_secrets: Sequence[str],
         now: Callable[[], datetime],
         runner: Runner = run_subprocess,
+        account: str | None = None,
     ) -> None:
+        """account — agent.token_file 이 누구의 토큰인지, agent_calls 에 남길 계정 이름 (None = 모름)."""
         self._agent = agent
         self._connection = connection
         self._run_id = run_id
@@ -48,6 +50,9 @@ class AgentCaller:
         self._secrets = tuple(known_secrets)
         self._now = now
         self._runner = runner
+        self._account = account
+        # 마지막 호출이 받은 사용률 — 실패한 호출도 (거부돼도 온다, D129)
+        self.last_rate_limit: RateLimit | None = None
 
     def call[T: BaseModel](
         self,
@@ -76,6 +81,7 @@ class AgentCaller:
         )
         tokens = _token_counts(result.model_usage, result.usage)
         rate_limit = result.rate_limit
+        self.last_rate_limit = rate_limit
         record_agent_call(
             self._connection,
             self._run_id,
@@ -96,6 +102,7 @@ class AgentCaller:
                 failure_kind=None if result.failure is None else result.failure.value,
                 raw_path=raw_path.relative_to(self._runs_dir).as_posix(),
                 created_at=iso(self._now()),
+                account=self._account,
             ),
         )
         if result.output is None:

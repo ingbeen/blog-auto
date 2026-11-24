@@ -47,7 +47,7 @@ blog-auto/
 │   ├── masking.py            비밀값 마스킹 (§10)
 │   ├── models.py             공용 데이터 모델 (글 패키지 등) — JSON 스키마의 원천
 │   ├── db/                   SQLite 연결·스키마·백업·내보내기
-│   ├── agent/                `claude -p` 호출, 과금 가드, 실패 분류, 사용량 기록, 격리 점검
+│   ├── agent/                `claude -p` 호출, 과금 가드, 실패 분류, 사용량 기록, 격리 점검, 계정 전환 · 고르기
 │   ├── collector/            네이버 검색광고·데이터랩·검색 API, ECOS, 점수화
 │   ├── writer/               선정·리서치·작성·일러스트 단계, 조립
 │   ├── gates/                검사 (값을 받아 사유를 돌려준다. 파일을 쓰지 않는다)
@@ -122,7 +122,7 @@ cwd: <repo>/agent
 | `PATH` | 최소 경로 (claude 실행 파일 위치 포함) |
 | `HOME` | 사용자 홈 |
 | `CLAUDE_CONFIG_DIR` | `~/.blog-auto/claude-home` |
-| `CLAUDE_CODE_OAUTH_TOKEN` | 키 파일에서 실행 시점에 읽은 값 |
+| `CLAUDE_CODE_OAUTH_TOKEN` | 그 호출의 계정 토큰 파일(§4.6)에서 호출 시점에 읽은 값 — 계정 우선순위가 비면 키 파일 |
 | `DISABLE_AUTOUPDATER` | `1` (실행 중 업데이트 방지) |
 | `TZ` | `Asia/Seoul` |
 | `LANG` | `ko_KR.UTF-8` |
@@ -144,7 +144,8 @@ cwd: <repo>/agent
 - 실패해도 stdout 에 응답이 있으면 쓴 비용을 기록한다
 - 원문은 실행 폴더에 항상 저장한다
 - **한도 사용률**(5시간 · 7일)은 `--output-format stream-json` 의 `rate_limit_event` 에만 있다(`json` 출력에는 없음) — 그래서 모든 호출을 stream-json 으로 받고, 마지막 이벤트의 `unifiedWindows.five_hour` · `seven_day` 의 `utilization`(0 ~ 1)을 `agent_calls` 에 남긴다. 읽지 못한 값은 NULL. 값은 호출 도중에 와서 그 호출이 쓴 양이 다 들어가지 않는다 — 호출별 사용량은 다음에 읽은 값과의 차이로 본다 (근거 `docs/POC.md` P11)
-- 단계 호출 기록(`agent_calls` 한 행 · 원문 · 토큰 합계)은 `agent/calls.py` 의 `AgentCaller` 하나가 맡는다 — 수집(06)과 글 작성(07)이 같은 기록을 쓴다. 원문 폴더는 부르는 쪽이 정하고(수집 `raw/agent/`, 글 `post-NN-k<ID>/raw/`), `runs/` 밖이면 부르기 전에 거부한다
+- 단계 호출 기록(`agent_calls` 한 행 · 원문 · 토큰 합계 · 부른 계정)은 `agent/calls.py` 의 `AgentCaller` 하나가 맡는다 — 수집(06)과 글 작성(07)이 같은 기록을 쓴다. 원문 폴더는 부르는 쪽이 정하고(수집 `raw/agent/`, 글 `post-NN-k<ID>/raw/`), `runs/` 밖이면 부르기 전에 거부한다
+- 수집 · 작성이 부르는 쪽은 `agent/pool.py` 의 `step_caller` 가 만든다 — 계정 우선순위가 있으면 계정을 고르는 쪽(§4.6), 없으면 키 파일 계정 하나의 `AgentCaller`
 
 ### 4.3 격리 검증 (`blog doctor` 의 「Claude 인증·격리」, `agent.isolation`)
 
@@ -177,11 +178,25 @@ cwd: <repo>/agent
 | 09 스타일 | 추출 · 수치 분석은 기계, `tone.md` 작성은 사람 + 개발 세션의 Claude (§7.7) | 구현 |
 | 08 임시저장 | 쓰지 않는다 — 누를 요소는 이름표 · 개수로만 찾고 클릭 가드를 거친다 (§7.6) | 쓰지 않음 |
 
+### 4.6 계정 고르기 (D140, `agent/pool.py`)
+
+설정 `[agent] accounts` 의 우선순위대로, 한도 사용률이 여유 기준(`start_five_hour_max` · `start_seven_day_max`) 안인 계정으로 부른다. 비면 키 파일 계정 하나로만 부르고 재지 않는다.
+
+- **고르는 때** — 실행의 첫 호출과 글마다 첫 호출 전(`post_id` 가 바뀔 때). 같은 글 안에서는 다시 고르지 않는다 — 글 도중의 기준 초과는 아래 「거부되면」이 맡는다
+- **고르는 법** — 우선순위 위에서부터, 5시간 · 7일이 기준 «이하»이고 상태가 거부가 아니며 이 실행에서 한도로 거부하지 않은 첫 계정. 사용률은 이 실행에서 그 계정으로 받은 값을 쓰고, 없거나 그 창이 다시 찼으면(`resetsAt` 이 지남) 짧은 호출(`USAGE_CHECK` — `blog usage` 와 같은 질문, `select` 단계 설정)로 잰다. 받은 값은 그 호출 «전» 값이라 한 박자 늦다(§4.2)
+- **거부되면** — 호출이 한도(`limit`)로 실패하면 그 계정은 이 실행에서 빼고 기준 안의 다음 계정으로 **같은 호출**을 다시 한다. 앞 단계의 리서치 · 원고를 버리지 않는다. 거부는 사용률과 따로 기억한다 — 사용률이 여유로 보여도(모델별 한도 등) 다시 고르지 않는다. 반복은 계정 수로 묶는다(넘으면 「내부 불변조건 위반」)
+- **고를 계정이 없으면** `limit` 실패 — 메시지에 계정마다 걸린 까닭(「dbzoqltm3 5시간 72% (기준 50%)」 등). 글은 SKIPPED, 남은 글은 멈춘다(§9)
+- 한도 밖의 실패(인증 · 기타)는 계정을 바꾸지 않고 그대로 올린다 — 인증은 전체 중단(§9)
+- 계정마다 토큰 파일(`<키 폴더>/claude/<이름>`, D130)을 직접 읽는다 — 키 파일 링크(지금 계정)는 바꾸지 않는다. `blog account use` 는 `doctor` · `usage` 의 지금 계정만 바꾼다
+- 수집과 작성은 저마다 고른다 — `blog run` 에서는 각자 처음에 한 번 잰다
+- 기록: `agent_calls.ACCOUNT`, 고르기는 `run.jsonl` 의 `account` · `chosen`(계정 · 까닭 · 사용률 · 건너뛴 계정과 까닭) · `none`
+- 기준 값과 그 근거(시나리오 추정)는 D140 — 5시간은 리서치(도구로 여러 번 오가는 유일한 호출)가 도중에 거부되지 않게, 7일은 사람이 직접 쓸 몫을 남기게
+
 ## 5. 설정
 
 - `config/config.toml` (git 으로 추적, D123) — 비밀이 아닌 값. 테스트는 `tests/fixtures/config.toml` 을 고쳐 쓴다 — 크롬 프로필은 늘 임시 폴더 (`tests/conftest.py`)
 - `.env` (git 제외) — API 키, 텔레그램 토큰
-- Claude 토큰은 `.env` 가 아니라 **키 파일**에서 읽는다 (경로만 설정에)
+- Claude 토큰은 `.env` 가 아니라 **키 파일**에서 읽는다 (경로만 설정에). 계정 우선순위(`[agent] accounts`)가 있으면 계정마다 `<키 폴더>/claude/<이름>` 을 읽는다 (§4.6)
 - `config.py` 가 **pydantic-settings** 로 `config.toml` 과 `.env` 를 한 모델로 읽어 검증한다 (D16). 잘못되면 시작을 거부하고 어디가 왜 틀렸는지(`agent.steps.research.model: 값이 없습니다` 꼴) 출력한다
   - 읽는 출처는 `config.toml`(tomllib 로 읽어 init 인자로 넘김) > `.env` 둘뿐이다. **환경변수는 읽지 않는다** (D17) — `settings_customise_sources` 로 고정. 기본 순서는 환경변수가 파일보다 앞서, 같은 이름의 환경변수가 설정을 조용히 덮어쓴다
   - 설정 칸에는 기본값이 없다 — `config.toml` 의 키는 모두 필수이고 모르는 키는 거부한다. `.env` 의 모르는 키(`ANTHROPIC_API_KEY`, Claude 토큰 등)도 거부한다. 실제 설정과 테스트 설정이 모델을 통과하는지는 테스트가 고정한다
@@ -202,7 +217,7 @@ cwd: <repo>/agent
 | `keyword_snapshots` | 키워드 · 날짜당 한 행의 지표 (아래) | 06 |
 | `api_calls` | 외부 API 호출 한 번 — 결과 · 소요 시간 · 원문 경로. 호출 상한을 이 기록으로 센다 (D76) | 06 |
 | `indicators` | 차트용 지표 시계열(ECOS) — 시리즈 · 기간 · 값 · 단위. 같은 기간은 덮어쓴다 | 06 |
-| `agent_calls` | 에이전트 호출 한 번 — 단계 · 모델 · 비용 · 토큰(`modelUsage` 합, §4.2) · 한도 사용률(`FIVE_HOUR_UTILIZATION` · `SEVEN_DAY_UTILIZATION`, 0 ~ 1, 07 에서 더함) · 실패 갈래 · 원문 경로. `POST_ID` 는 `posts` 보다 먼저 만든 칸이라 외래 키가 없다 | 06 |
+| `agent_calls` | 에이전트 호출 한 번 — 단계 · 모델 · 비용 · 토큰(`modelUsage` 합, §4.2) · 한도 사용률(`FIVE_HOUR_UTILIZATION` · `SEVEN_DAY_UTILIZATION`, 0 ~ 1, 07 에서 더함) · 부른 계정(`ACCOUNT`, D140 — 그 전 행은 NULL, 사용률 확인 호출은 단계 `USAGE_CHECK`) · 실패 갈래 · 원문 경로. `POST_ID` 는 `posts` 보다 먼저 만든 칸이라 외래 키가 없다 | 06 |
 | `keyword_reviews` | AI 후보 검토 판정 이력 — 덧붙이기만 하고, 유효 기간 안의 마지막 판정은 다시 묻지 않고 쓴다 (D95) | 06 |
 | `posts` | 글 한 편 — 실행 · 키워드(외래 키) · 형식 · 검색 의도 · 제목 · 상태와 사유 · 글 폴더(`runs/` 기준) · 저장 시각. 상태는 STARTED → RESEARCHED → DRAFTED(패키지 완성) / GATE_FAILED(검사 실패) / SKIPPED(호출 · 이미지 실패) → SAVED(임시저장, `SAVED_AT`) / SAVE_FAILED(입력을 시작한 뒤 저장 실패). 이미 SAVED 인 글을 다시 저장하다 실패하면 SAVED 그대로. STARTED · RESEARCHED 로 남으면 중단된 글. 발행은 기록하지 않는다 (D138) | 07 · 08 |
 | `saves` | 임시저장 시도 한 번 — 실행 · 글(DB 에 없는 패키지면 NULL) · 패키지 경로(`runs/` 기준, 밖이면 절대 경로) · 제목 · 시작 / 「저장」 누른 / 끝 시각 · 결과(SAVED · FAILED · DECLINED, NULL 이면 끊김) · 실패 갈래 · 사유 · 저장 전후 글 수 · 화면 폴더. 누른 시각은 누르기 «직전»에 커밋하고 하루 상한은 이 칸으로 센다 (D103). 이어쓰기 팝업이 우리 것인지도 이 기록으로 가른다 (D107) | 08 |
@@ -437,8 +452,8 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 - 메시지 종류
   - **실행 요약** — 폰에서 읽게 묶음마다 이름 줄을 두고 값은 한 줄에 하나, 묶음 사이는 빈 줄 (D116)
     - 머리 두 줄: 날짜 · 수동/예약 / 임시저장 수 / 목표 편수. 바로 아래 [긴급](수집 키 · API 인증 실패, Claude 인증, 저장의 auth — 로그인 화면 · 모르는 화면 · 가드) · [조치 필요](「취소」 뒤에도 남아 다음 실행을 막는 이어쓰기 팝업) · [한도] · [수집 실패] · [저장 안 됨](브라우저 문제) · [경고](켜져 있던 전용 크롬을 닫고 저장함, D119)
-    - 글 묶음: 제목 줄, 「카테고리: <`[blog.categories]` 의 이름> · 키워드: …」, 재작성 횟수(있을 때), 「상태: …」와 저장 못 한 글의 `blog save --post-dir` 줄, 「재작성에 넘긴 검토 M건」(개수만, 회차를 합친 수, 있을 때 — D120 · D131), 사람이 볼 것
-    - 쓰지 못한 키워드 · [선정] 응답 문제(있을 때), 「수집」 묶음, 「사용량」 묶음(비용 합계 — API 가격 환산 · 구독 청구액 아님, 호출 수), 「한도 사용률」 묶음(계정 전체 · 이 실행 처음 → 끝 — 5시간, 7일), 실패 갈래 · 백업 · 경고(있을 때), 「실행 폴더」
+    - 글 묶음: 제목 줄, 「카테고리: <`[blog.categories]` 의 이름> · 키워드: …」, 「계정: …」(그 글을 쓴 계정 — 도중에 바꿨으면 차례대로 `→`, 사용률만 잰 계정은 빼고, D140), 재작성 횟수(있을 때), 「상태: …」와 저장 못 한 글의 `blog save --post-dir` 줄, 「재작성에 넘긴 검토 M건」(개수만, 회차를 합친 수, 있을 때 — D120 · D131), 사람이 볼 것
+    - 쓰지 못한 키워드 · [선정] 응답 문제(있을 때), 「수집」 묶음, 「사용량」 묶음(비용 합계 — API 가격 환산 · 구독 청구액 아님, 호출 수), 「한도 사용률」 묶음(계정 전체 · 이 실행 처음 → 끝 — 5시간, 7일. 계정을 아는 호출이면 쓴 차례대로 계정 이름 줄 아래에 계정마다, D140), 실패 갈래 · 백업 · 경고(있을 때), 「실행 폴더」
   - 사람이 볼 것 (D110 · D131): 검토 항목은 사람에게 가지 않는다. `[가독성]` 은 개수만, 그 밖 알림(AI 검증 실패 경고 · 응답 문제)과 저장 알림(스티커 뺌 · 이어쓰기 보관 「취소」 — 사람의 보관이면 수정이 사라졌을 수 있다는 말까지, D118)은 전문. 가독성 · 검토 항목의 전문은 글 폴더의 `gate.json`
   - 임시저장 사유 · 브라우저 오류는 첫 줄만(여러 줄이면 「… (전문은 run.jsonl)」) — Playwright 오류는 호출 로그가 붙어 여러 줄이다 (D115)
   - **시작 거부** — 예약 실행만(수동은 화면에 나옴)
@@ -449,7 +464,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 ### 7.9 run · CLI · 스케줄
 
 **`blog run`** (`run.py`)
-1. 사전 점검 — 하나라도 걸리면 실행 기록 없이 거부(예약 실행이면 거부를 알림): 알림을 켰는데 텔레그램 값 없음, 과금 가드, Claude 키 파일(존재 · 비어 있지 않음 · 권한 600 — `doctor` 와 같은 검사), 예약 실행인데 `daily_drafts = 0`(`--count` 가 있어도), 쓸 편수 0
+1. 사전 점검 — 하나라도 걸리면 실행 기록 없이 거부(예약 실행이면 거부를 알림): 알림을 켰는데 텔레그램 값 없음, 과금 가드, Claude 키 파일(존재 · 비어 있지 않음 · 권한 600 — `doctor` 와 같은 검사. 계정 우선순위가 있으면 그 계정마다 토큰 파일, §4.6), 예약 실행인데 `daily_drafts = 0`(`--count` 가 있어도), 쓸 편수 0
 2. 동시 실행 잠금 `~/.blog-auto/run.lock` (`fcntl.flock`, `lock.py`) — `run` · `collect` · `write` · `save` 가 같은 파일을 잡고, 잡혀 있으면 기다리지 않고 거부한다(D114). 잠금 파일은 지우지 않는다(지우면 다른 프로세스가 새 파일을 잠가 둘이 같이 돈다)
 3. `runs` 에 시작 기록(`COMMAND=RUN`) — 끝 기록이 없으면 중단된 실행
 4. 주 1회 백업 — 오늘이 `backup_weekday` 이고 그날 백업 파일(`data/backups/blog-<YYYYMMDD>-*.db`, 수동 `blog db backup` 포함)이 없으면. 실패하면 경고하고 계속
@@ -469,7 +484,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 | `blog trends [--topic T] [--days D] [--status S] [--limit N]` | 쌓인 트렌드 조회 |
 | `blog write --keyword K [--format F] [--tone T] [--no-save]` | 지정 키워드로 글 생성 — 선정 단계가 그 키워드 하나로 형식 · 검색 의도를 정함(D99). 다 쓴 뒤 DRAFTED 글을 한 번에 임시저장(D102, `--no-save` 면 안 함). 결과 · 검토 항목 · 단계별 사용량(비용 · 시간 · 사용률) · 저장 결과를 보여 줌. 종료 코드 0 은 모든 글이 SAVED(또는 `--no-save` 로 DRAFTED)일 때만 |
 | `blog write --pick N [--tone T] [--no-save]` | 수집된 후보(주제마다 상위)에서 선정 단계가 N편을 골라 생성 |
-| `blog rewrite --post-dir PATH [--tone T] [--no-save] [--keep-draft]` | 글 폴더에 남은 선정 · 리서치로 작성부터 다시 하고 임시저장(`writer/rewrite.py`). `--keep-draft` 면 작성도 저장된 원고로 두고 검증 · 검토 재작성만(D131) — 선정 · 리서치는 호출하지 않아 사용량을 아낀다(D108). 원래 글은 최근 글 대조(유사도 · 피할 제목)에서 뺀다. `research.json` 이 없는 글 폴더는 거부. 결과는 새 실행 폴더 |
+| `blog rewrite --post-dir PATH [--tone T] [--no-save] [--keep-draft]` | 글 폴더에 남은 선정 · 리서치로 작성부터 다시 하고 임시저장(`writer/rewrite.py`). `--keep-draft` 면 작성도 저장된 원고로 두고 검증 · 검토 재작성만(D131) — 선정 · 리서치는 호출하지 않아 사용량을 아낀다(D108). 원래 글은 최근 글 대조(유사도 · 피할 제목)에서 뺀다. `research.json` 이 없는 글 폴더는 거부. 조립 전에 멈춘 글(한도 · 검사 실패 — `post.json` 없음)은 그 실행의 `select.json` 에서 글 폴더 이름(`post-NN-k<ID>`)의 번호째 선정을 읽고(키워드 ID 가 다르면 거부), `--keep-draft` 는 흐름이 남긴 마지막 원고(`draft-final-N` > `draft-rewrite-N` > `draft.json`)에서 출발한다 — 원고가 없으면 거부(D141). 원래 글 행은 그대로 두고 결과는 새 실행 폴더 |
 | `blog save --post-dir PATH [--confirm]` | 글 패키지 하나를 임시저장 — `runs/` 밖의 패키지도 되고(posts 는 건드리지 않음), 이미 SAVED 면 목록에 하나 더 생긴다고 알림. `--confirm` 이면 누르기 직전 대조 요약 · 화면 폴더를 보이고 터미널에서 `y` 를 받아야 누름(D105) |
 | `blog chrome login` | 전용 프로필로 크롬 열기 (사람이 로그인) |
 | `blog style extract / analyze / stickers` | 7.7 — 남의 글 추출(임시 프로필) · 수치 분석 · 내 스티커 패널 확인 |
@@ -477,7 +492,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 | `blog schedule install / status / remove` | launchd 등록 · 확인 · 해제 (아래). 상태에 문제가 있으면 종료 코드 1 |
 | `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 — 마이그레이션 없이 연다, 없는 DB 는 만들지 않는다 |
 | `blog usage [--all]` | 지금 계정(`--all` 이면 저장된 계정마다)의 5시간 · 7일 사용률 · 다시 차는 시각 · 상태 — 격리 점검과 같은 짧은 실제 호출 1번(`probe_isolation`). 호출이 거부돼도 사용률은 온다. 사용률을 못 받으면 종료 코드 1 (D129) |
-| `blog account list` / `blog account use NAME` | 저장된 계정 · 지금 계정 / 키 파일을 그 계정 토큰의 링크로 바꾸고(임시 링크 → 한 번에 바꿈, 실행 잠금을 잡는다) 바로 사용률을 잰다 — `agent/accounts.py` (D130) |
+| `blog account list` / `blog account use NAME` | 저장된 계정 · 지금 계정 / 키 파일을 그 계정 토큰의 링크로 바꾸고(임시 링크 → 한 번에 바꿈, 실행 잠금을 잡는다) 바로 사용률을 잰다 — `agent/accounts.py` (D130). 수집 · 작성은 계정 우선순위가 있으면 이 링크가 아니라 우선순위대로 고른다(§4.6) — 그때 지금 계정은 `doctor` · `usage` 가 보는 계정 |
 | `blog doctor` | 환경 점검 — API 키 부재, 설정, `.env` 권한 600, 저장소 밖 폴더 권한 700, 키 파일(존재·비어 있지 않음·권한 600. 내용은 읽지 않는다), 크롬 경로, `claude` 실행 파일·버전. Claude 인증·격리 (§4.3 — 짧은 실제 호출 1번). 하나라도 정상이 아니면 종료 코드 1 |
 
 **스케줄 (launchd, `schedule.py`)**
@@ -508,7 +523,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 
 | 갈래 | 판별 (초기 패턴, 실측하며 추가) | 대응 |
 | --- | --- | --- |
-| `limit` | `hit your session limit`, `usage limit`, `weekly limit` | 남은 글 중단, 요약 알림. 재시도 안 함 |
+| `limit` | `hit your session limit`, `usage limit`, `weekly limit`, 계정 고르기의 「여유 있는 계정이 없습니다」 | 계정 우선순위가 있으면 먼저 기준 안의 다음 계정으로 같은 호출을 다시(§4.6). 바꿀 계정이 없으면 남은 글 중단, 요약 알림. 멈춘 글은 `blog rewrite` 로 이어 쓴다(D141) |
 | `auth` | `invalid auth token`, `oauth token has expired`, 네이버 로그인 화면·캡차·보안 확인 감지 | **전체 중단** + 긴급 알림 |
 | `budget` | `error_max_budget_usd` | 그 글 실패. 재시도 안 함 (같은 결과) |
 | `quality` | 게이트 실패 | 재작성(`max_rewrites`) → AI 마무리(`finalize_max_rounds`, §7.2) → 그래도 자동 검사에 걸리면 그 글 건너뜀. 리서치 검사 실패는 리서치 재실행(`max_research_reruns`) 뒤 |

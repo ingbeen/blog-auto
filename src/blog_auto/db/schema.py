@@ -175,6 +175,12 @@ _V5_STATEMENTS = (
 )
 
 
+_V6_STATEMENTS = (
+    # 부른 Claude 계정 — 실행이 계정을 우선순위대로 고르고 바꾼다 (D140). 그 전 행은 NULL
+    "ALTER TABLE agent_calls ADD COLUMN ACCOUNT TEXT",
+)
+
+
 def _migrate_to_v1(connection: sqlite3.Connection) -> None:
     for statement in _V1_STATEMENTS:
         connection.execute(statement)
@@ -200,11 +206,17 @@ def _migrate_to_v5(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def _migrate_to_v6(connection: sqlite3.Connection) -> None:
+    for statement in _V6_STATEMENTS:
+        connection.execute(statement)
+
+
 MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v1,
     _migrate_to_v2,
     _migrate_to_v3,
     _migrate_to_v4,
     _migrate_to_v5,
+    _migrate_to_v6,
 )
 SCHEMA_VERSION = len(MIGRATIONS)

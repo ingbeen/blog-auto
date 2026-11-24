@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from blog_auto.agent.failures import FailureKind
+from blog_auto.agent.pool import STEP_USAGE_CHECK
 from blog_auto.clock import KST
 from blog_auto.config import REPO_ROOT, Topic
 from blog_auto.db.posts import STATUS_DRAFTED
@@ -142,6 +143,9 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
         f"{post.number}. {post.title or post.keyword}",
         f"{INDENT}카테고리: {report.categories[post.format]} · 키워드: {post.keyword}",
     ]
+    accounts = _post_accounts(post.post_id, report.usage)
+    if accounts:
+        lines.append(f"{INDENT}계정: {' → '.join(accounts)}")
     if post.rewrites:
         lines.append(f"{INDENT}재작성 {post.rewrites}번")
     if post.status != STATUS_DRAFTED:
@@ -159,6 +163,17 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
     if saved is not None:
         lines += [f"{INDENT}[저장] {note}" for note in saved.notes]
     return lines
+
+
+def _post_accounts(post_id: int, usage: Sequence[AgentCallUsage]) -> list[str]:
+    """그 글을 쓴 계정 — 바꾼 차례대로. 사용률만 잰 호출은 쓴 것이 아니라 뺀다."""
+    accounts: list[str] = []
+    for call in usage:
+        if call.post_id != post_id or call.step == STEP_USAGE_CHECK or call.account is None:
+            continue
+        if not accounts or accounts[-1] != call.account:
+            accounts.append(call.account)
+    return accounts
 
 
 def _save_state(saved: SaveOutcome | None, save: bool) -> str:
@@ -192,17 +207,28 @@ def _collect_lines(collect: CollectReport) -> list[str]:
 
 def _usage_lines(usage: Sequence[AgentCallUsage]) -> list[str]:
     total = sum(call.cost_usd or 0.0 for call in usage)
-    five = _first_last([call.five_hour_utilization for call in usage])
-    seven = _first_last([call.seven_day_utilization for call in usage])
-    return [
+    lines = [
         "사용량",
         f"{INDENT}비용 {total:.2f} USD (API 가격 환산 · 구독 청구액 아님)",
         f"{INDENT}AI 호출 {len(usage)}번",
         "",
         "한도 사용률 (계정 전체 · 이 실행 처음 → 끝)",
-        f"{INDENT}5시간 {five}",
-        f"{INDENT}7일 {seven}",
     ]
+    by_account: dict[str | None, list[AgentCallUsage]] = {}
+    for call in usage:
+        by_account.setdefault(call.account, []).append(call)
+    if set(by_account) <= {None}:
+        return lines + _rate_lines(usage, INDENT)
+    # 계정마다 따로 — 계정이 섞인 처음 → 끝은 뜻이 없다 (D140)
+    for account, calls in by_account.items():
+        lines += [f"{INDENT}{account or '계정 모름'}", *_rate_lines(calls, INDENT * 2)]
+    return lines
+
+
+def _rate_lines(calls: Sequence[AgentCallUsage], indent: str) -> list[str]:
+    five = _first_last([call.five_hour_utilization for call in calls])
+    seven = _first_last([call.seven_day_utilization for call in calls])
+    return [f"{indent}5시간 {five}", f"{indent}7일 {seven}"]
 
 
 def _first_last(values: Sequence[float | None]) -> str:

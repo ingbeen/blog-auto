@@ -593,6 +593,32 @@ def test_missing_key_file_is_refused(settings: Settings) -> None:
     assert outcome.refused is not None and "키 파일" in outcome.refused
 
 
+def test_account_in_the_order_without_a_usable_token_is_refused_and_notified(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    """계정 우선순위의 토큰 파일이 하나라도 쓸 수 없으면 시작하지 않는다 — 어느 계정인지와 고칠 길을 알린다 (D140).
+
+    Given: 우선순위 a · b 중 b 만 토큰이 있고 a 는 없음
+    When: 예약 실행
+    Then: 실행 기록 없이 거부, 까닭에 「Claude 계정」 · 어느 계정인지 · 저장 스크립트, 거부를 알림
+    """
+    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"accounts = []": 'accounts = ["a", "b"]'})
+    folder = settings.agent.token_file.parent / "claude"
+    folder.mkdir()
+    (folder / "b").write_text("token-b", encoding="utf-8")
+    (folder / "b").chmod(0o600)
+    sender = FakeSender()
+
+    outcome = _run(settings, SCHEDULE, sender=sender)
+
+    assert outcome.refused is not None
+    assert "Claude 계정" in outcome.refused
+    assert "저장된 계정이 아닙니다: a" in outcome.refused
+    assert "save-claude-token.sh a" in outcome.refused
+    assert _runs(settings) == []
+    assert len(sender.sent) == 1
+
+
 def test_running_lock_refuses_a_second_run(settings: Settings) -> None:
     """다른 실행이 잠금을 잡고 있으면 예약 실행은 시작하지 않고 알린다.
 
