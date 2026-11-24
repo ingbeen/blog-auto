@@ -112,7 +112,7 @@ claude -p
   --permission-prompts none
   --max-budget-usd <폭주 감지 상한>
   --max-turns <상한>
-  --append-system-prompt-file prompts/system.md     # 덧붙임 (D27)
+  --append-system-prompt-file agent/prompts/system.md     # 덧붙임 (D27)
 프롬프트: 표준 입력
 cwd: <repo>/agent
 ```
@@ -146,8 +146,8 @@ cwd: <repo>/agent
 - 실패해도 stdout 에 응답이 있으면 쓴 비용을 기록한다
 - 원문은 실행 폴더에 항상 저장한다
 - **한도 사용률**(5시간 · 7일)은 `--output-format stream-json` 의 `rate_limit_event` 에만 있다(`json` 출력에는 없음) — 그래서 모든 호출을 stream-json 으로 받고, 마지막 이벤트의 `unifiedWindows.five_hour` · `seven_day` 의 `utilization`(0 ~ 1)을 `agent_calls` 에 남긴다. 읽지 못한 값은 NULL. 값은 호출 도중에 와서 그 호출이 쓴 양이 다 들어가지 않는다 — 호출별 사용량은 다음에 읽은 값과의 차이로 본다 (근거 `docs/POC.md` P11)
-- 단계 호출 기록(`agent_calls` 한 행 · 원문 · 토큰 합계 · 부른 계정)은 `agent/calls.py` 의 `AgentCaller` 하나가 맡는다 — 수집(06)과 글 작성(07)이 같은 기록을 쓴다. 원문 폴더는 부르는 쪽이 정하고(수집 `raw/agent/`, 글 `post-NN-k<ID>/raw/`), `runs/` 밖이면 부르기 전에 거부한다
-- 수집 · 작성이 부르는 쪽은 `agent/pool.py` 의 `step_caller` 가 만든다 — 계정 우선순위가 있으면 계정을 고르는 쪽(§4.6), 없으면 키 파일 계정 하나의 `AgentCaller`
+- 단계 호출 기록(`agent_calls` 한 행 · 원문 · 토큰 합계 · 부른 계정)은 `src/blog_auto/agent/calls.py` 의 `AgentCaller` 하나가 맡는다 — 수집(06)과 글 작성(07)이 같은 기록을 쓴다. 원문 폴더는 부르는 쪽이 정하고(수집 `raw/agent/`, 글 `post-NN-k<ID>/raw/`), `runs/` 밖이면 부르기 전에 거부한다
+- 수집 · 작성이 부르는 쪽은 `src/blog_auto/agent/pool.py` 의 `step_caller` 가 만든다 — 계정 우선순위가 있으면 계정을 고르는 쪽(§4.6), 없으면 키 파일 계정 하나의 `AgentCaller`
 
 ### 4.3 격리 검증 (`blog doctor` 의 「Claude 인증·격리」, `agent.isolation`)
 
@@ -160,7 +160,7 @@ cwd: <repo>/agent
 
 ### 4.4 전역 항목 복사
 
-인벤토리(`docs/GLOBAL_INVENTORY.md`, 00 단계에서 생성) 결정에 따라:
+전역 `~/.claude` 인벤토리 결정(2026-11-17 확정)에 따라:
 - 개발용 → 저장소 `.claude/` (스킬·훅·설정), 규칙 → `CLAUDE.md` 에 녹인다
 - 파이프라인용 → `agent/.claude/`
 - 링크하지 않고 복사한다. 개발 세션에서는 전역과 중복 실행되지 않는지 확인한다
@@ -180,7 +180,7 @@ cwd: <repo>/agent
 | 09 스타일 | 추출 · 수치 분석은 기계, `tone.md` 작성은 사람 + 개발 세션의 Claude (§7.7) | 구현 |
 | 08 임시저장 | 쓰지 않는다 — 누를 요소는 이름표 · 개수로만 찾고 클릭 가드를 거친다 (§7.6) | 쓰지 않음 |
 
-### 4.6 계정 고르기 (D140, `agent/pool.py`)
+### 4.6 계정 고르기 (D140, `src/blog_auto/agent/pool.py`)
 
 설정 `[agent] accounts` 의 우선순위대로, 한도 사용률이 여유 기준(`start_five_hour_max` · `start_seven_day_max`) 안인 계정으로 부른다. 비면 키 파일 계정 하나로만 부르고 재지 않는다.
 
@@ -494,7 +494,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · collect ·
 | `blog schedule install / status / remove` | launchd 등록 · 확인 · 해제 (아래). 상태에 문제가 있으면 종료 코드 1 |
 | `blog db backup [--out PATH]` / `blog db export --table T --format csv\|json` | 백업·내보내기 — 마이그레이션 없이 연다, 없는 DB 는 만들지 않는다 |
 | `blog usage [--all]` | 지금 계정(`--all` 이면 저장된 계정마다)의 5시간 · 7일 사용률 · 다시 차는 시각 · 상태 — 격리 점검과 같은 짧은 실제 호출 1번(`probe_isolation`). 호출이 거부돼도 사용률은 온다. 사용률을 못 받으면 종료 코드 1 (D129) |
-| `blog account list` / `blog account use NAME` | 저장된 계정 · 지금 계정 / 키 파일을 그 계정 토큰의 링크로 바꾸고(임시 링크 → 한 번에 바꿈, 실행 잠금을 잡는다) 바로 사용률을 잰다 — `agent/accounts.py` (D130). 수집 · 작성은 계정 우선순위가 있으면 이 링크가 아니라 우선순위대로 고른다(§4.6) — 그때 지금 계정은 `doctor` · `usage` 가 보는 계정 |
+| `blog account list` / `blog account use NAME` | 저장된 계정 · 지금 계정 / 키 파일을 그 계정 토큰의 링크로 바꾸고(임시 링크 → 한 번에 바꿈, 실행 잠금을 잡는다) 바로 사용률을 잰다 — `src/blog_auto/agent/accounts.py` (D130). 수집 · 작성은 계정 우선순위가 있으면 이 링크가 아니라 우선순위대로 고른다(§4.6) — 그때 지금 계정은 `doctor` · `usage` 가 보는 계정 |
 | `blog doctor` | 환경 점검 — API 키 부재, 설정, `.env` 권한 600, 저장소 밖 폴더 권한 700, 키 파일(존재·비어 있지 않음·권한 600. 내용은 읽지 않는다), 크롬 경로, `claude` 실행 파일·버전. Claude 인증·격리 (§4.3 — 짧은 실제 호출 1번). 하나라도 정상이 아니면 종료 코드 1 |
 
 **스케줄 (launchd, `schedule.py`)**

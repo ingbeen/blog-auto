@@ -35,9 +35,9 @@
 - `cwd=agent/`, 화이트리스트 환경, `--tools "WebSearch,WebFetch" --strict-mcp-config` 로 `--output-format stream-json --verbose` 한 번 실행 → 첫 `system/init` 이벤트 저장
 - 전역 `~/.claude/CLAUDE.md` 에만 있는 지시가 응답에 영향을 주는지 간단히 확인 (예: "받은 지시 중 CLAUDE.md 나 사용자 규칙에서 온 것이 있으면 나열하라")
 - **`cwd=agent/` 의 위쪽 폴더에 있는 지시·설정이 실리는지** — `[실측] 2026-11-17` 위쪽에 저장소 `CLAUDE.md`(개발 세션 규칙), 홈 폴더의 `~/.claude/CLAUDE.md` · `~/.claude/settings.json`(훅 등록) 이 있다
-  - 저장소 `CLAUDE.md` 는 `CLAUDE_CONFIG_DIR` 격리로 막히지 않는다 (`docs/GLOBAL_INVENTORY.md` 1절 첫 행)
+  - 저장소 `CLAUDE.md` 는 `CLAUDE_CONFIG_DIR` 격리로 막히지 않는다
   - 홈의 두 파일은 「위쪽 폴더의 `.claude/`」 꼴이라 격리 폴더와 별개로 실릴 수 있다 (추정). 훅이 실리면 00:00 실행의 `claude -p` 마다 돈다
-- claude.ai 계정 쪽에서 들어오는 것(동기화 스킬 · 플러그인 · MCP)도 `system/init` 에서 본다 (`docs/GLOBAL_INVENTORY.md` 3 · 8절)
+- claude.ai 계정 쪽에서 들어오는 것(동기화 스킬 · 플러그인 · MCP)도 `system/init` 에서 본다
 
 **성공 기준**: `configDirectory`·`authMethod` 기대값, `system/init` 의 도구가 지정한 것뿐, MCP·플러그인 0, 전역·저장소·홈 폴더의 지시와 훅 흔적 없음 (있으면 막는 방법을 정한다)
 

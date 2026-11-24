@@ -1,26 +1,26 @@
 # 사람이 준비할 것
 
-각 항목 옆의 「필요 단계」 전까지만 준비하면 된다. 서비스 화면의 메뉴 위치는 버전에 따라 다를 수 있으니, 아래는 «무엇이 필요한지» 위주로 적었다.
+새 PC 로 옮길 때 · 계정을 더할 때 · 키가 만료됐을 때, 그리고 오류 문구가 가리킬 때 여는 문서다. 서비스 화면의 메뉴 위치는 버전에 따라 다를 수 있으니, 아래는 «무엇이 필요한지» 위주로 적었다.
 
-| # | 항목 | 필요 단계 | 값을 두는 곳 |
-| --- | --- | --- | --- |
-| 1 | uv 설치 | 01 | — |
-| 2 | 저장소 밖 폴더 | 01 | `~/.blog-auto/` |
-| 3 | Claude 장기 토큰 | 02 | `~/.blog-auto/keys/claude-oauth-token` |
-| 4 | 비공개 GitHub 저장소 | 01 | — |
-| 5 | 블로그 + 전용 크롬 프로필 로그인 | 03 | 블로그 ID → `config.toml` |
-| 6 | (선택) ego lite | 04 | — |
-| 7 | NAVER API HUB 앱 (검색, 데이터랩) | 06 | `.env` |
-| 8 | 네이버 검색광고 API 키 | 06 | `.env` |
-| 9 | 한국은행 ECOS 인증키 | 06 | `.env` |
-| 10 | 텔레그램 봇 토큰, chat id | 10 | `.env` |
+| # | 항목 | 값을 두는 곳 |
+| --- | --- | --- |
+| 1 | uv 설치 | — |
+| 2 | 저장소 밖 폴더 | `~/.blog-auto/` |
+| 3 | Claude 장기 토큰 | `~/.blog-auto/keys/claude-oauth-token` |
+| 4 | 비공개 GitHub 저장소 | — |
+| 5 | 블로그 + 전용 크롬 프로필 로그인 | 블로그 ID → `config.toml` |
+| 6 | 설정 파일과 .env | `config/config.toml` · `.env` |
+| 7 | NAVER API HUB 앱 (검색, 데이터랩) | `.env` |
+| 8 | 네이버 검색광고 API 키 | `.env` |
+| 9 | 한국은행 ECOS 인증키 | `.env` |
+| 10 | 텔레그램 봇 토큰, chat id | `.env` |
 
 ## 1. uv
 
 ```bash
 brew install uv            # 또는 공식 설치 스크립트
 uv --version
-uv python install 3.12 --no-bin   # 이 저장소가 쓰는 Python (DECISIONS D18)
+uv python install 3.12 --no-bin   # 이 저장소가 쓰는 Python
 ```
 
 전역에 남는 것은 uv 실행 파일과 uv 가 내려받은 Python(`uv python dir` 로 위치 확인)이다. `--no-bin` 이라 PATH 에는 `python3.12` 를 더하지 않는다 — 다른 프로젝트가 잡는 python 은 그대로다.
@@ -36,7 +36,7 @@ chmod 700 ~/.blog-auto/keys ~/.blog-auto/claude-home ~/.blog-auto/chrome-profile
 
 ## 3. Claude 장기 토큰 · 계정
 
-파이프라인의 `claude -p` 는 전역 로그인 대신 이 토큰으로 구독 인증을 한다. 계정마다 토큰을 한 번 받아 이름을 붙여 두고, 쓸 계정을 바꿔 쓴다 (D130).
+파이프라인의 `claude -p` 는 전역 로그인 대신 이 토큰으로 구독 인증을 한다. 계정마다 토큰을 한 번 받아 이름을 붙여 두고, 쓸 계정을 바꿔 쓴다.
 
 **계정 추가 — 계정마다 한 번** (이름은 영문 소문자 · 숫자 · `-`, 예: `dbzoqltm5`)
 
@@ -49,7 +49,7 @@ scripts/save-claude-token.sh <계정 이름>  # 안내가 뜬 «뒤에» 화면�
 ```
 
 3. 토큰은 `~/.blog-auto/keys/claude/<계정 이름>`(권한 600)에 저장된다. 그 계정으로 바꾸는 것은 `uv run blog account use <계정 이름>`(`docs/COMMANDS.md`) — 키 파일 `~/.blog-auto/keys/claude-oauth-token` 이 그 토큰을 가리키는 링크로 바뀌고 바로 그 계정의 사용률을 잰다. 설정은 바뀌지 않는다
-4. 수집 · 작성이 이 계정을 쓰게 하려면 `config/config.toml` 의 `[agent] accounts` 에 우선순위 자리를 정해 넣는다 — 실행은 그 순서대로 여유 기준 안의 계정을 고른다 (D140). 목록의 토큰이 하나라도 없거나 권한이 600 이 아니면 `blog run` 이 시작을 거부한다
+4. 수집 · 작성이 이 계정을 쓰게 하려면 `config/config.toml` 의 `[agent] accounts` 에 우선순위 자리를 정해 넣는다 — 실행은 그 순서대로 여유 기준 안의 계정을 고른다. 목록의 토큰이 하나라도 없거나 권한이 600 이 아니면 `blog run` 이 시작을 거부한다
 
 - 명령을 먼저 실행하고 토큰은 그다음에 복사한다 — 토큰을 먼저 복사하면 명령을 복사할 때 클립보드가 덮인다
 - 붙여 넣은 값은 화면에 보이지 않는다. 빈 줄(Enter 두 번째)이나 Ctrl-D 에서 입력이 끝난다 — 한 번의 Enter 로 끝내지 않는 것은 줄바꿈으로 끊긴 복사를 이어 붙이기 위해서다(첫 Enter 에서 끝나면 잘린 토큰이 저장되고 남은 조각이 셸 기록에 남는다). 공백 · 줄바꿈을 떼어 토큰 형태일 때만 저장하고 권한을 600 으로 둔다. 형태가 아니면 기존 파일을 그대로 둔다
@@ -79,7 +79,7 @@ claude auth status
 
 ## 5. 블로그 + 전용 크롬 프로필
 
-1. 쓸 블로그의 ID 를 `config/config.toml` 의 `[blog] blog_id` 에 적는다 (이미 있는 블로그를 개편해 쓴다 — `docs/DECISIONS.md` D07)
+1. 쓸 블로그의 ID 를 `config/config.toml` 의 `[blog] blog_id` 에 적는다 (이미 있는 블로그를 개편해 쓴다)
 2. 전용 프로필로 크롬을 연다 — 사람이 로그인하는 창이라 디버깅 포트를 열지 않는다
 
    ```bash
@@ -87,15 +87,37 @@ claude auth status
    ```
 
 3. 이 창에서 네이버에 로그인한다 (로그인 상태 유지 선택). 구글 계정 동기화는 하지 않아도 된다
-4. **⌘Q 로 크롬을 종료한다** — macOS 는 창을 닫아도 크롬이 남아 프로필을 잡고 있고(`[실측] 2026-11-17` 마지막 탭을 닫은 뒤에도 프로세스 · 프로필 잠금이 남음), 이 프로필의 크롬이 떠 있으면 임시저장 · PoC 가 크롬을 띄우지 않는다
+4. **⌘Q 로 크롬을 종료한다** — macOS 는 창을 닫아도 크롬이 남아 프로필을 잡고 있고(`[실측] 2026-11-17` 마지막 탭을 닫은 뒤에도 프로세스 · 프로필 잠금이 남음), 이 프로필의 크롬이 떠 있으면 임시저장이 크롬을 띄우지 않는다
 5. 같은 명령으로 다시 열어 로그인이 유지되는지 확인하고 다시 ⌘Q
 
 > 이 프로필에는 네이버 로그인 쿠키가 들어 있다. 저장소 안으로 옮기거나 다른 사람과 공유하지 않는다.
 > 다른 PC 로 옮길 때는 복사하지 말고 새 PC 에서 다시 로그인한다.
 
-## 6. (선택) ego lite
+## 6. 설정 파일과 .env
 
-04 단계(비교 PoC)를 할 때만 필요하다. 공식 배포처에서 설치한다. 첫 실행 때 크롬 데이터 가져오기를 묻는데, 비교를 위해 네이버 로그인만 있으면 된다.
+설정 `config/config.toml` 은 저장소에 들어 있다 — 비밀값이 아닌 값만 둔다. 블로그 ID 는 5절, 바꾼 곳은 `git diff config/config.toml` 로 본다.
+
+비밀값은 `.env`(git 제외, 권한 600)에 둔다:
+
+```bash
+touch .env && chmod 600 .env
+```
+
+넣을 키 — 값은 7 ~ 10절에서 받는다:
+
+```text
+NAVER_CLIENT_ID=
+NAVER_CLIENT_SECRET=
+NAVER_AD_CUSTOMER_ID=
+NAVER_AD_API_KEY=
+NAVER_AD_SECRET_KEY=
+ECOS_API_KEY=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+```
+
+- Claude 토큰은 `.env` 가 아니라 키 파일(3절)에 둔다
+- `ANTHROPIC_API_KEY` 는 넣지 않는다 — 설정이 모르는 키로 거부하고(DESIGN §5), 환경에 있으면 시작을 거부한다
 
 ## 7~9. 네이버·ECOS API
 
@@ -106,12 +128,12 @@ claude auth status
 | 한국은행 경제통계(ECOS) Open API | ecos.bok.or.kr/api | 인증키 | `ECOS_API_KEY` |
 
 - 값은 사람이 `.env` 에 넣는다. 채워졌는지는 값을 보지 않고 개수로 본다 — `grep -c '^NAVER_CLIENT_ID=.\+' .env`
-- 코드가 세는 호출 상한은 `config.toml` 의 `[collector.limits]` 에 있다. 콘솔에 건 한도는 콘솔에서 본다 (D76)
+- 코드가 세는 호출 상한은 `config.toml` 의 `[collector.limits]` 에 있다. 콘솔에 건 한도는 콘솔에서 본다
 - 화면 메뉴 이름은 바뀐다. 아래는 `2026-11-18` 에 실제로 발급하며 본 화면 기준이다
 
 ### 7. 네이버 검색 · 데이터랩 — NAVER API HUB
 
-개발자센터(developers.naver.com)에서는 2026-07-31 부터 검색 · 검색어 트렌드 API 를 새로 신청할 수 없고, 개발자센터 키는 API HUB 에서 쓰지 못한다 (D74, 개발자센터 공지 `https://developers.naver.com/notice/article/32530`).
+개발자센터(developers.naver.com)에서는 2026-07-31 부터 검색 · 검색어 트렌드 API 를 새로 신청할 수 없고, 개발자센터 키는 API HUB 에서 쓰지 못한다 (개발자센터 공지 `https://developers.naver.com/notice/article/32530`).
 
 1. 네이버 클라우드 플랫폼에 가입하고 결제수단을 등록한다 (개인 고객은 신용카드 자동납부만 된다)
 2. 알림 받을 사람을 등록한다: Menu → All Services → Management & Governance → Notification Recipient → 「대상자 추가」
@@ -156,30 +178,4 @@ claude auth status
    curl -s "https://api.telegram.org/bot<토큰>/getUpdates"    # 응답의 message.chat.id
    ```
 
-3. 10 단계 이후 `uv run blog notify test` 로 확인한다
-
-## 설정 파일과 .env
-
-설정 `config/config.toml` 은 저장소에 들어 있다 (D123) — 비밀값이 아닌 값만 둔다. 블로그 ID 는 5절, 바꾼 곳은 `git diff config/config.toml` 로 본다.
-
-비밀값은 `.env`(git 제외, 권한 600)에 둔다:
-
-```bash
-touch .env && chmod 600 .env
-```
-
-넣을 키 — 값은 7 ~ 10절에서 받는다:
-
-```text
-NAVER_CLIENT_ID=
-NAVER_CLIENT_SECRET=
-NAVER_AD_CUSTOMER_ID=
-NAVER_AD_API_KEY=
-NAVER_AD_SECRET_KEY=
-ECOS_API_KEY=
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_CHAT_ID=
-```
-
-- Claude 토큰은 `.env` 가 아니라 키 파일(3절)에 둔다
-- `ANTHROPIC_API_KEY` 는 넣지 않는다 — 설정이 모르는 키로 거부하고(DESIGN §5), 환경에 있으면 시작을 거부한다(D20)
+3. `uv run blog notify test` 로 확인한다

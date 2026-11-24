@@ -37,19 +37,6 @@
 7. 전역 규칙 — 2026-11-24 반영을 마쳤다. 주석은 전역 기본도 0 이고 주석을 쓰는 저장소는 저장소 쪽에 규칙을 둔다(팀 저장소 `ghg-apps` · `ghg-bats` 는 `ghg-team-plan` 의 `주석.md`). 위 5 · 6 의 일반 원칙은 전역 「문서」 절에 있다 — 이 저장소의 구체(BACKLOG · 색인 표 · DESIGN 통합)는 이 파일과 CLAUDE.md
 8. 주석 — `src/` · `tests/` · `scripts/` 는 0 (2026-11-24, D146 — 테스트도 같이). 아래 「주석 방침」, CLAUDE.md 「코드 규칙」에 한 줄(전역 「주석」과 같고, 이 저장소만의 것 — 스키마 설명 모델 · 설정 파일 — 만 적음)
 
-## 문서 색인 — 13-4 에서 CLAUDE.md 머리말로 옮긴다 (13-6 까지는 DECISIONS · EDITOR_NOTES 가 남아 있다)
-
-| 문서 | 담는 것 | 언제 연다 |
-| --- | --- | --- |
-| `docs/BACKLOG.md` | 지금 하는 일(진행 중인 단계 프롬프트) · 남은 일 · 때가 되면 사람에게 알릴 것 — 해결되면 지운다 | 세션을 시작할 때 |
-| `prompts/claude-code/NN-*.md` | 여러 세션에 걸친 작업의 인계 — 끝나면 지운다 | BACKLOG 「지금 하는 일」이 가리킬 때 |
-| `docs/DESIGN.md` | 범위 · 원칙, 모듈 사이 흐름, 외부 시스템 사실(네이버 에디터 · 크롬 · claude CLI · 외부 API), 안전 장치, 데이터 칸의 뜻 — 장치마다 「왜」 한 줄 | 그 모듈을 고치기 전, 동작 · 정책 · 기준값을 바꾸자고 할 때(같은 논의를 했는지), 외부 동작이 기대와 다를 때 |
-| `docs/GLOSSARY.md` | 사람에게 보이는 말의 뜻 | 알림 · CLI 문구를 쓰거나 바꿀 때 |
-| `docs/COMMANDS.md` | 반복 실행 명령 | 명령을 돌리거나 옵션을 바꿀 때 |
-| `docs/SETUP.md` | 처음 한 번 준비 · 계정 추가 · 키 발급 | 새 PC · 새 계정 · 키가 만료됐을 때, 오류 문구가 가리킬 때 |
-
-문서 밖의 주인: 설정 값 → `config/config.toml`(문서에는 키 이름만), 동작 → 코드 · 테스트, 이력 → git, 측정 원문 → `poc/out/` · `runs/` · DB(로컬).
-
 ## 주석 방침 (13-3 에서 확정 — D146)
 
 - **src · tests · scripts 는 주석 · docstring 0** — 남기는 것은 도구 지시(`# pyright:` 등)와 프로그램이 읽는 docstring 뿐: typer 명령(`--help` 문구), pydantic 모델 중 `--json-schema` 의 `description` 이 되는 것(`models.py` 의 `PostDraft` · `NumberReview` · `Decision` · `FinalDraft` — 글자를 바꾸면 AI 입력이 바뀐다)
@@ -131,20 +118,25 @@
 
 ### 13-4 문서 A — 색인 · 규칙 · 안내 문서
 
-- [ ] `CLAUDE.md`
-  - 머리말을 「문서 색인」 표로(13-6 전까지는 DECISIONS · EDITOR_NOTES 행을 「13-6 에서 DESIGN 에 합침」으로 둔다)
+- [x] `CLAUDE.md`
+  - 머리말을 「문서 색인」 표로(13-6 전까지는 DECISIONS · EDITOR_NOTES · POC 행을 「13 정리에서 합치고/지운다」로 둔다 — 색인 테스트 ① 이 `docs/*.md` 전부를 요구해 POC 행도 둠)
   - 「세션 시작할 때」 → `docs/BACKLOG.md` → (있으면) 진행 중인 단계 프롬프트 → DESIGN 의 해당 절
   - 「전역 규칙과 다르게 하는 것」 — DECISIONS 행(폐기 줄 유지)을 지우고, 진행 상태 행(D91 · ROADMAP)은 「BACKLOG(해결되면 지운다) · 단계 프롬프트」로, 「근거는 GLOBAL_INVENTORY 의 결정 칸」은 지운다(근거는 13-6 에서 DESIGN 「범위 · 원칙」으로)
   - 「사용 한도와 계정」 — 규칙(AI 가 잰다 · 사람에게 묻지 않는다 · 계정을 스스로 고른다)만 남기고 동작 설명은 DESIGN §4.6 을 가리킨다
   - 「단계를 마칠 때」 — ROADMAP · POC · DECISIONS 줄을 「BACKLOG 에서 해결한 항목 지우기 · DESIGN 의 그 장치와 「왜」 고치기」로
   - 주석 방침 — 13-3 에서 「코드 규칙」에 한 줄로 넣었다(D146). 이 묶음에서는 손대지 않는다(D번호는 13-6)
-- [ ] `docs/BACKLOG.md` 새로 — 머리말에 「해결되면 지운다 — 쌓지 않는다」. ROADMAP 의 「운영 중 남은 일」(때가 되면 알릴 것 포함)과 「지금 하는 일: `prompts/claude-code/13-cleanup.md`」. 「08 이후 시험 임시저장 글 지우기」가 끝났는지 사용자에게 묻고, 남았으면 남은 일로. 설정 값(계정 순서 등)은 키 이름으로. P · D번호 근거는 13-6 에서 정리하므로 이 단계에서는 그대로 옮긴다
-- [ ] `docs/ROADMAP.md` 지움 · `docs/GLOBAL_INVENTORY.md` 지움 — 지우기 전에 남길 근거가 있는지 본다(GLOBAL_INVENTORY 의 결정 근거는 13-6 「범위 · 원칙」 후보로 이 파일 「대응표」 아래에 메모). 두 문서를 가리키는 곳을 모두 고친다(README · DESIGN §4.4 · DECISIONS)
-- [ ] `README.md` — 소개 몇 줄 + 「문서 목록은 `CLAUDE.md` 의 문서 색인」. 문서 표는 지운다
-- [ ] `docs/SETUP.md` — 「필요 단계」 열 · §6 ego lite · 「10 단계 이후」 같은 단계 문장, D번호. 오류 문구가 가리키는 절 번호(§2 · §3 · §7 ~ 9 · §10 · 「설정 파일과 .env」)는 바꾸지 않는다 — 바꾸면 src 의 오류 문구 16곳을 함께 고친다
-- [ ] `docs/GLOSSARY.md` — 설정 값(「운영 3」 · 「지금은 smy375」), D · P번호
-- [ ] **`tests/test_docs.py` 새로** — ① CLAUDE.md 색인의 `docs/*.md` 와 실제 `docs/*.md` 가 서로 빠짐없이 같다 ② 색인 · 문서가 가리키는 저장소 경로가 있다 ③ src 오류 문구가 가리키는 `docs/SETUP.md §N` 이 있다. 13-6 에서 ④ D · P번호가 저장소에 없다 · DESIGN § 참조가 살아 있다를 더한다
-- [ ] 검증: 전체 검사(새 테스트 포함) + 지운 문서 이름이 남은 곳 0
+- [x] `docs/BACKLOG.md` 새로 — 머리말에 「해결되면 지운다 — 쌓지 않는다」. ROADMAP 의 「운영 중 남은 일」(때가 되면 알릴 것 포함)과 「지금 하는 일: `prompts/claude-code/13-cleanup.md`」. 「08 이후 시험 임시저장 글 지우기」가 끝났는지 사용자에게 묻고, 남았으면 남은 일로. 설정 값(계정 순서 등)은 키 이름으로. P · D번호 근거는 13-6 에서 정리하므로 이 단계에서는 그대로 옮긴다
+  - 「예약 실행」 상태 줄은 할 일이 아니라 「계정 고르기 확인」 항목에 키 이름으로 녹임. 「수동 테스트」 줄은 규칙(저장되는 실행은 직전에 사람 확인)만 CLAUDE.md 「사용 한도와 계정」으로, 나머지(명령 · D129 · P20 의 「1 USD 당 사용률 오름이 달랐다」)는 이미 COMMANDS · CLAUDE.md · POC 에 있어 지움. 08 시험 글은 답을 못 받아 「남았는지 확인 → 남았으면 사람이 지운다」로 남은 일에 둠
+- [x] `docs/ROADMAP.md` 지움 · `docs/GLOBAL_INVENTORY.md` 지움 — 지우기 전에 남길 근거가 있는지 본다(GLOBAL_INVENTORY 의 결정 근거는 13-6 「범위 · 원칙」 후보로 이 파일 「대응표」 아래에 메모). 두 문서를 가리키는 곳을 모두 고친다(README · DESIGN §4.4 · DECISIONS)
+  - DESIGN §4.4 는 참조만 고침(절은 13-5 가 통째로 지운다). DECISIONS D111 · D93, POC 의 GLOBAL_INVENTORY 괄호 2곳도
+- [x] `README.md` — 소개 몇 줄 + 「문서 목록은 `CLAUDE.md` 의 문서 색인」. 문서 표는 지운다
+- [x] `docs/SETUP.md` — 「필요 단계」 열 · §6 ego lite · 「10 단계 이후」 같은 단계 문장, D번호. 오류 문구가 가리키는 절 번호(§2 · §3 · §7 ~ 9 · §10 · 「설정 파일과 .env」)는 바꾸지 않는다 — 바꾸면 src 의 오류 문구 16곳을 함께 고친다
+  - 빈 §6 자리에 맨 끝의 「설정 파일과 .env」를 옮김(제목 그대로 — 오류 문구는 이름으로 가리킨다). D번호는 출처만 가리키던 8개를 지우고 **D75 는 둠** — 「그래도 쓰는 이유는 D75」는 「왜」를 가리키는 줄이라 13-6 이 DESIGN 의 그 자리로 바꿔 단다
+- [x] `docs/GLOSSARY.md` — 설정 값(「운영 3」 · 「지금은 smy375」), D · P번호
+  - 「smy375 말투로 다시 쓴 글」은 말하는 법의 예시라 둠
+- [x] **`tests/test_docs.py` 새로** — ① CLAUDE.md 색인의 `docs/*.md` 와 실제 `docs/*.md` 가 서로 빠짐없이 같다 ② 색인 · 문서가 가리키는 저장소 경로가 있다 ③ src 오류 문구가 가리키는 `docs/SETUP.md §N` 이 있다. 13-6 에서 ④ D · P번호가 저장소에 없다 · DESIGN § 참조가 살아 있다를 더한다
+  - ② 는 CLAUDE.md · README · `docs/*.md` 를 문서마다(parametrize), 경로 앞부분에 `prompts/` 도 본다(BACKLOG 「지금 하는 일」). ③ 은 src · scripts · 문서의 「§N」 · 「§N ~ M」 · 「절 이름」. ② 를 통과시키려고 DESIGN 의 짧은 경로 4곳(`agent/calls.py` 등 → `src/blog_auto/agent/…`) · §4.1 예시의 `prompts/system.md` → `agent/prompts/system.md`, DECISIONS D123 의 `config/config.example.toml` → `config.example.toml`(사용자 결정 — 13-5 의 일을 당김)
+- [x] 검증: 전체 검사(새 테스트 포함) + 지운 문서 이름이 남은 곳 0
 
 ### 13-5 문서 B — 설계 통합 ① (DESIGN 골격 + DECISIONS 앞 절)
 
@@ -154,7 +146,7 @@
   - 값은 키 이름만(「(운영 3)」 · 「(운영 2)」 등)
   - 코드에서 나오는 것은 가리키기만: 저장소 트리는 최상위 폴더의 역할만, 환경변수 표 → `src/blog_auto/agent/invoke.py` `FIXED_ENV` · `build_env`, 실패 패턴 문자열 → `src/blog_auto/agent/failures.py`, CLI 표 → `--help` · COMMANDS
   - 낡은 문장: §2 그림의 「실패 시 1회 재작성」, §7.8 「모니터링 경고 — 11」 · §7.9 5번 「실효 편수는 11」, §3 · §4.4 의 `agent/.claude/` · 저장소 `.claude/`(둘 다 없음 — §4.4 는 통째로), §11 「PoC 로 정할 것」과 머리말의 `(PoC)` 규칙, 「07 에서 더함」 · 「10b 수동 실행의 저장 화면으로 본다」 같은 단계 문장
-  - `agent/pool.py` 처럼 쓴 경로는 저장소의 `agent/` 폴더(프롬프트)와 헷갈린다 — `src/blog_auto/agent/…` 로
+  - `agent/pool.py` 처럼 쓴 경로는 저장소의 `agent/` 폴더(프롬프트)와 헷갈린다 — `src/blog_auto/agent/…` 로 (지금 있던 4곳은 13-4 에서 고침 — 새로 쓰는 경로는 `tests/test_docs.py` ② 가 막는다)
   - 외부 시스템 사실(claude CLI · 크롬 · 외부 API 응답 모양)은 13-3 이 src 주석에서 지웠다 — 「도구」의 주석 뽑기로 `8866103` 의 src 주석과 `a780aea` 의 tests docstring · 주석을 보고 그 절에 한 줄씩(이미 있으면 건너뜀). 네이버 에디터 사실은 13-6 ⑦
   - 그 사실마다 그 동작을 고정하는 테스트가 있는지 본다 — 주석이 없어진 «이상해 보이는 코드»를 다음 사람이 「단순화」해 깨뜨리지 않게 막는 것은 이제 테스트뿐이다. 없는 것은 목록으로 사용자에게 보이고, 테스트를 더할지 묻는다. 13-3 표본 6개 중 없음 2: `browser/chrome.py` 가 자동화 옵션(`--enable-automation`)을 붙이지 않음, `publisher/editor.py` 가 스티커를 넣은 뒤 2초 쉼
 - [ ] ① ~ ⑥ 절에 DECISIONS 의 해당 결정을 흡수하고 「대응표」에 자리를 적는다 — 「목적과 범위」 · 「기술 스택과 환경」 · 「에이전트」 · 「글 품질」 · 「이미지」 · 「말투」 · 「트렌드」 묶음
@@ -174,8 +166,9 @@
 - [ ] `docs/POC.md` — DESIGN 의 「왜」 · BACKLOG 가 기대던 수치 중 지금도 필요한 것을 옮겼는지 본다
 - [ ] 「대응표」가 다 찼는지 확인 → 사용자에게 「지움」으로 적은 결정 목록을 보이고 확인 → `docs/DECISIONS.md` · `docs/POC.md` · `docs/EDITOR_NOTES.md` 지움
 - [ ] 남은 D · P번호를 걷어 낸다 — CLAUDE.md · GLOSSARY · BACKLOG · SETUP · COMMANDS · README · `agent/` · `style_packs/`
+  - SETUP 의 「이 저장소가 그래도 쓰는 이유는 D75」는 DESIGN 에서 그 「왜」가 간 자리로 바꿔 단다(13-4 에서 남김)
   - `src/blog_auto/models.py` 스키마 설명 docstring 의 D23 · D136(`PostDraft` · `Decision` · `FinalDraft`)은 `--json-schema` 로 AI 에게 간다 — 지우면 AI 입력이 바뀌므로 사용자에게 묻는다
-- [ ] CLAUDE.md 색인에서 DECISIONS · EDITOR_NOTES 행을 지운다, `tests/test_docs.py` 에 ④ 를 더한다
+- [ ] CLAUDE.md 색인에서 DECISIONS · EDITOR_NOTES · POC 행을 지운다, `tests/test_docs.py` 에 ④ 를 더한다
 - [ ] 검증: 전체 검사 + 「도구」의 참조 점검 0
 
 ### 마무리
@@ -197,8 +190,8 @@
 | 13-1 버그 · 데드코드 · 결정 반영 | ✅ | 2026-11-24 | 커밋 `ad03209`. 결정 D142 ~ D145. 데이터: 스키마 v7 적용(백업 `data/backups/blog-20261124-173021.db`), `runs/` 35개 이관(원본 `data/backups/runs-old-packages-20261124.tar.gz`) — 70 / 70 읽힘. 알림 줄은 원고가 남으면 `--keep-draft`, 「저장됐을 수 있음」은 글 수 +1 을 본 뒤의 실패 모두, 기록은 그대로(FAILED · SAVE_FAILED). `style/stickers.py` `_wait` 는 테스트하려고 `wait_for_panel` 로 공개. 발견(목록 밖 · 손대지 않음): `collector/naver_search.py` `NewsItem.raw` 도 읽는 곳 0 |
 | 13-2 구조 | ✅ | 2026-11-24 | 세션 끝에 커밋 전(staged) — 다음 세션은 커밋됐는지 먼저 본다(「이어 받는 법」 2). 순환 0(점검 스크립트), 테스트 단언 변경 0줄, `gate.json` 은 C 전후 64개 같음(`variation` 제외 — 시드 없는 테스트). 계획과 달라진 곳: 스티커 매핑은 `style/packs.py` 가 publisher ↔ style 순환을 새로 만들어 최상위 `style_packs.py` 로, `writer/command.py` `_write` 는 합치면 안의 `return` 이 「다 쓴 뒤 임시저장」을 건너뛰어 인자를 keyword-only 로만. 정한 것(사용자 추천대로): `gate.json` 모양 그대로 · JSON 쓰기는 3벌만 · 키 파일 검사는 상수만 · `OTHER_RETRY_WAIT_SECONDS` 그대로. 발견(손대지 않음): `publisher/editor.py` `_normalize` 가 `str(값)` 이라 페이지 값이 null 이면 「None」과 대조됨(대조가 달라 멈추는 안전한 쪽) |
 | 13-3 주석 · docstring 근거 표기 | ✅ | 2026-11-24 | 커밋 `1bec78a`. 그 뒤 같은 세션에서 주석 · 문서 규칙을 전역 · ghg 쪽에 반영하고 절대 규칙 「전역 `~/.claude` 를 수정하지 않는다」를 지움(D147, 「마무리」의 두 항목) — 원본 백업은 그 세션 스크래치패드(재부팅 시 사라짐), `ghg-docs` 는 git 으로 diff 를 본다. CLAUDE.md 「코드 규칙」 주석 줄 · DECISIONS D146 · SETUP 109줄(콘솔 한도) · ROADMAP 13 줄도 고침. 계획과 달라진 곳: 근거 표기만이 아니라 src 주석 · docstring 을 모두 지움(사용자 결정, D146). 정한 것(추천대로): tests 의 문서 참조도 지움 · `profile.json` 한 줄 손으로 · `write.md` 「2 ~ 4줄」 그대로. 발견: pydantic 모델 docstring 이 `--json-schema` 의 `description` 이 되어 AI 에게 간다 — 그 4개는 글자를 그대로 둠(13-6 에서 D번호를 물음) |
-| 13-3b 테스트 주석 0 | ✅ | 2026-11-24 | 시작 커밋 `a780aea`(지운 tests docstring · 주석의 출처 — 주석 뽑기 804줄). 세션 끝에 커밋 전. 전체 검사 892 통과 · AST 대조 같음 37 / 다름 18(이름을 바꾼 17 파일 + `test_publisher_stickers.py` JS 주석) — 새 이름을 옛 이름으로 되돌리고 `ids=` · JS 주석 줄을 빼면 차이 0 · tests 주석 · docstring · 근거 표기 0. 바꾼 이름 26: 반드시 3(`test_tags_without_spaces_or_hash_pass` · `test_entry_is_unknown_unless_login_host_or_own_editor_with_title` · `test_endings_are_classified_ignoring_trailing_laughs_and_tildes`) + 기대를 말하지 않던 23(cli 2 · collector_clients 3 · doctor · failures(DESIGN §9 를 가리키던 이름) · gates_research · gates_similarity · gates_structure · gates_svg · images · notify · notify_message 2 · publisher_editor 2 · publisher_plan · scoring · style_analyze 2 · style_extract 2). 정한 것(추천대로): 26개 전부 · `test_scoring.py` 경우 설명은 `ids=` · 픽스처 HTML 머리 주석 4줄(`poc/out` 경로 · POC P13 출처) 지움 — 13-6 에서 POC 를 지우면 죽는 참조이고 「문서 참조 점검」은 `tests/fixtures` 를 보지 않는다. 보류(이름이 무엇을 재는지는 말함): `test_caption_table_link_and_sticker` · `test_sticker_counts_positions_and_identity` · `test_font_facts_are_read` · `test_blank_line_between_blocks` |
-| 13-4 문서 A — 색인 · 규칙 · 안내 | ⬜ | | |
+| 13-3b 테스트 주석 0 | ✅ | 2026-11-24 | 커밋 `782569e`. 시작 커밋 `a780aea`(지운 tests docstring · 주석의 출처 — 주석 뽑기 804줄). 전체 검사 892 통과 · AST 대조 같음 37 / 다름 18(이름을 바꾼 17 파일 + `test_publisher_stickers.py` JS 주석) — 새 이름을 옛 이름으로 되돌리고 `ids=` · JS 주석 줄을 빼면 차이 0 · tests 주석 · docstring · 근거 표기 0. 바꾼 이름 26: 반드시 3(`test_tags_without_spaces_or_hash_pass` · `test_entry_is_unknown_unless_login_host_or_own_editor_with_title` · `test_endings_are_classified_ignoring_trailing_laughs_and_tildes`) + 기대를 말하지 않던 23(cli 2 · collector_clients 3 · doctor · failures(DESIGN §9 를 가리키던 이름) · gates_research · gates_similarity · gates_structure · gates_svg · images · notify · notify_message 2 · publisher_editor 2 · publisher_plan · scoring · style_analyze 2 · style_extract 2). 정한 것(추천대로): 26개 전부 · `test_scoring.py` 경우 설명은 `ids=` · 픽스처 HTML 머리 주석 4줄(`poc/out` 경로 · POC P13 출처) 지움 — 13-6 에서 POC 를 지우면 죽는 참조이고 「문서 참조 점검」은 `tests/fixtures` 를 보지 않는다. 보류(이름이 무엇을 재는지는 말함): `test_caption_table_link_and_sticker` · `test_sticker_counts_positions_and_identity` · `test_font_facts_are_read` · `test_blank_line_between_blocks` |
+| 13-4 문서 A — 색인 · 규칙 · 안내 | ✅ | 2026-11-24 | 세션 끝에 커밋 전. 전체 검사 904 통과(새 `test_docs` 12 — ② 가 문서마다 돈다) · 문서 참조 점검 0 · 지운 문서 이름은 이 파일에만. `test_docs` 변형 확인: 색인 밖 문서 · 색인만 있는 행 · 없는 경로 · 절 번호 · 절 이름을 깨면 실패, 「### 8.」 번호만 지우면 통과(「## 7~9.」 가 남아 「§7 ~ 9」가 가리키는 절이 그대로 — 등가 변형). 정한 것(추천대로): 할 일이 아닌 두 줄 정리(13-4 체크 아래) · SETUP §6 자리에 「설정 파일과 .env」 · ② 에 걸리던 5곳을 지금 고침. 묻고 답을 못 받은 것: 08 시험 글을 지웠는지 — BACKLOG 「남은 일」에 둠. 발견(손대지 않음): `doctor.py` 의 「파일 없음 — 비밀값이 필요한 단계 전에 만든다」 — 단계 말이 남은 src 문구 |
 | 13-5 문서 B — 설계 통합 ① | ⬜ | | |
 | 13-6 문서 C — 설계 통합 ② · 옛 문서 지움 | ⬜ | | |
 | 마무리 | ⬜ | | |
@@ -209,6 +202,21 @@ DECISIONS 의 결정 하나하나가 어디로 갔는지 — 「DESIGN ⑤ 작�
 
 | ID | 결정 (한 줄) | 간 자리 |
 | --- | --- | --- |
+
+### GLOBAL_INVENTORY 에서 옮겨 둔 근거 — 13-6 「범위 · 원칙」 후보
+
+13-4 에서 `docs/GLOBAL_INVENTORY.md` 를 지웠다(원문은 `git show 782569e:docs/GLOBAL_INVENTORY.md`). CLAUDE.md 「전역 규칙과 다르게 하는 것」 행과 전역 항목 결정의 「왜」 — 이미 다른 문서에 있는 것은 그 자리를 적었다.
+
+- 계획서 선행 → 대화로 계획: 계획서 파일을 두면 단계 프롬프트와 두 벌이 되고, `docs/plans/` 가 생기면 전역 계획서 훅 3개가 켜진다 (D93 에도)
+- 공통 스택 → uv · ruff: D10 · D11
+- 공개 저장소 → 비공개: D12. 회사 정보 · 자격증명을 커밋하지 않는 것은 같다
+- 전역 설정을 저장소로 나르지 않는다 → 필요한 것만 복사: 목적은 다르지만(다른 PC 이전 / 이 저장소의 재현성) 회사 정보가 저장소로 들어갈 위험은 같아 회사 업무용 항목(`ghg` · `bo` · `kubectl` · `atlassian` 계열)은 뺀다 (D22)
+- `/settings-merge` → 사용자가 직접 부를 때만: 근거였던 절대 규칙 「전역 `~/.claude` 를 수정하지 않는다」가 D147 로 지워졌다 — 13-6 에서 이 행을 둘지 묻는다
+- `block-bo-secret.py` → 환경변수 화이트리스트는 테스트로 확인: `[실측] 2026-11-17` 그 변수 이름이 든 셸 명령이 막혔다. `uv run pytest` 명령 글자에는 그 이름이 없다
+- 훅을 저장소로 옮기지 않는다: 파이프라인이 저장소 설정을 읽게 되면 00:30 실행의 `claude -p` 호출마다 알림 훅이 뜬다. `[실측] 2026-11-17` P1 — 파이프라인(`cwd=agent/`)은 루트 `.claude/settings.json` 은 읽지 않지만 `.claude/settings.local.json` 은 읽는다 → `--setting-sources user,project` (D28, DESIGN §4.1 에 플래그만 있음)
+- 파이프라인에 전역 · 저장소 `CLAUDE.md` 가 실린다: 「Claude Code loads `CLAUDE.md` and `CLAUDE.local.md` from your current working directory and every directory above it」(code.claude.com/docs/en/memory) — `[실측] 2026-11-17` P1 에서 실렸고 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` 로 막았다 (D28)
+- 웹 조사 규율은 스킬이 아니라 `agent/prompts/research.md` 에 녹인다: 리서치 단계에는 Skill 도구가 없다 — `[실측] 2026-11-17` P1 의 init 도구는 `StructuredOutput` · `WebFetch` · `WebSearch` 뿐
+- 비율 이름: 전역 파이썬 규칙에서 `_ratio` · `_rate` 는 0 ~ 1 이라, 1 을 넘는 값은 다른 이름을 쓴다(설정 `volume_per_doc_cap` · `trend_multiple_cap`)
 
 ## 도구 (읽기만 — 결과를 그대로 보고에 붙인다)
 
@@ -331,7 +339,7 @@ print("DECISIONS 줄", len(ids), "· 대응표에 없음", missing, "· 자리 �
 EOF
 ```
 
-문서 참조 점검 (13-4 ~ 13-6 — 없는 경로 · D번호 · DESIGN § 참조, POC 를 지운 뒤에는 P번호도 문제로 센다. 2026-11-24 기준선: D · P · § 는 0, 경로 8건은 `~/.claude` · `src/blog_auto/` 기준의 짧은 표기라 오탐 — 13-5 에서 `src/blog_auto/…` 로 고치면 줄어든다. DECISIONS 를 지운 뒤에는 남은 D번호가 모두 문제로 나온다):
+문서 참조 점검 (13-4 ~ 13-6 — 없는 경로 · D번호 · DESIGN § 참조, POC 를 지운 뒤에는 P번호도 문제로 센다. 13-4 를 마친 기준선: 0 — 짧은 경로 표기는 13-4 에서 고쳤고 GLOBAL_INVENTORY 를 지웠다. 문서의 경로는 `tests/test_docs.py` ② 도 본다. DECISIONS 를 지운 뒤에는 남은 D번호가 모두 문제로 나온다):
 
 ```bash
 python3 - <<'EOF'
