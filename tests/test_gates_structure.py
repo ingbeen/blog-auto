@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from blog_auto.config import Topic
-from blog_auto.gates.structure import body_length, check_block_order, check_editor_shape, check_structure
+from blog_auto.gates.structure import body_length, check_editor_shape, check_structure, order_problems
 from blog_auto.models import (
     Block,
     DisclaimerBlock,
@@ -111,7 +111,7 @@ def test_untested_shapes_fail_at_their_block(blocks: list[Block], index: int) ->
     When: 순서를 검사하면
     Then: 어긴 블록 번호가 사유에 있다
     """
-    reasons = check_block_order(blocks)
+    reasons = order_problems(list(enumerate(blocks)))
 
     assert any(reason.startswith(f"블록 {index}(") for reason in reasons)
 

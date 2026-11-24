@@ -5,7 +5,10 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
-from typing import Any
+from typing import Any, Literal
+
+# 실행 종류 — 사람이 돌렸는지 launchd 가 돌렸는지 (runs.TRIGGER_TYPE)
+Trigger = Literal["MANUAL", "SCHEDULE"]
 
 
 def start_run(
@@ -13,7 +16,7 @@ def start_run(
     *,
     run_key: str,
     command: str,
-    trigger_type: str,
+    trigger_type: Trigger,
     started_at: str,
 ) -> int:
     cursor = connection.execute(

@@ -26,8 +26,8 @@ from blog_auto.collector.ai import (
     ReviewVerdict,
     accept_news_picks,
     apply_review,
-    compact,
 )
+from blog_auto.collector.datalab import MAX_GROUPS_PER_REQUEST
 from blog_auto.collector.ecos import period_range
 from blog_auto.collector.http import Api, CollectorError
 from blog_auto.collector.naver_search import NewsItem
@@ -38,10 +38,11 @@ from blog_auto.db.connection import transaction
 from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, prune_day, save_keyword, upsert_snapshot
 from blog_auto.db.reviews import VERDICT_KEEP, VERDICT_REJECT, KeywordReviewRecord, latest_reviews, record_reviews
+from blog_auto.runlog import EventLog
+from blog_auto.text import compact
 
 ORIGIN_SEED = "SEED"
 ORIGIN_NEWS = "NEWS"
-DATALAB_GROUPS_PER_REQUEST = 5
 # 어제 데이터가 아직 없을 때를 대비해 앞으로 더 받는 날 — 창은 응답의 마지막 날짜에 맞춘다
 DATALAB_EXTRA_DAYS = 3
 REVIEW_AI = "AI"  # 이번 실행에 AI 가 검토함 (또는 모두 유효한 이전 판정)
@@ -78,10 +79,6 @@ class KeywordAgent(Protocol):
     ) -> NewsKeywordPick: ...
 
     def review_keywords(self, items: Sequence[ReviewItem], *, today: date) -> tuple[KeywordReview, str]: ...
-
-
-class EventLog(Protocol):
-    def event(self, step: str, event: str, **data: Any) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -225,6 +222,7 @@ class Collector:
         for topic, keywords in self._pick_news_keywords(news_inputs).items():
             summary = self._summary.topics[topic]
             summary.news_picked = len(keywords)
+            # 검색광고 힌트는 띄어쓰기 · 문장부호를 뺀 꼴이어도 받음
             hints = _dedupe(form for form in (compact(keyword) for keyword in keywords) if form)
             for batch in _chunks(hints, MAX_HINTS_PER_REQUEST):
                 stats = self._guard(Api.SEARCHAD, partial(self._sources.searchad.keyword_stats, batch)) or []
@@ -351,7 +349,7 @@ class Collector:
         end = self._today - timedelta(days=1)
         start = end - timedelta(days=days - 1 + DATALAB_EXTRA_DAYS)
         measured = 0
-        for batch in _chunks(chosen, DATALAB_GROUPS_PER_REQUEST):
+        for batch in _chunks(chosen, MAX_GROUPS_PER_REQUEST):
             ratios = self._guard(
                 Api.DATALAB, partial(self._sources.datalab.daily_ratios, [c.keyword for c in batch], start, end)
             )

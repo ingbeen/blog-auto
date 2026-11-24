@@ -8,7 +8,7 @@ import pytest
 from jinja2 import Environment, meta
 
 from blog_auto.agent.prompts import PROMPTS_DIR, render_prompt
-from blog_auto.config import REPO_ROOT, load_settings
+from blog_auto.config import REPO_ROOT, WriterConfig, load_settings
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.models import Fact, ParagraphBlock, PostDraft, Research
 from blog_auto.writer.assemble import illustration_variables
@@ -98,18 +98,24 @@ def _builders() -> dict[str, dict[str, Any]]:
             variation={"도입": "결론부터"},
             recent_patterns="없음",
             charts=[ChartSeriesInfo("base_rate", "기준금리", "연%", "202312", "202610", 35)],
-            illustration_max=1,
             banned_md="- 금지",
-            length_min=1500,
-            length_max=3500,
-            line_chars_max=50,
-            block_lines_max=5,
-            thumbnail_line_chars_max=10,
-            emphasis_bold_max=5,
-            emphasis_accent_max=2,
-            emphasis_accent_chars_max=25,
-            table_columns_max=3,
-            table_cell_chars_max=8,
+            writer=WriterConfig(
+                length_min=1500,
+                length_max=3500,
+                illustration_max=1,
+                line_chars_max=50,
+                block_lines_max=5,
+                thumbnail_line_chars_max=10,
+                emphasis_bold_max=5,
+                emphasis_accent_max=2,
+                emphasis_accent_chars_max=25,
+                table_columns_max=3,
+                table_cell_chars_max=8,
+                official_domains=("korea.kr",),
+                select_candidate_days=7,
+                select_recent_days=90,
+                avoid_recent_count=5,
+            ),
         ),
         "factcheck.md": factcheck_variables(
             today=TODAY,

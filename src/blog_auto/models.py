@@ -10,8 +10,13 @@ from typing import Literal
 from pydantic import BaseModel, HttpUrl
 
 from blog_auto.config import Topic
+from blog_auto.text import reader_lines
 
 # ---------------------------------------------------------------- 리서치
+
+
+# PostPackage.images 에서 제목 카드(대표 이미지)의 열쇠 — 나머지 열쇠는 블록 번호
+TITLE_CARD_KEY = "title_card"
 
 
 class Source(BaseModel):
@@ -43,17 +48,12 @@ class Research(BaseModel):
 # ---------------------------------------------------------------- 글 블록
 
 
-def _lines(*texts: str) -> list[str]:
-    # 줄마다 공백을 하나로 — 빈 줄은 버림
-    return [normalized for text in texts for line in text.split("\n") if (normalized := " ".join(line.split()))]
-
-
 class HeadingBlock(BaseModel):
     type: Literal["heading"]
     text: str
 
     def text_lines(self) -> list[str]:
-        return _lines(self.text)
+        return reader_lines(self.text)
 
 
 class Emphasis(BaseModel):
@@ -69,7 +69,7 @@ class ParagraphBlock(BaseModel):
     emphasis: list[Emphasis]
 
     def text_lines(self) -> list[str]:
-        return _lines(self.text)
+        return reader_lines(self.text)
 
 
 class ListBlock(BaseModel):
@@ -79,7 +79,7 @@ class ListBlock(BaseModel):
     source_ids: list[str]
 
     def text_lines(self) -> list[str]:
-        return _lines(*self.items)
+        return reader_lines(*self.items)
 
 
 class QuoteBlock(BaseModel):
@@ -89,7 +89,7 @@ class QuoteBlock(BaseModel):
     style: Literal["default", "bubble"]  # bubble = 핵심 문구 말풍선 (D126 · P19)
 
     def text_lines(self) -> list[str]:
-        return _lines(self.text)
+        return reader_lines(self.text)
 
 
 class DividerBlock(BaseModel):
@@ -107,7 +107,7 @@ class TableBlock(BaseModel):
     source_ids: list[str]
 
     def text_lines(self) -> list[str]:
-        return _lines(*self.headers, *(cell for row in self.rows for cell in row), self.caption or "")
+        return reader_lines(*self.headers, *(cell for row in self.rows for cell in row), self.caption or "")
 
 
 class ImageBlock(BaseModel):
@@ -118,7 +118,7 @@ class ImageBlock(BaseModel):
     caption: str | None
 
     def text_lines(self) -> list[str]:
-        return _lines(self.caption or "")
+        return reader_lines(self.caption or "")
 
 
 class StickerBlock(BaseModel):
@@ -134,7 +134,7 @@ class DisclaimerBlock(BaseModel):
     text: str
 
     def text_lines(self) -> list[str]:
-        return _lines(self.text)
+        return reader_lines(self.text)
 
 
 Block = (

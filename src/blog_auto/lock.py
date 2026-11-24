@@ -10,8 +10,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from blog_auto.fileio import PRIVATE_FILE_MODE
+
 LOCK_FILE_NAME = "run.lock"
-LOCK_FILE_MODE = 0o600
 
 
 class LockError(Exception):
@@ -27,7 +28,7 @@ def run_lock(path: Path) -> Iterator[None]:
     """기다리지 않는다 — 다른 실행이 잡고 있으면 바로 LockError."""
     try:
         # 폴더는 만들지 않는다 — 저장소 밖 폴더는 권한 700 으로 사람이 만든다 (docs/SETUP.md §2)
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, LOCK_FILE_MODE)
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, PRIVATE_FILE_MODE)
     except OSError as exc:
         raise LockError(
             f"잠금 파일을 열지 못했습니다: {path} → docs/SETUP.md §2 의 폴더가 있는지 확인하세요 ({exc})"

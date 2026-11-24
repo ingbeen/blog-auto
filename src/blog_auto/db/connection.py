@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from blog_auto.db.schema import MIGRATIONS, SCHEMA_VERSION
+from blog_auto.db.schema import MIGRATIONS, SCHEMA_VERSION, apply_migration
 
 BUSY_TIMEOUT_MS = 5000
 
@@ -66,5 +66,5 @@ def migrate(connection: sqlite3.Connection) -> None:
         )
     for version in range(current, SCHEMA_VERSION):
         with transaction(connection):
-            MIGRATIONS[version](connection)
+            apply_migration(connection, MIGRATIONS[version])
             connection.execute(f"PRAGMA user_version = {version + 1}")

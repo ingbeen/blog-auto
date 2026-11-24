@@ -16,7 +16,7 @@ from blog_auto.agent.pool import STEP_USAGE_CHECK
 from blog_auto.clock import KST
 from blog_auto.config import REPO_ROOT, Topic
 from blog_auto.db.posts import STATUS_DRAFTED
-from blog_auto.db.runs import AgentCallUsage
+from blog_auto.db.runs import AgentCallUsage, Trigger
 from blog_auto.notify.quiet import WEEKDAY_NAMES
 from blog_auto.publisher.save import SaveOutcome
 from blog_auto.writer.command import WriteOutcome
@@ -25,7 +25,7 @@ from blog_auto.writer.post import PostOutcome
 APP = "[blog-auto]"
 INDENT = "   "
 READABILITY_PREFIX = "[가독성]"
-TRIGGER_NAMES = {"MANUAL": "수동", "SCHEDULE": "예약"}
+TRIGGER_NAMES: dict[Trigger, str] = {"MANUAL": "수동", "SCHEDULE": "예약"}
 SAVE_STATES = {"FAILED": "저장 실패", "NOT_STARTED": "저장 안 함", "DECLINED": "누르지 않음"}
 CLOSED_CHROME_ALERT = "켜져 있던 전용 크롬을 닫고 저장했습니다 — 그 창에서 저장하지 않은 수정은 사라졌을 수 있습니다"
 MAYBE_SAVED_GUIDE = "저장됐을 수 있음 — 임시저장 목록을 확인하세요 (다시 저장하면 둘이 됩니다)"
@@ -43,7 +43,7 @@ class CollectReport:
 class RunReport:
     run_key: str
     run_dir: Path
-    trigger: str
+    trigger: Trigger
     started_at: datetime
     count: int
     save: bool
@@ -85,11 +85,11 @@ def summary_message(report: RunReport) -> str:
     return "\n".join(lines)
 
 
-def refusal_message(trigger: str, moment: datetime, reason: str) -> str:
+def refusal_message(trigger: Trigger, moment: datetime, reason: str) -> str:
     return f"{APP} {_when(moment)} {TRIGGER_NAMES[trigger]} 실행을 시작하지 않았습니다 — {reason}"
 
 
-def crash_message(trigger: str, moment: datetime, error: str, run_dir: Path) -> str:
+def crash_message(trigger: Trigger, moment: datetime, error: str, run_dir: Path) -> str:
     return (
         f"{APP} [긴급] {_when(moment)} {TRIGGER_NAMES[trigger]} 실행이 예외로 끝났습니다 — {error}\n"
         f"→ {_display(run_dir / 'run.jsonl')} 와 launchd 로그를 확인하세요\n"

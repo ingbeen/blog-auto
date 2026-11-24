@@ -12,8 +12,8 @@ from pathlib import Path
 from blog_auto.agent.billing_guard import BillingGuardError, ensure_no_api_key
 from blog_auto.agent.isolation import ProbeReport
 from blog_auto.config import ConfigError, Settings
+from blog_auto.fileio import PRIVATE_FILE_MODE
 
-PRIVATE_FILE_MODE = 0o600
 PRIVATE_DIR_MODE = 0o700
 VERSION_TIMEOUT_SECONDS = 10
 

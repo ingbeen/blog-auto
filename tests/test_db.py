@@ -10,7 +10,7 @@ from blog_auto.db.connection import DatabaseError, connect, schema_version, tran
 from blog_auto.db.keywords import Snapshot, query_trends, save_keyword, upsert_snapshot
 from blog_auto.db.reviews import KeywordReviewRecord, latest_reviews, record_reviews
 from blog_auto.db.runs import ApiCallRecord, count_api_calls, record_api_call
-from blog_auto.db.schema import MIGRATIONS, SCHEMA_VERSION
+from blog_auto.db.schema import MIGRATIONS, SCHEMA_VERSION, apply_migration
 
 NOW = "2026-11-18T10:00:00+09:00"
 
@@ -74,8 +74,8 @@ def test_v2_db_gains_posts_and_rate_limit_columns_keeping_rows(tmp_path: Path) -
     """
     path = tmp_path / "blog.db"
     old = sqlite3.connect(path, autocommit=True)
-    for migration in MIGRATIONS[:2]:
-        migration(old)
+    for statements in MIGRATIONS[:2]:
+        apply_migration(old, statements)
     old.execute("PRAGMA user_version = 2")
     old.execute(
         "INSERT INTO agent_calls (STEP, SESSION_ID, CREATED_AT) VALUES ('KEYWORD_REVIEW', 's-06', '2026-11-18')"
@@ -105,8 +105,8 @@ def test_v4_db_drops_publish_columns_keeping_posts(tmp_path: Path) -> None:
     path = tmp_path / "blog.db"
     old = sqlite3.connect(path, autocommit=True)
     old.execute("PRAGMA foreign_keys = OFF")
-    for migration in MIGRATIONS[:4]:
-        migration(old)
+    for statements in MIGRATIONS[:4]:
+        apply_migration(old, statements)
     old.execute("PRAGMA user_version = 4")
     old.execute(
         "INSERT INTO posts (RUN_ID, KEYWORD_ID, FORMAT, SEARCH_INTENT, TITLE, STATUS, POST_DIR, SAVED_AT, CREATED_AT)"
@@ -137,8 +137,8 @@ def test_v5_db_gains_the_account_column_keeping_calls(tmp_path: Path) -> None:
     path = tmp_path / "blog.db"
     old = sqlite3.connect(path, autocommit=True)
     old.execute("PRAGMA foreign_keys = OFF")
-    for migration in MIGRATIONS[:5]:
-        migration(old)
+    for statements in MIGRATIONS[:5]:
+        apply_migration(old, statements)
     old.execute("PRAGMA user_version = 5")
     old.execute(
         "INSERT INTO agent_calls (RUN_ID, STEP, SESSION_ID, MODEL, EFFORT, CREATED_AT)"
@@ -164,8 +164,8 @@ def test_v6_db_drops_the_count_columns_keeping_runs(tmp_path: Path) -> None:
     """
     path = tmp_path / "blog.db"
     old = sqlite3.connect(path, autocommit=True)
-    for migration in MIGRATIONS[:6]:
-        migration(old)
+    for statements in MIGRATIONS[:6]:
+        apply_migration(old, statements)
     old.execute("PRAGMA user_version = 6")
     old.execute(
         "INSERT INTO runs (RUN_KEY, COMMAND, TRIGGER_TYPE, STARTED_AT, FINISHED_AT, EXIT_CODE, SUMMARY_JSON)"

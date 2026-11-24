@@ -17,7 +17,7 @@ from blog_auto.config import PublisherConfig, load_settings
 from blog_auto.publisher import editor as editor_module
 from blog_auto.publisher import guard
 from blog_auto.publisher.editor import Editor
-from blog_auto.writer.drafting import StickerChoice
+from blog_auto.style_packs import StickerChoice
 
 WriteConfig = Callable[[dict[str, str]], Path]
 PACKS = ["motion2d_01", "motion3d_02", "cafe_004", "cafe_005", "cafe_001", "cafe_002", "clip_001"]

@@ -11,11 +11,11 @@ from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from typing import Any, get_args
 
-from blog_auto.collector.ai import compact
 from blog_auto.config import Topic, as_topic
 from blog_auto.db.keywords import STATUS_NEW, TrendRow, find_keyword_id, query_trends
 from blog_auto.db.posts import RecentPost
 from blog_auto.models import SelectResult
+from blog_auto.text import compact
 
 STEP_SELECT = "SELECT"
 MANUAL_CANDIDATE_ID = "c1"

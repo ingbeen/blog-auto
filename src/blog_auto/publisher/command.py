@@ -8,7 +8,7 @@ from pathlib import Path
 from blog_auto.clock import iso, now_kst
 from blog_auto.config import Settings
 from blog_auto.db.connection import connect
-from blog_auto.db.runs import finish_run, start_run
+from blog_auto.db.runs import Trigger, finish_run, start_run
 from blog_auto.masking import mask_secrets
 from blog_auto.publisher.save import (
     Confirm,
@@ -38,7 +38,7 @@ def run_save(
     post_dir: Path,
     *,
     confirm: Confirm | None,
-    trigger_type: str,
+    trigger_type: Trigger,
     driver_factory: DriverFactory | None = None,
     now: Callable[[], datetime] = now_kst,
 ) -> SaveCommandOutcome:

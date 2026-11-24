@@ -5,32 +5,13 @@
 """
 
 from pathlib import Path
-from typing import Protocol
 
 from pydantic import BaseModel
 
-from blog_auto.agent.calls import AgentStepError
+from blog_auto.agent.calls import AgentStepError, StepCaller
 from blog_auto.agent.failures import FailureKind
 from blog_auto.config import StepConfig
-
-
-class StepCaller(Protocol):
-    """`agent.calls.AgentCaller` 의 모양 — 테스트는 가짜로 바꾼다."""
-
-    def call[T: BaseModel](
-        self,
-        step_name: str,
-        step: StepConfig,
-        prompt: str,
-        output_model: type[T],
-        *,
-        raw_dir: Path,
-        post_id: int | None = None,
-    ) -> tuple[T, str]: ...
-
-
-class EventLog(Protocol):
-    def event(self, step: str, event: str, **data: object) -> None: ...
+from blog_auto.runlog import EventLog
 
 
 def call_with_retry[T: BaseModel](

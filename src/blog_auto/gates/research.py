@@ -8,6 +8,7 @@ from collections.abc import Collection
 from blog_auto.config import Topic
 from blog_auto.gates.sources import official_sources
 from blog_auto.models import Research
+from blog_auto.text import one_line
 
 
 def check_research(
@@ -20,7 +21,7 @@ def check_research(
     official_domains: Collection[str],
 ) -> list[str]:
     reasons = []
-    queries = {" ".join(query.split()).lower() for query in research.queries if query.strip()}
+    queries = {one_line(query).lower() for query in research.queries if query.strip()}
     if len(queries) < min_queries:
         reasons.append(
             f"서로 다른 검색어가 {len(queries)}개입니다 — {min_queries}개 이상, 표현 · 조건을 바꿔 검색하세요"

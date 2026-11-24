@@ -21,7 +21,7 @@ from blog_auto.config import AgentConfig, BrowserConfig, Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.db.runs import AgentCallUsage
-from blog_auto.db.schema import MIGRATIONS
+from blog_auto.db.schema import MIGRATIONS, apply_migration
 from blog_auto.doctor import CheckResult, Status
 from blog_auto.publisher.command import SaveCommandOutcome
 from blog_auto.publisher.save import SaveOutcome, SaveReport
@@ -398,8 +398,8 @@ def test_db_backup_does_not_migrate_before_copying(
     db_file = tmp_path / "data" / "blog.db"
     db_file.parent.mkdir()
     old = sqlite3.connect(db_file, autocommit=True)
-    for migration in MIGRATIONS[:2]:
-        migration(old)
+    for statements in MIGRATIONS[:2]:
+        apply_migration(old, statements)
     old.execute("PRAGMA user_version = 2")
     old.execute(
         "INSERT INTO keywords (KEYWORD, TOPIC, STATUS, FIRST_SEEN_AT, UPDATED_AT)"

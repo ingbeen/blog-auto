@@ -23,7 +23,7 @@ from blog_auto.db.posts import (
 )
 from blog_auto.db.runs import start_run
 from blog_auto.db.saves import attempt_covers, count_clicks_since, finish_save, mark_clicked, start_save
-from blog_auto.db.schema import MIGRATIONS, SCHEMA_VERSION
+from blog_auto.db.schema import MIGRATIONS, SCHEMA_VERSION, apply_migration
 
 NOW = "2026-11-19T10:00:00+09:00"
 
@@ -64,8 +64,8 @@ def test_v3_db_gains_saves_keeping_posts(tmp_path: Path) -> None:
     path = tmp_path / "blog.db"
     old = sqlite3.connect(path, autocommit=True)
     old.execute("PRAGMA foreign_keys = OFF")
-    for migration in MIGRATIONS[:3]:
-        migration(old)
+    for statements in MIGRATIONS[:3]:
+        apply_migration(old, statements)
     old.execute("PRAGMA user_version = 3")
     old.execute(
         "INSERT INTO posts (RUN_ID, KEYWORD_ID, FORMAT, SEARCH_INTENT, STATUS, POST_DIR, CREATED_AT)"

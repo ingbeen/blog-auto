@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from blog_auto.models import Block, Emphasis, ParagraphBlock
+from blog_auto.text import one_line
 
 STYLE_SUBJECTS = {"bold": "굵게는", "accent": "강조색은"}
 
@@ -17,11 +18,6 @@ class EmphasisLimits:
     bold_max: int
     accent_max: int
     accent_chars_max: int
-
-
-def normalized(text: str) -> str:
-    """줄 안 공백을 하나로 — `text_lines()` 가 줄을 정리하는 방식과 같다."""
-    return " ".join(text.split())
 
 
 def accept_emphasis(blocks: Sequence[Block], limits: EmphasisLimits) -> tuple[list[Block], list[str]]:
@@ -36,7 +32,7 @@ def accept_emphasis(blocks: Sequence[Block], limits: EmphasisLimits) -> tuple[li
             continue
         kept: list[Emphasis] = []
         for item in block.emphasis:
-            text = normalized(item.text)
+            text = one_line(item.text)
             problem = _problem(text, item.style, block, has_one=bool(kept), used=used[item.style], cap=caps[item.style])
             if problem is None and item.style == "accent" and len(text) > limits.accent_chars_max:
                 problem = f"강조색은 {limits.accent_chars_max}자까지"

@@ -8,6 +8,7 @@ from typing import Literal
 from playwright.sync_api import Frame, Locator, Page
 
 from blog_auto.config import PublisherConfig
+from blog_auto.text import one_line
 
 ClickRole = Literal["button", "link", "menuitem", "option"]
 Scope = Page | Frame | Locator
@@ -221,5 +222,5 @@ def blocked_reason(texts: list[str], rules: PublisherConfig) -> str | None:
 
 def _read_texts(target: Locator) -> list[str]:
     values = [target.inner_text(), target.get_attribute("aria-label"), target.get_attribute("title")]
-    normalized = (" ".join(value.split()) for value in values if value is not None)
+    normalized = (one_line(value) for value in values if value is not None)
     return [text for text in normalized if text]

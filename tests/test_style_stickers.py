@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from blog_auto import style_packs
 from blog_auto.clock import KST
 from blog_auto.config import Settings, load_settings
 from blog_auto.db.connection import connect
@@ -20,8 +21,7 @@ from blog_auto.publisher.editor import EditorError
 from blog_auto.style import stickers
 from blog_auto.style.command import run_sticker_check
 from blog_auto.style.stickers import PanelReport
-from blog_auto.writer import drafting
-from blog_auto.writer.drafting import StickerChoice
+from blog_auto.style_packs import StickerChoice
 
 WriteConfig = Callable[[dict[str, str]], Path]
 NOW = datetime(2026, 11, 19, 12, 0, tzinfo=KST)
@@ -51,7 +51,7 @@ def packs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         },
     }
     (pack / "sticker_map.json").write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
-    monkeypatch.setattr(drafting, "STYLE_PACKS_DIR", tmp_path / "packs")
+    monkeypatch.setattr(style_packs, "STYLE_PACKS_DIR", tmp_path / "packs")
     return tmp_path / "packs"
 
 

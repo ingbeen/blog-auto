@@ -6,7 +6,6 @@
 확인은 글 수 +1 · 목록 항목 · 스크린샷까지 — 저장한 글을 불러와 다시 대조하지 않는다 (D104).
 """
 
-import json
 import random
 import re
 import sqlite3
@@ -37,9 +36,9 @@ from blog_auto.db.saves import (
     mark_clicked,
     start_save,
 )
-from blog_auto.fileio import write_bytes_atomic, write_text_atomic
+from blog_auto.fileio import write_bytes_atomic, write_json, write_text_atomic
 from blog_auto.gates.structure import check_editor_shape, check_tags
-from blog_auto.models import ImageBlock, PostPackage, StickerBlock
+from blog_auto.models import TITLE_CARD_KEY, ImageBlock, PostPackage, StickerBlock
 from blog_auto.publisher.editor import (
     PACK_TAB_STRIP,
     Editor,
@@ -50,7 +49,7 @@ from blog_auto.publisher.editor import (
     wait_for_match,
 )
 from blog_auto.publisher.guard import PublishGuardError, safe_click
-from blog_auto.publisher.plan import TITLE_CARD_KEY, plan_editor
+from blog_auto.publisher.plan import plan_editor
 from blog_auto.publisher.session import (
     RESUME_POPUP,
     Entry,
@@ -61,7 +60,7 @@ from blog_auto.publisher.session import (
     read_resume_text,
 )
 from blog_auto.runlog import RunLog
-from blog_auto.writer.drafting import StickerChoice, load_sticker_map
+from blog_auto.style_packs import StickerChoice, load_sticker_map
 
 SAVE_DIR_NAME = "save"
 STICKERS_FILE = "stickers.json"
@@ -446,7 +445,7 @@ class ChromeDriver:
         except ValueError as exc:
             raise SaveStop(FailureKind.OTHER, str(exc), input_started=False) from exc
         # 무작위로 고른 스티커 — 넣다 멈추면 어느 팩이었는지 가릴 근거 ([실측] 2026-11-19 기록이 없어 못 가림)
-        _write_json(
+        write_json(
             shots_dir / STICKERS_FILE,
             {str(block): {"pack": choice.pack, "item": choice.item} for block, choice in chosen.items()},
         )
@@ -469,7 +468,7 @@ class ChromeDriver:
             input_started = True
             editor.write(plan, images, {block: choice for block, choice in chosen.items() if block not in missing})
             differences = wait_for_match(page, plan.expected)
-            _write_json(shots_dir / "compare.json", {"differences": differences, "notes": notes})
+            write_json(shots_dir / "compare.json", {"differences": differences, "notes": notes})
             capture_editor(page, shots_dir)
             if differences:
                 raise SaveStop(
@@ -477,7 +476,7 @@ class ChromeDriver:
                 )
             # 태그는 발행 창에만 칸이 있다 — 창을 여는 것만 허용, 창 안은 누르지 않음 (D137)
             layer = editor.fill_publish_layer(category, package.tags)
-            _write_json(
+            write_json(
                 shots_dir / "compare.json",
                 {"differences": differences, "notes": notes, "category": layer.category, "tags": list(layer.tags)},
             )
@@ -510,7 +509,7 @@ class ChromeDriver:
             write_bytes_atomic(shots_dir / "after-save.png", page.screenshot())
             entries = self._read_list(page, after, package.title)
             write_bytes_atomic(shots_dir / "list.png", page.screenshot())
-            _write_json(
+            write_json(
                 shots_dir / "save.json", {"before": before, "after": after, "entries": entries, "dialogs": dialogs}
             )
             self._pause()
@@ -597,8 +596,7 @@ class ChromeDriver:
         return entries
 
     def _pause(self) -> None:
-        browser = self._settings.browser
-        time.sleep(self._rng.randint(browser.delay_ms_min, browser.delay_ms_max) / 1000)
+        chrome.human_pause(self._settings.browser, self._rng)
 
 
 def resume_note(moment: datetime | None, *, ours: bool) -> str:
@@ -702,10 +700,6 @@ def _keep_last_state(page: Page, shots_dir: Path, notes: Sequence[str]) -> None:
         tabs = page.locator(PACK_TAB_STRIP)
         if tabs.count() == 1:
             write_text_atomic(shots_dir / "last-sticker-tabs.html", tabs.evaluate("el => el.outerHTML"))
-        _write_json(shots_dir / "last-notes.json", list(notes))
+        write_json(shots_dir / "last-notes.json", list(notes))
     except PlaywrightError:
         pass  # 남기는 것은 덤 — 원래 실패를 가리지 않게
-
-
-def _write_json(path: Path, value: object) -> None:
-    write_text_atomic(path, json.dumps(value, ensure_ascii=False, indent=2, default=str) + "\n")

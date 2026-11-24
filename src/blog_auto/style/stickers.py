@@ -21,7 +21,7 @@ from blog_auto.config import Settings
 from blog_auto.publisher.editor import SIDEBAR_CLOSE, STICKER_OPEN, Editor, EditorError
 from blog_auto.publisher.guard import safe_click
 from blog_auto.publisher.session import Entry, open_editor
-from blog_auto.writer.drafting import StickerChoice
+from blog_auto.style_packs import StickerChoice
 
 # 패널의 팩 탭 이름표는 팩 ID(`cafe_001`), 스티커는 `<팩>-<순번>` — 에디터의 다른 버튼은 한글 이름표 (P13)
 PACK_LABEL = re.compile(r"^[A-Za-z0-9_]+$")
@@ -110,8 +110,7 @@ class ChromePanel:
         return packs
 
     def _pause(self) -> None:
-        browser = self._settings.browser
-        time.sleep(self._rng.randint(browser.delay_ms_min, browser.delay_ms_max) / 1000)
+        chrome.human_pause(self._settings.browser, self._rng)
 
 
 def _labels(page: Page, pattern: re.Pattern[str]) -> list[str]:

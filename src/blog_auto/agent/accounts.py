@@ -5,16 +5,15 @@
 """
 
 import os
-import re
 import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from blog_auto.config import ACCOUNT_NAME
+from blog_auto.fileio import PRIVATE_FILE_MODE
+
 ACCOUNTS_DIR_NAME = "claude"
-# 파일 이름이 되므로 ASCII 만 (D15)
-ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
-TOKEN_FILE_MODE = 0o600
 
 
 class AccountError(Exception):
@@ -69,7 +68,7 @@ def account_token(token_file: Path, name: str) -> Path:
             f"토큰 파일이 비어 있습니다: {path} → scripts/save-claude-token.sh {name} 로 다시 저장하세요"
         )
     mode = stat.S_IMODE(info.st_mode)
-    if mode != TOKEN_FILE_MODE:
+    if mode != PRIVATE_FILE_MODE:
         raise AccountError(f"토큰 파일 권한이 {mode:o} 입니다: {path} → chmod 600 {path}")
     return path
 

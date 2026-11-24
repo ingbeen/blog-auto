@@ -7,6 +7,7 @@ from blog_auto.config import Topic
 from blog_auto.models import (
     Block,
     DisclaimerBlock,
+    DividerBlock,
     HeadingBlock,
     ImageBlock,
     ListBlock,
@@ -16,7 +17,7 @@ from blog_auto.models import (
     StickerBlock,
     TableBlock,
 )
-from blog_auto.publisher.plan import order_problems
+from blog_auto.text import one_line
 
 # 대표 이미지 템플릿이 두 줄로 그린다 — 둘째 줄은 강조색 (D127)
 THUMBNAIL_LINE_COUNT = 2
@@ -78,7 +79,7 @@ def check_thumbnail(lines: Sequence[str], max_chars: int) -> list[str]:
         return [f"썸네일 문구(thumbnail_lines)가 {len(lines)}줄입니다 — {THUMBNAIL_LINE_COUNT}줄로 쓰세요"]
     reasons = []
     for number, line in enumerate(lines, start=1):
-        text = " ".join(line.split())
+        text = one_line(line)
         if not text:
             reasons.append(f"썸네일 문구 {number}줄이 비었습니다")
         elif len(text) > max_chars:
@@ -99,12 +100,40 @@ def check_tags(tags: Sequence[str]) -> list[str]:
 
 def check_editor_shape(blocks: Sequence[Block]) -> list[str]:
     """에디터에 넣을 수 있는 모양인지 — 블록 순서 + 빈 블록 · 표 칸 수. 임시저장 전에도 쓴다 (사람이 고친 post.json)."""
-    return check_block_order(blocks) + _empty_blocks(blocks)
+    return order_problems(list(enumerate(blocks))) + _empty_blocks(blocks)
 
 
-def check_block_order(blocks: Sequence[Block]) -> list[str]:
-    """에디터로 옮길 때 시험한 모양만 허용한다 — 규칙은 임시저장 동작 계획과 한 곳(`publisher.plan`)에 있다."""
-    return order_problems(blocks)
+def order_problems(items: Sequence[tuple[int, Block]]) -> list[str]:
+    """에디터에서 시험한 블록 순서가 아니면 블록 번호와 고칠 방향 — 재작성 프롬프트에 그대로 들어간다
+    (`agent/prompts/write.md`). items 는 (원래 블록 번호, 블록) — 임시저장이 뺀 블록이 있어도 번호는 원래 것이다."""
+    reasons = []
+    if items and not isinstance(items[0][1], ParagraphBlock):
+        index, block = items[0]
+        reasons.append(f"블록 {index}({block.type}): 첫 블록은 문단(paragraph)이어야 합니다")
+    for position, (index, block) in enumerate(items):
+        before = items[position - 1][1] if position > 0 else None
+        after = items[position + 1][1] if position + 1 < len(items) else None
+        where = f"블록 {index}({block.type})"
+        if isinstance(block, ListBlock | QuoteBlock | TableBlock) and not left_paragraph(after):
+            reasons.append(f"{where} 바로 뒤는 왼쪽 정렬 문단이어야 합니다 — 읽는 법이나 눈여겨볼 점을 한두 문장으로")
+        if isinstance(block, DividerBlock):
+            if not left_paragraph(before):
+                reasons.append(f"{where}: 구분선은 왼쪽 정렬 문단 바로 뒤에만 둡니다")
+            if not (left_paragraph(after) or isinstance(after, HeadingBlock)):
+                reasons.append(f"{where}: 구분선 바로 뒤는 왼쪽 정렬 문단이나 소제목이어야 합니다")
+        if is_picture(block) and not left_paragraph(before):
+            reasons.append(f"{where}: 이미지 · 스티커는 왼쪽 정렬 문단 바로 뒤에만 둡니다")
+    return reasons
+
+
+def left_paragraph(block: Block | None) -> bool:
+    # 고지문도 왼쪽 정렬 문단으로 들어감
+    return isinstance(block, DisclaimerBlock) or (isinstance(block, ParagraphBlock) and block.align == "left")
+
+
+def is_picture(block: Block) -> bool:
+    """에디터에서 컴포넌트로 들어가는 그림 — 앞 문단 뒤에 Enter 없이 들어가고 커서는 그 아래 빈 문단."""
+    return isinstance(block, ImageBlock | StickerBlock)
 
 
 def _empty_blocks(blocks: Sequence[Block]) -> list[str]:

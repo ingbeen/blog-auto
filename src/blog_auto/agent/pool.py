@@ -17,36 +17,21 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from blog_auto.agent.accounts import account_tokens, active_account
-from blog_auto.agent.calls import AgentCaller, AgentStepError
+from blog_auto.agent.calls import AgentCaller, AgentStepError, StepCaller
 from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.invoke import RateLimit, Runner, run_subprocess
 from blog_auto.agent.isolation import PROBE_PROMPT, ProbeAck
 from blog_auto.config import AgentConfig, StepConfig
-from blog_auto.runlog import RunLog
+from blog_auto.runlog import EventLog, RunLog
 
 STEP_USAGE_CHECK = "USAGE_CHECK"
 RATE_REJECTED = "rejected"
 
 
-class RatedCaller(Protocol):
-    """`AgentCaller` 의 모양 — 부르고, 마지막 호출이 받은 사용률을 남긴다."""
+class RatedCaller(StepCaller, Protocol):
+    """부르고, 마지막 호출이 받은 사용률을 남긴다."""
 
     last_rate_limit: RateLimit | None
-
-    def call[T: BaseModel](
-        self,
-        step_name: str,
-        step: StepConfig,
-        prompt: str,
-        output_model: type[T],
-        *,
-        raw_dir: Path,
-        post_id: int | None = None,
-    ) -> tuple[T, str]: ...
-
-
-class EventLog(Protocol):
-    def event(self, step: str, event: str, **data: object) -> None: ...
 
 
 @dataclass

@@ -2,11 +2,13 @@
 
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, get_args
 
 import typer
 from rich.console import Console
@@ -20,7 +22,7 @@ from blog_auto.agent.isolation import probe_isolation
 from blog_auto.browser import chrome
 from blog_auto.clock import now_kst
 from blog_auto.collector.command import run_collect
-from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Settings, as_topic, load_settings
+from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Settings, Topic, as_topic, load_settings
 from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
 from blog_auto.db.maintenance import backup as backup_db
@@ -48,8 +50,8 @@ from blog_auto.schedule import install as install_schedule
 from blog_auto.schedule import remove as remove_schedule
 from blog_auto.schedule import status as schedule_status
 from blog_auto.style.command import ExtractRequest, run_analyze, run_extract, run_sticker_check
+from blog_auto.style_packs import STYLE_PACKS_DIR
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
-from blog_auto.writer.drafting import STYLE_PACKS_DIR
 from blog_auto.writer.rewrite import RewriteSourceError, load_rewrite_source, run_rewrite
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -68,7 +70,7 @@ app.add_typer(account_app, name="account")
 # rate_limit_event 의 status — 사람에게 보이는 말
 RATE_STATUS = {"allowed": "허용", "allowed_warning": "경고 — 한도에 가까움", "rejected": "막힘 — 지금은 호출이 거부됨"}
 
-TOPICS = ("policy", "economy", "finance")
+TOPICS = get_args(Topic)
 STATUSES = ("NEW", "USED", "SKIPPED", "EXCLUDED", "ALL")
 EXPORT_FORMATS = ("csv", "json")
 TRIGGERS = ("manual", "schedule")
@@ -84,6 +86,16 @@ _STATUS_STYLES = {
 @app.callback()
 def main() -> None:
     """네이버 블로그 정보성 글 자동화 — 임시저장까지 (발행은 사람이 한다)."""
+
+
+@contextmanager
+def _exit_on(console: Console, *errors: type[Exception]) -> Iterator[None]:
+    """errors 가 나면 그 메시지만 보이고 종료 코드 1."""
+    try:
+        yield
+    except errors as exc:
+        console.print(Text(str(exc)))
+        raise typer.Exit(code=1) from exc
 
 
 @app.command()
@@ -116,11 +128,8 @@ def usage(
 ) -> None:
     """지금 계정의 5시간 · 7일 한도 사용률과 다시 차는 시각 — 짧은 실제 호출 1번 (D129)."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError):
         settings = load_settings()
-    except ConfigError as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     token_file = settings.agent.token_file
     if all_accounts:
         accounts = list_accounts(token_file)
@@ -140,11 +149,8 @@ def usage(
 def account_list() -> None:
     """저장된 계정 — 지금 쓰는 계정에 * 표시."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError):
         settings = load_settings()
-    except ConfigError as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     token_file = settings.agent.token_file
     accounts = list_accounts(token_file)
     for account in accounts:
@@ -159,14 +165,11 @@ def account_list() -> None:
 def account_use(name: Annotated[str, typer.Argument(help="계정 이름 — blog account list")]) -> None:
     """키 파일을 그 계정의 토큰으로 바꾸고 사용률을 잰다 — 다음 호출부터 그 계정을 쓴다. 실행 중에는 바꾸지 않는다."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, LockError, AccountError):
         settings = load_settings()
         # 실행 도중에 바뀌면 한 실행이 두 계정을 섞어 쓴다 — 실행과 같은 잠금을 잡는다 (D114)
         with run_lock(lock_path(settings.paths.home_dir)):
             use_account(settings.agent.token_file, name)
-    except (ConfigError, LockError, AccountError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     console.print(Text(f"지금 계정: {name}"))
     if not _print_usage(console, f"{name} (지금 계정)", settings, settings.agent.token_file):
         raise typer.Exit(code=1)
@@ -200,11 +203,8 @@ def _when(moment: datetime | None) -> str:
 def login() -> None:
     """전용 프로필로 크롬을 연다 (디버깅 포트 없음). 네이버 로그인은 사람이 한다."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, chrome.ChromeError):
         chrome.open_for_login(load_settings().browser)
-    except (ConfigError, chrome.ChromeError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     console.print(
         "전용 프로필로 크롬을 열었습니다 → 네이버에 로그인(「로그인 상태 유지」 선택)한 뒤 ⌘Q 로 크롬을 종료하세요. "
         "창만 닫으면 크롬이 남아 임시저장 · PoC 가 크롬을 띄우지 못합니다"
@@ -215,13 +215,10 @@ def login() -> None:
 def collect() -> None:
     """트렌드 후보 키워드와 지표를 수집해 DB 에 쌓는다. 호출 원문은 runs/<RUN_KEY>/ 에 남는다."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, DatabaseError, LockError, AccountError):
         settings = load_settings()
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_collect(settings, trigger_type="MANUAL")
-    except (ConfigError, DatabaseError, LockError, AccountError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     if outcome.summary is not None:
         summary = outcome.summary
         table = Table(
@@ -293,13 +290,10 @@ def write(
         tone=tone,
         save=not no_save,
     )
-    try:
+    with _exit_on(console, ConfigError, DatabaseError, LockError, AccountError):
         settings = load_settings()
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_write(settings, request, trigger_type="MANUAL")
-    except (ConfigError, DatabaseError, LockError, AccountError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     _print_write(console, outcome)
     raise typer.Exit(code=outcome.exit_code)
 
@@ -328,14 +322,11 @@ def rewrite(
     결과는 새 실행 폴더에 남는다.
     """
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, RewriteSourceError, DatabaseError, LockError, AccountError):
         settings = load_settings()
         source = load_rewrite_source(post_dir, settings.paths.runs_dir)
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_rewrite(settings, source, tone=tone, save=not no_save, keep_draft=keep_draft)
-    except (ConfigError, RewriteSourceError, DatabaseError, LockError, AccountError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     _print_write(console, outcome)
     raise typer.Exit(code=outcome.exit_code)
 
@@ -430,13 +421,10 @@ def save(
 ) -> None:
     """글 패키지 하나를 임시저장한다 (발행하지 않는다). 화면은 <글 폴더>/save/<시각>/ 에 남는다."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, DatabaseError, LockError):
         settings = load_settings()
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_save(settings, post_dir, confirm=_ask_in_terminal if confirm else None, trigger_type="MANUAL")
-    except (ConfigError, DatabaseError, LockError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     if outcome.error is not None:
         console.print(Text(outcome.error))
         raise typer.Exit(code=outcome.exit_code)
@@ -449,13 +437,8 @@ def save(
 
 
 def _ask_in_terminal(summary: str) -> bool:
-    # 입력이 없거나(EOF) y 가 아니면 누르지 않는다 (D105)
     Console().print(Text(summary))
-    try:
-        answer = input("「저장」을 누를까요? y 를 입력하면 누릅니다 [y/N] ")
-    except EOFError:
-        return False
-    return answer.strip().lower() == "y"
+    return _confirm("「저장」을 누를까요? y 를 입력하면 누릅니다 [y/N] ")
 
 
 def _percent(value: float | None) -> str:
@@ -477,11 +460,8 @@ def run(
     request = RunRequest(
         count=count, save=not no_save, trigger="SCHEDULE" if trigger.lower() == "schedule" else "MANUAL"
     )
-    try:
+    with _exit_on(console, ConfigError, DatabaseError):
         outcome = run_pipeline(load_settings(), request, environ=os.environ)
-    except (ConfigError, DatabaseError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     _print_run(console, outcome)
     raise typer.Exit(code=outcome.exit_code)
 
@@ -511,23 +491,17 @@ def _print_run(console: Console, outcome: RunOutcome) -> None:
 def notify_test() -> None:
     """텔레그램으로 시험 메시지 한 통을 보낸다 — 지금이 무음 시간인지와 그 까닭도 보여 준다."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, NotifyError):
         settings = load_settings()
         sender = telegram_sender(settings)
-    except (ConfigError, NotifyError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     moment = now_kst()
     window = quiet_window(moment, settings.notify)
     console.print(Text(f"지금 {moment:%Y-%m-%d %H:%M} — {window.describe()}"))
     if sender is None:
         console.print("config.toml 의 [notify] enabled = false 라 보내지 않았습니다")
         raise typer.Exit(code=1)
-    try:
+    with _exit_on(console, NotifyError):
         sender.send(trial_message(moment, window.describe()), silent=window.quiet)
-    except NotifyError as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     console.print("보냈습니다 — 텔레그램에서 받았는지 확인하세요")
 
 
@@ -535,12 +509,9 @@ def notify_test() -> None:
 def schedule_install() -> None:
     """plist 내용을 보여 주고 y 를 받아야 쓰고 등록한다 — 등록돼 있으면 내리고 다시. 등록만으로는 실행하지 않는다."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, ScheduleError):
         settings = load_settings()
         paths = schedule_paths(settings, agents_dir=launch_agents_dir(), environ=os.environ)
-    except (ConfigError, ScheduleError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     content = build_plist(settings.run.schedule_time, paths)
     console.print(
         Text(f"매일 {settings.run.schedule_time:%H:%M}(KST) 실행 — {paths.plist} 에 쓸 내용:"), soft_wrap=True
@@ -552,11 +523,8 @@ def schedule_install() -> None:
     if not _confirm("이 내용으로 등록할까요? y 를 입력하면 등록합니다 [y/N] "):
         console.print("등록하지 않았습니다")
         raise typer.Exit(code=1)
-    try:
+    with _exit_on(console, ScheduleError):
         install_schedule(content, paths, runner=run_command, domain=gui_domain())
-    except ScheduleError as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     console.print("등록했습니다")
     result = schedule_status(paths.plist, settings, runner=run_command, domain=gui_domain())
     _print_schedule(console, result, settings.paths.log_dir)
@@ -567,11 +535,8 @@ def schedule_install() -> None:
 def schedule_status_command() -> None:
     """지금 로드됐는지(print) · 재부팅 뒤 켜지는지(print-disabled) · plist 시각이 설정과 같은지. 문제면 종료 코드 1."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError):
         settings = load_settings()
-    except ConfigError as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     result = schedule_status(launch_agents_dir() / PLIST_FILE_NAME, settings, runner=run_command, domain=gui_domain())
     _print_schedule(console, result, settings.paths.log_dir)
     raise typer.Exit(code=1 if result.problems else 0)
@@ -581,11 +546,8 @@ def schedule_status_command() -> None:
 def schedule_remove() -> None:
     """예약 실행을 해제한다 — bootout(지금) · disable(재부팅 뒤) · plist 삭제 셋 다."""
     console = Console()
-    try:
+    with _exit_on(console, ScheduleError):
         remove_schedule(launch_agents_dir() / PLIST_FILE_NAME, runner=run_command, domain=gui_domain())
-    except ScheduleError as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     console.print("해제했습니다 — bootout · disable · plist 삭제")
 
 
@@ -626,11 +588,8 @@ def trends(
         console.print(Text(f"--status 는 {' · '.join(STATUSES)} 중 하나여야 합니다 (받은 값: {status})"))
         raise typer.Exit(code=2)
     since = (now_kst().date() - timedelta(days=days - 1)).isoformat()
-    try:
+    with _exit_on(console, ConfigError, DatabaseError):
         connection = connect(load_settings().paths.db_file)
-    except (ConfigError, DatabaseError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     try:
         rows = query_trends(
             connection,
@@ -701,13 +660,10 @@ def style_extract(
         )
         raise typer.Exit(code=2)
     request = ExtractRequest(name=name, blog_id=blog_id, count=count or 0, urls_file=urls)
-    try:
+    with _exit_on(console, ConfigError, DatabaseError):
         outcome = run_extract(
             load_settings(), request, packs_dir=STYLE_PACKS_DIR, screenshot=screenshot, trigger_type="MANUAL"
         )
-    except (ConfigError, DatabaseError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     report = outcome.report
     if report is not None:
         console.print(
@@ -733,11 +689,8 @@ def style_analyze(
 ) -> None:
     """샘플에서 말투 · 가독성 · 스티커 수치를 재 profile.json 에 쓴다 (원문 문장은 넣지 않음)."""
     console = Console()
-    try:
+    with _exit_on(console, ValueError):
         outcome = run_analyze(name, packs_dir=STYLE_PACKS_DIR)
-    except ValueError as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     profile = outcome.profile
     endings = " · ".join(f"{kind} {item['share']:.0%}" for kind, item in profile["endings"]["classes"].items())
     lines, blocks, stickers = profile["lines"], profile["blocks"], profile["stickers"]
@@ -759,11 +712,8 @@ def style_stickers(
 ) -> None:
     """매핑한 스티커가 내 에디터 패널에 있는지 보고 내 팩 목록을 남긴다 — 전용 크롬, 글은 쓰지 않음."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, DatabaseError):
         outcome = run_sticker_check(load_settings(), name, packs_dir=STYLE_PACKS_DIR, trigger_type="MANUAL")
-    except (ConfigError, DatabaseError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     report = outcome.report
     if report is not None:
         if report.entry != "ready":
@@ -787,7 +737,7 @@ def db_backup(
 ) -> None:
     """실행 중에도 일관된 DB 사본을 만든다 (VACUUM INTO). 복원은 이 사본으로 한다."""
     console = Console()
-    try:
+    with _exit_on(console, ConfigError, DatabaseError):
         settings = load_settings()
         target = out or backup_path(settings.paths.data_dir, now_kst())
         # 마이그레이션 없이 — 스키마를 올리기 전의 사본을 뜰 수 있게
@@ -796,9 +746,6 @@ def db_backup(
             backup_db(connection, target)
         finally:
             connection.close()
-    except (ConfigError, DatabaseError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     console.print(Text(f"백업했습니다: {target}"))
 
 
@@ -813,7 +760,7 @@ def db_export(
     if export_format not in EXPORT_FORMATS:
         console.print(Text(f"--format 은 {' · '.join(EXPORT_FORMATS)} 중 하나여야 합니다 (받은 값: {export_format})"))
         raise typer.Exit(code=2)
-    try:
+    with _exit_on(console, ConfigError, DatabaseError):
         settings = load_settings()
         target = out or settings.paths.data_dir / "exports" / f"{table}-{now_kst():%Y%m%d-%H%M%S}.{export_format}"
         connection = open_existing(settings.paths.db_file)
@@ -821,7 +768,4 @@ def db_export(
             count = export_table(connection, table, "csv" if export_format == "csv" else "json", target)
         finally:
             connection.close()
-    except (ConfigError, DatabaseError) as exc:
-        console.print(Text(str(exc)))
-        raise typer.Exit(code=1) from exc
     console.print(Text(f"{count}행을 내보냈습니다: {target}"))

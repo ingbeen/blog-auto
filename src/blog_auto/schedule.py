@@ -17,6 +17,7 @@ from datetime import time as clock_time
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
+from blog_auto.agent.invoke import SYSTEM_PATH_DIRS
 from blog_auto.config import REPO_ROOT, Settings
 from blog_auto.fileio import write_bytes_atomic
 
@@ -27,8 +28,6 @@ STDERR_LOG_NAME = "run.err.log"
 CAFFEINATE = "/usr/bin/caffeinate"
 LAUNCHCTL = "/bin/launchctl"
 PLUTIL = "/usr/bin/plutil"
-# claude 가 부르는 시스템 명령(git 등) — claude 설치 폴더는 등록할 때 찾아 앞에 붙인다 (docs/POC.md P4)
-SYSTEM_PATH_DIRS = ("/usr/bin", "/bin")
 COMMAND_TIMEOUT_SECONDS = 30
 BOOTOUT_WAIT_SECONDS = 10
 POLL_SECONDS = 0.5

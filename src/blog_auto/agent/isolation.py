@@ -20,6 +20,7 @@ from blog_auto.agent.invoke import (
     Runner,
     RunOutput,
     build_args,
+    json_lines,
     parse_response,
     prepare_launch,
     run_subprocess,
@@ -79,7 +80,7 @@ def probe_isolation(
         return ProbeReport(
             problems=(mask_secrets(f"claude 를 실행하지 못했습니다: {exc}", secrets),), total_cost_usd=None
         )
-    init = next((m for m in _json_lines(run.stdout) if m.get("type") == "system" and m.get("subtype") == "init"), None)
+    init = next((m for m in json_lines(run.stdout) if m.get("type") == "system" and m.get("subtype") == "init"), None)
     parsed = parse_response(run.stdout)
     problems = [
         *_check_auth_status(status, agent),
@@ -143,18 +144,6 @@ def _check_result(result: Mapping[str, Any] | None, run: RunOutput) -> list[str]
         return ["토큰이 거부됐습니다 → scripts/save-claude-token.sh 로 다시 저장하세요 (docs/SETUP.md §3)"]
     reason = result.get("result") or result.get("subtype")
     return [f"짧은 호출이 실패했습니다 ({kind}): {reason}"]
-
-
-def _json_lines(text: str) -> list[dict[str, Any]]:
-    messages: list[dict[str, Any]] = []
-    for line in text.splitlines():
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, dict):
-            messages.append(value)
-    return messages
 
 
 def _names(items: object) -> list[str]:

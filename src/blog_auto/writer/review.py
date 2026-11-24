@@ -20,6 +20,7 @@ from blog_auto.gates.similarity import check_reference_overlap, check_similarity
 from blog_auto.gates.sources import check_block_sources
 from blog_auto.gates.structure import check_structure
 from blog_auto.models import Block, FactCheck, Finding, NumberReview, PostDraft, Research
+from blog_auto.text import one_line
 
 STEP_FACTCHECK = "FACTCHECK"
 DISMISSIBLE_VERDICTS = frozenset({"idiom", "structure"})
@@ -145,7 +146,7 @@ def merge_factchecks(checks: Sequence[FactCheck]) -> FactCheck:
     merged: dict[tuple[int, str], Finding] = {}
     for check in checks:
         for finding in check.findings:
-            key = (finding.block_index, " ".join(finding.quote.split()))
+            key = (finding.block_index, one_line(finding.quote))
             kept = merged.get(key)
             if kept is None or (kept.severity == "should_fix" and finding.severity == "must_fix"):
                 merged[key] = finding
@@ -193,19 +194,46 @@ def apply_number_reviews(flagged: Sequence[FlaggedNumber], reviews: Sequence[Num
 
 @dataclass(frozen=True)
 class Review:
-    failures: tuple[str, ...]  # 재작성 사유 — 비면 통과
-    should_fix: tuple[str, ...]  # 검토 항목 — gate.json 에 남는 꼴(소제목 위치 · 우리말). 사람에게는 가지 않는다 (D131)
-    dismissed_numbers: tuple[str, ...]
-    notes: tuple[str, ...]  # 응답 문제 · 검증 실패 경고
-    revisions: tuple[str, ...] = ()  # 재작성할 때 함께 넘길 것 — 검토 항목(블록 번호 · 영어 종류) · 가독성 (D120)
-    # AI 마무리에 넘길 것 (D136) — 자동 검사 사유(기계 · 근거 없는 숫자), AI 지적, 관용 · 구성으로 넘긴 숫자
-    checks: tuple[str, ...] = ()
-    findings: tuple[Finding, ...] = ()
-    dismissed_flags: tuple[NumberFlag, ...] = ()
+    """검사 한 회차 — 원본만 두고, 재작성 · gate.json 에 넘길 글자는 속성이 만든다."""
+
+    checks: tuple[str, ...]  # 자동 검사 사유 — 기계 검사 · 근거 없는 숫자 (AI 마무리에도 넘김)
+    findings: tuple[Finding, ...]
+    dismissed: tuple[tuple[NumberFlag, NumberReview], ...]  # AI 가 관용 · 구성으로 넘긴 숫자
+    notes: tuple[str, ...]  # 응답 문제 · 검증 실패 경고 · 가독성
+    blocks: tuple[Block, ...]  # 지적한 원고 — 검토 항목의 위치(소제목)를 찾는다
+    readability: tuple[str, ...] = ()  # 재작성할 때 함께 넘길 가독성 알림 (D120)
 
     @property
     def passed(self) -> bool:
         return not self.failures
+
+    @property
+    def failures(self) -> tuple[str, ...]:
+        """재작성 사유 — 비면 통과."""
+        return (*self.checks, *(finding_text(finding) for finding in self._findings("must_fix")))
+
+    @property
+    def should_fix(self) -> tuple[str, ...]:
+        """검토 항목 — gate.json 에 남는 꼴(소제목 위치 · 우리말). 사람에게는 가지 않는다 (D131)."""
+        return tuple(review_text(finding, self.blocks) for finding in self._findings("should_fix"))
+
+    @property
+    def revisions(self) -> tuple[str, ...]:
+        """재작성할 때 함께 넘길 것 — 검토 항목(블록 번호 · 영어 종류) · 가독성 (D120)."""
+        return (*(finding_text(finding) for finding in self._findings("should_fix")), *self.readability)
+
+    @property
+    def dismissed_numbers(self) -> tuple[str, ...]:
+        return tuple(
+            f"「{flag.text}」 — {flag.where}: {review.verdict} ({review.note})" for flag, review in self.dismissed
+        )
+
+    @property
+    def dismissed_flags(self) -> tuple[NumberFlag, ...]:
+        return tuple(flag for flag, _ in self.dismissed)
+
+    def _findings(self, severity: str) -> list[Finding]:
+        return [finding for finding in self.findings if finding.severity == severity]
 
 
 def combine(
@@ -225,19 +253,12 @@ def combine(
         notes.append(
             f"AI 검증의 verdict({factcheck.verdict})가 must_fix 개수({len(must_fix)})와 맞지 않음 — 개수로 판정"
         )
-    checks = (*mechanical, *(item.flag.reason() for item in numbers.remaining))
     return Review(
-        failures=(*checks, *map(finding_text, must_fix)),
-        should_fix=tuple(review_text(finding, blocks) for finding in findings if finding.severity == "should_fix"),
-        dismissed_numbers=tuple(
-            f"「{item.flag.text}」 — {item.flag.where}: {review.verdict} ({review.note})"
-            for item, review in numbers.dismissed
-        ),
-        notes=tuple(notes),
-        revisions=tuple(finding_text(finding) for finding in findings if finding.severity == "should_fix"),
-        checks=checks,
+        checks=(*mechanical, *(item.flag.reason() for item in numbers.remaining)),
         findings=tuple(findings),
-        dismissed_flags=tuple(item.flag for item, _ in numbers.dismissed),
+        dismissed=tuple((item.flag, review) for item, review in numbers.dismissed),
+        notes=tuple(notes),
+        blocks=tuple(blocks),
     )
 
 

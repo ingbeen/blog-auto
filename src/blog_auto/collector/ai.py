@@ -6,7 +6,6 @@
 """
 
 import json
-import re
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -20,6 +19,7 @@ from blog_auto.agent.pool import step_caller
 from blog_auto.agent.prompts import render_prompt, topic_policy
 from blog_auto.config import AgentConfig, Topic
 from blog_auto.runlog import RunLog
+from blog_auto.text import compact
 
 STEP_NEWS_KEYWORDS = "NEWS_KEYWORDS"
 STEP_KEYWORD_REVIEW = "KEYWORD_REVIEW"
@@ -47,7 +47,6 @@ REJECT_REASONS: Mapping[str, str] = {
     "off_topic": "정책 · 경제 · 재테크와 무관",
     "too_broad": "너무 넓어 검색 의도를 알 수 없음",
 }
-_NON_WORD = re.compile(r"[^0-9A-Za-z가-힣]")
 
 
 # ---------------------------------------------------------------- 응답 모델 (JSON 스키마의 원천)
@@ -103,11 +102,6 @@ class ReviewVerdict:
     topic: Topic
     reason: str | None
     note: str | None
-
-
-def compact(text: str) -> str:
-    # 띄어쓰기 · 문장부호를 뺀 비교용 — 검색광고 힌트도 이 꼴이면 받음
-    return _NON_WORD.sub("", text).upper()
 
 
 def accept_news_picks(

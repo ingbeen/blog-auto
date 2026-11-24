@@ -8,7 +8,7 @@
 2. `git status` · `git log --oneline -8` — 앞 세션의 변경이 커밋됐는지 본다. 커밋 안 된 변경이 있으면 무엇인지 사용자에게 먼저 묻는다(커밋은 사람이 한다)
 3. 아래 「진행」 표에서 첫 ⬜ · 🟨 묶음을 고른다 — 한 세션에 한 묶음. 넘치면 묶음 안에서 끊고 「진행」 메모에 멈춘 자리를 적는다
 4. 그 묶음의 계획을 대화로 내 승인받는다(CLAUDE.md 「계획 → 승인 → 구현 → 테스트 → 문서 갱신」) → 구현 → `scripts/check.sh` → 이 파일의 체크 · 「진행」 표를 고친다 → 커밋 메시지 후보를 낸다
-5. 줄 번호는 커밋 `56ac66d`(2026-11-24) 기준이다 — 함수 · 상수 이름으로 다시 찾는다
+5. 13-3 이후 항목의 줄 번호 · 셈은 13-2 를 마친 작업 트리(2026-11-24) 기준이다 — 함수 · 상수 이름으로 다시 찾는다
 
 ## 지킬 것
 
@@ -79,13 +79,13 @@
 
 먼저 읽을 것: `docs/DESIGN.md` §3 · §4 · §7
 
-- [ ] **패키지 순환 4쌍 끊기** — 지금은 모듈 단위로 돌지 않아 동작하지만, 하나만 더 생기면 함수 안 import 로 피하게 되는 자리다
+- [x] **패키지 순환 4쌍 끊기** — 지금은 모듈 단위로 돌지 않아 동작하지만, 하나만 더 생기면 함수 안 import 로 피하게 되는 자리다
   - agent ↔ config: `config.py` 가 `agent/accounts.py` `ACCOUNT_NAME` 을 가져온다 → 정규식을 config 쪽으로
   - gates ↔ publisher: `gates/structure.py` 가 `publisher/plan.py` `order_problems` 를 가져온다 → 블록 순서 규칙(`order_problems` · `_order_problems` · `_left_paragraph` · `_picture`)을 gates 쪽으로 옮기고 plan 이 가져다 쓴다. `check_block_order`(한 줄 포장)는 지운다
   - publisher ↔ writer, style ↔ writer: `writer/drafting.py` 의 스티커 매핑(`StickerChoice` · `StickerMap` · `load_sticker_map` · `STICKER_ITEM`)을 style 쪽 모듈로
   - writer → collector: `writer/select.py` 가 `collector/ai.py` `compact` 를 쓴다 → 공용 자리로
   - 검증: 아래 「도구」의 그래프 스크립트로 순환 0
-- [ ] **같은 뜻의 중복을 한 곳으로**
+- [x] **같은 뜻의 중복을 한 곳으로**
   - JSON 쓰기 헬퍼 3벌 — `writer/post.py` `_write_json` · `writer/command.py` `_save_json` · `publisher/save.py` `_write_json` → `fileio`
   - 공백 정리 5벌 — `models.py` `_lines` · `publisher/plan.py` `_lines` · `gates/readability.py` `_cell_lines` · `writer/emphasis.py` `normalized` · `publisher/editor.py` `_normalize` (+ `" ".join(x.split())` 12곳)
   - `TITLE_CARD_KEY` — `writer/assemble.py` · `publisher/plan.py` (글 패키지 계약)
@@ -99,18 +99,20 @@
   - 같은 몸통 — `ChromeDriver._pause` · `ChromePanel._pause`, `cli.py` `_confirm` · `_ask_in_terminal`, `publisher/editor.py` `_appears` · `_wait`
   - `db/schema.py` 의 똑같은 `_migrate_to_vN` → 문 묶음의 튜플 하나로(이미 만든 DB 의 동작은 그대로)
   - `agent/isolation.py` `_json_lines` 와 `agent/invoke.py` 의 줄 단위 JSON 읽기
-- [ ] **긴 인자 목록** — `writer/drafting.py` `write_variables`(kwargs 22) · `writer/post.py` `_PostFlow._write` 의 `variables()`(writer 설정 11칸을 다시 나열) → `WriterConfig` 를 넘김. 한 곳에서만 불리는 `writer/command.py` `_write`(위치 인자 12) · `collector/command.py` `_collect`(9)는 부르는 쪽에 합침
-- [ ] **`writer/review.py` `Review`** — 칸 8개에 같은 지적이 두 모양의 문자열로 있다(`should_fix` · `revisions`, `checks` ⊂ `failures`). 원본(지적 · 기계 사유 · 숫자 결과)만 두고 문자열은 쓸 때 만든다. `gate.json` 의 모양을 바꿔도 되는지(읽는 코드 없음 — 사람이 보는 기록)는 계획에서 사용자에게 묻는다
-- [ ] **`cli.py`** — 「설정 읽기 + except + Exit」 반복 12곳 → 헬퍼 하나
-- [ ] 문서 — DESIGN 의 모듈 · 함수 이름이 바뀐 곳(§3 트리 · §4.2 · §4.6 · §7.6 표)
+- [x] **긴 인자 목록** — `writer/drafting.py` `write_variables`(kwargs 22) · `writer/post.py` `_PostFlow._write` 의 `variables()`(writer 설정 11칸을 다시 나열) → `WriterConfig` 를 넘김. 한 곳에서만 불리는 `writer/command.py` `_write`(위치 인자 12) · `collector/command.py` `_collect`(9)는 부르는 쪽에 합침
+- [x] **`writer/review.py` `Review`** — 칸 8개에 같은 지적이 두 모양의 문자열로 있다(`should_fix` · `revisions`, `checks` ⊂ `failures`). 원본(지적 · 기계 사유 · 숫자 결과)만 두고 문자열은 쓸 때 만든다. `gate.json` 의 모양을 바꿔도 되는지(읽는 코드 없음 — 사람이 보는 기록)는 계획에서 사용자에게 묻는다
+- [x] **`cli.py`** — 「설정 읽기 + except + Exit」 반복 12곳 → 헬퍼 하나
+- [x] 문서 — DESIGN 의 모듈 · 함수 이름이 바뀐 곳(§3 트리 · §4.2 · §4.6 · §7.6 표)
 
 ### 13-3 주석 · docstring 의 근거 표기 (동작 그대로)
 
+시작 전: 13-2 가 커밋됐는지 본다 — 아래 AST 대조는 `HEAD` 와 비교해, 13-2 변경이 남아 있으면 그것까지 「다름」으로 나온다
+
 기준은 위 「주석 방침」. 범위: `src/`, `tests/`(D · P번호 · `[실측]` 날짜만), `config/config.toml`, `tests/fixtures/config.toml`, `scripts/`, `agent/prompts/*.md` 의 머리 주석, `templates/`
 
-- [ ] src 주석 · docstring 의 근거 표기를 지운다 — 2026-11-24 셈: D번호 179 · P번호 82 · `[실측]` 23 · 「사용자 결정」 7 · DESIGN/docs 참조 92(셈법은 「도구」). 폐기 · 다른 결정을 가리키는 곳이 이미 있다: `schedule.py` `build_plist`(D82) · `writer/post.py` `_finalize` 의 실패 처리(D120 — 실제 근거는 D136) · `notify/message.py` 머리(D110)
-- [ ] tests docstring · 주석의 근거 표기를 지운다 — 2026-11-24 셈: D번호 193 · P번호 60 · `[실측]` 15 · 문서 참조 53. D번호는 13-6 에서 저장소에서 없어진다. 정책을 말하는 설명 문장은 둔다
-- [ ] 단계 번호 주석 — `publisher/plan.py` 머리 · 52줄, `agent/calls.py` 머리, `db/schema.py` 81 · 121 · 147줄, `style/stickers.py` 97줄, `style/extract.py` `COMPONENT_TYPES` 위 「아직 못 봄」
+- [ ] src 주석 · docstring 의 근거 표기를 지운다 — 2026-11-24 13-2 뒤 셈: D번호 173 · P번호 80 · `[실측]` 22 · 「사용자 결정」 7 · DESIGN/docs 참조 91(셈법은 「도구」). 13-1 · 13-2 가 옮긴 주석 · docstring 에도 D번호가 따라왔다(예: `writer/review.py` `Review` 의 속성 · `writer/post.py` `ResumeFrom` 주변). 폐기 · 다른 결정을 가리키는 곳이 이미 있다: `schedule.py` `build_plist`(D82) · `writer/post.py` `_finalize` 의 실패 처리(D120 — 실제 근거는 D136) · `notify/message.py` 머리(D110)
+- [ ] tests docstring · 주석의 근거 표기를 지운다 — 2026-11-24 13-2 뒤 셈: D번호 190 · P번호 60 · `[실측]` 15 · 문서 참조 53. D번호는 13-6 에서 저장소에서 없어진다. 정책을 말하는 설명 문장은 둔다
+- [ ] 단계 번호 주석 — `publisher/plan.py` 머리(52줄의 「07 검사와 같이 씀」 절 제목은 13-2 에서 규칙과 함께 빠짐), `agent/calls.py` 머리, `db/schema.py` 81 · 121 · 147줄, `style/stickers.py` 97줄, `style/extract.py` `COMPONENT_TYPES` 위 「아직 못 봄」
 - [x] 「~ 전의」 주석 — `models.py` 호환 validator 3곳(13-1 에서 지웠으면 해당 없음)
 - [ ] 설계 요약 docstring → 역할 한 줄: `writer/post.py`(상태 흐름) · `writer/review.py` · `gates/numbers.py` · `writer/select.py` · `writer/command.py` · `gates/research.py`(「1회 다시」 — 횟수는 설정) 등
 - [ ] 외부 시스템 사실은 한 줄로 남긴다 — `publisher/` · `browser/chrome.py` · `agent/invoke.py` · `images/render.py` · `collector/` 클라이언트의 응답 특이점
@@ -178,8 +180,8 @@
 
 | 묶음 | 상태 | 날짜 | 메모 (멈춘 자리 · 커밋 여부) |
 | --- | --- | --- | --- |
-| 13-1 버그 · 데드코드 · 결정 반영 | ✅ | 2026-11-24 | 커밋은 사람이(이 파일과 함께). 결정 D142 ~ D145. 데이터: 스키마 v7 적용(백업 `data/backups/blog-20261124-173021.db`), `runs/` 35개 이관(원본 `data/backups/runs-old-packages-20261124.tar.gz`) — 70 / 70 읽힘. 알림 줄은 원고가 남으면 `--keep-draft`, 「저장됐을 수 있음」은 글 수 +1 을 본 뒤의 실패 모두, 기록은 그대로(FAILED · SAVE_FAILED). `style/stickers.py` `_wait` 는 테스트하려고 `wait_for_panel` 로 공개. 발견(목록 밖 · 손대지 않음): `collector/naver_search.py` `NewsItem.raw` 도 읽는 곳 0 |
-| 13-2 구조 | ⬜ | | |
+| 13-1 버그 · 데드코드 · 결정 반영 | ✅ | 2026-11-24 | 커밋 `ad03209`. 결정 D142 ~ D145. 데이터: 스키마 v7 적용(백업 `data/backups/blog-20261124-173021.db`), `runs/` 35개 이관(원본 `data/backups/runs-old-packages-20261124.tar.gz`) — 70 / 70 읽힘. 알림 줄은 원고가 남으면 `--keep-draft`, 「저장됐을 수 있음」은 글 수 +1 을 본 뒤의 실패 모두, 기록은 그대로(FAILED · SAVE_FAILED). `style/stickers.py` `_wait` 는 테스트하려고 `wait_for_panel` 로 공개. 발견(목록 밖 · 손대지 않음): `collector/naver_search.py` `NewsItem.raw` 도 읽는 곳 0 |
+| 13-2 구조 | ✅ | 2026-11-24 | 세션 끝에 커밋 전(staged) — 다음 세션은 커밋됐는지 먼저 본다(「이어 받는 법」 2). 순환 0(점검 스크립트), 테스트 단언 변경 0줄, `gate.json` 은 C 전후 64개 같음(`variation` 제외 — 시드 없는 테스트). 계획과 달라진 곳: 스티커 매핑은 `style/packs.py` 가 publisher ↔ style 순환을 새로 만들어 최상위 `style_packs.py` 로, `writer/command.py` `_write` 는 합치면 안의 `return` 이 「다 쓴 뒤 임시저장」을 건너뛰어 인자를 keyword-only 로만. 정한 것(사용자 추천대로): `gate.json` 모양 그대로 · JSON 쓰기는 3벌만 · 키 파일 검사는 상수만 · `OTHER_RETRY_WAIT_SECONDS` 그대로. 발견(손대지 않음): `publisher/editor.py` `_normalize` 가 `str(값)` 이라 페이지 값이 null 이면 「None」과 대조됨(대조가 달라 멈추는 안전한 쪽) |
 | 13-3 주석 · docstring 근거 표기 | ⬜ | | |
 | 13-4 문서 A — 색인 · 규칙 · 안내 | ⬜ | | |
 | 13-5 문서 B — 설계 통합 ① | ⬜ | | |

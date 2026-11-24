@@ -9,7 +9,7 @@ import secrets
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from blog_auto.clock import iso
 from blog_auto.fileio import write_bytes_atomic
@@ -22,6 +22,12 @@ RAW_API_DIR = Path("raw") / "api"
 def new_run_key(moment: datetime, token: str | None = None) -> str:
     # 실행 폴더 이름은 ASCII 만 (CLAUDE.md 「코드 규칙」)
     return f"{moment:%Y%m%d-%H%M}-{token if token is not None else secrets.token_hex(2)}"
+
+
+class EventLog(Protocol):
+    """`RunLog.event` 의 모양 — 테스트는 가짜로 바꾼다."""
+
+    def event(self, step: str, event: str, **data: object) -> None: ...
 
 
 class RunLog:

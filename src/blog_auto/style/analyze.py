@@ -15,6 +15,7 @@ from typing import Any, Protocol
 from kiwipiepy import Kiwi, Sentence
 
 from blog_auto.style.sample import Sample, SampleComponent
+from blog_auto.text import one_line
 
 # 스티커 위치 — 글의 컴포넌트 순서에서 앞 20% 는 도입, 뒤 20% 는 마무리
 INTRO_END = 0.2
@@ -188,7 +189,7 @@ def analyze(samples: Sequence[Sample], morphology: Morphology, *, pack: str, gen
     emoji = 0
     for block in blocks:
         for text, tokens in morphology.sentences("\n".join(block.lines)):
-            sentence_lengths.append(len(" ".join(text.split())))
+            sentence_lengths.append(len(one_line(text)))
             form = ending_of(tokens)
             classes[ending_class(form, tokens)] += 1
             if form is not None:

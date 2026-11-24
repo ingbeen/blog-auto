@@ -55,7 +55,8 @@ from blog_auto.publisher.plan import (
     TypeTitle,
 )
 from blog_auto.publisher.session import BODY_PLACEHOLDER, TITLE_PLACEHOLDER
-from blog_auto.writer.drafting import StickerChoice
+from blog_auto.style_packs import StickerChoice
+from blog_auto.text import one_line
 
 TYPE_DELAY_MS = 40
 POLL_SECONDS = 0.25
@@ -72,11 +73,12 @@ STICKER_COMPONENTS = "article.se-components-wrap > .se-component.se-sticker"
 QUOTE_COMPONENTS = "article.se-components-wrap > .se-component.se-quotation"
 # 발행 창 (D137 · P19) — 카테고리 버튼의 글자가 지금 카테고리, 붙은 태그는 「#태그」 글자로 이어져 보인다
 CATEGORY_BUTTON = "카테고리 목록 버튼"
-LAYER_TAGS_JS = """(sel) => {
+LAYER_TAGS_JS = """([sel, category]) => {
   const tag = document.querySelector(sel);
   if (!tag) return null;
   let box = tag.parentElement;
-  while (box && !box.querySelector('[aria-label="카테고리 목록 버튼"]')) box = box.parentElement;
+  const button = '[aria-label="' + category.replace(/["\\\\]/g, '\\\\$&') + '"]';
+  while (box && !box.querySelector(button)) box = box.parentElement;
   if (!box) return null;
   return (box.innerText || '').split('\\n').map(line => line.trim()).filter(line => line.startsWith('#'))
     .flatMap(line => line.split('#')).map(part => part.trim()).filter(Boolean);
@@ -287,10 +289,10 @@ class Editor:
         button = self._page.get_by_role("button", name=CATEGORY_BUTTON, exact=True)
         if button.count() != 1:
             raise EditorError(f"발행 창의 「{CATEGORY_BUTTON}」이 {button.count()}개라 카테고리를 읽지 못했습니다")
-        return " ".join(button.inner_text().split())
+        return one_line(button.inner_text())
 
     def _layer_tags(self) -> list[str]:
-        tags = self._page.evaluate(LAYER_TAGS_JS, TAG_INPUT)
+        tags = self._page.evaluate(LAYER_TAGS_JS, [TAG_INPUT, CATEGORY_BUTTON])
         if tags is None:
             raise EditorError("발행 창에서 태그 칸을 찾지 못했습니다")
         return [str(tag) for tag in tags]
@@ -535,11 +537,8 @@ class Editor:
         return True
 
     def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> None:
-        deadline = time.monotonic() + timeout
-        while not ready():
-            if time.monotonic() > deadline:
-                raise EditorError(f"{what} — {timeout:g}초 안에 되지 않았습니다")
-            time.sleep(POLL_SECONDS)
+        if not self._appears(ready, timeout):
+            raise EditorError(f"{what} — {timeout:g}초 안에 되지 않았습니다")
 
 
 def _scroll_to_center(image: Locator) -> None:
@@ -700,8 +699,8 @@ def _image_problems(expected: Expected, snapshot: Snapshot) -> list[str]:
     return problems
 
 
-def _normalize(text: str) -> str:
-    return " ".join(str(text).split())
+def _normalize(text: object) -> str:
+    return one_line(str(text))
 
 
 # ---------------------------------------------------------------- 저장 버튼 주변

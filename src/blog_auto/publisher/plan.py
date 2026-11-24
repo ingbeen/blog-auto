@@ -1,6 +1,6 @@
 """에디터 동작 계획 — 글 패키지의 블록을 에디터 동작 목록 · 저장 전 대조 기준으로 바꾼다 (DESIGN §7.6).
 
-순수 함수만 둔다 (브라우저 없음). 블록 순서 규칙(`order_problems`)도 여기 있다 — 07 검사(`gates.structure`)와
+순수 함수만 둔다 (브라우저 없음). 블록 순서 규칙은 `gates.structure.order_problems` — 07 검사와
 08 동작 계획이 같은 규칙을 지나, 한쪽만 바뀔 수 없게. 규칙은 에디터에서 시험한 모양만 받고
 (docs/EDITOR_NOTES.md 6 · 7절, docs/POC.md P6 · P7 · P11 · P12), 계획은 규칙이 받은 모양에서만 동작을 만든다.
 """
@@ -10,7 +10,9 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from blog_auto.gates.structure import is_picture, left_paragraph, order_problems
 from blog_auto.models import (
+    TITLE_CARD_KEY,
     Block,
     DisclaimerBlock,
     DividerBlock,
@@ -23,8 +25,8 @@ from blog_auto.models import (
     StickerBlock,
     TableBlock,
 )
+from blog_auto.text import reader_lines
 
-TITLE_CARD_KEY = "title_card"
 # 빈 문단 — <p></p> 는 에디터가 버린다 ([실측] 2026-11-19 P12)
 BLANK = "<p><br></p>"
 # 에디터 표에는 캡션 칸이 없어 표 바로 아래 회색 문단으로 (D101)
@@ -47,45 +49,6 @@ COUNTED_COMPONENTS = (SECTION_TITLE, QUOTATION, HORIZONTAL_LINE, TABLE, IMAGE, S
 # 이미지 · 스티커는 가운데, 본문은 왼쪽 (D57). 넣으면 앞 문단의 정렬(왼쪽)을 따라 들어가 — 글을 다 쓴 뒤 하나씩
 # 골라 도구 막대의 「가운데 정렬」을 누른다
 PICTURE_ALIGN = "center"
-
-
-# ---------------------------------------------------------------- 블록 순서 규칙 (07 검사와 같이 씀)
-
-
-def order_problems(blocks: Sequence[Block]) -> list[str]:
-    """시험한 모양이 아니면 블록 번호와 고칠 방향 — 재작성 프롬프트에 그대로 들어간다 (`agent/prompts/write.md`)."""
-    return _order_problems(list(enumerate(blocks)))
-
-
-def _order_problems(items: Sequence[tuple[int, Block]]) -> list[str]:
-    reasons = []
-    if items and not isinstance(items[0][1], ParagraphBlock):
-        index, block = items[0]
-        reasons.append(f"블록 {index}({block.type}): 첫 블록은 문단(paragraph)이어야 합니다")
-    for position, (index, block) in enumerate(items):
-        before = items[position - 1][1] if position > 0 else None
-        after = items[position + 1][1] if position + 1 < len(items) else None
-        where = f"블록 {index}({block.type})"
-        if isinstance(block, ListBlock | QuoteBlock | TableBlock) and not _left_paragraph(after):
-            reasons.append(f"{where} 바로 뒤는 왼쪽 정렬 문단이어야 합니다 — 읽는 법이나 눈여겨볼 점을 한두 문장으로")
-        if isinstance(block, DividerBlock):
-            if not _left_paragraph(before):
-                reasons.append(f"{where}: 구분선은 왼쪽 정렬 문단 바로 뒤에만 둡니다")
-            if not (_left_paragraph(after) or isinstance(after, HeadingBlock)):
-                reasons.append(f"{where}: 구분선 바로 뒤는 왼쪽 정렬 문단이나 소제목이어야 합니다")
-        if _picture(block) and not _left_paragraph(before):
-            reasons.append(f"{where}: 이미지 · 스티커는 왼쪽 정렬 문단 바로 뒤에만 둡니다")
-    return reasons
-
-
-def _left_paragraph(block: Block | None) -> bool:
-    # 고지문도 왼쪽 정렬 문단으로 들어감
-    return isinstance(block, DisclaimerBlock) or (isinstance(block, ParagraphBlock) and block.align == "left")
-
-
-def _picture(block: Block) -> bool:
-    """에디터에서 컴포넌트로 들어가는 그림 — 앞 문단 뒤에 Enter 없이 들어가고 커서는 그 아래 빈 문단."""
-    return isinstance(block, ImageBlock | StickerBlock)
 
 
 # ---------------------------------------------------------------- 동작
@@ -201,7 +164,7 @@ def plan_editor(title: str, blocks: Sequence[Block], *, skip: Collection[int] = 
     """제목 · 블록 → 에디터 동작과 대조 기준. skip 은 넣지 않을 블록 번호(못 고른 스티커) — 번호는 그대로 둔다
     (`images` 의 키가 블록 번호라서). 시험하지 않은 모양이면 동작 없이 사유만 돌려준다."""
     items = [(index, block) for index, block in enumerate(blocks) if index not in skip]
-    problems = _order_problems(items)
+    problems = order_problems(items)
     if problems:
         return EditorPlan(actions=(), expected=None, problems=tuple(problems))
     builder = _Builder(title)
@@ -237,7 +200,7 @@ class _Builder:
         while position < len(items):
             index, block = items[position]
             blank = previous is not None and _blank_between(previous, block)
-            if _picture(block):
+            if is_picture(block):
                 self._picture(index, block)
                 previous = block
                 position += 1
@@ -312,7 +275,7 @@ class _Builder:
         if isinstance(block, ListBlock | QuoteBlock | TableBlock):
             parts.append(self._structural(block, pasted))
             following = _following(items, position)
-            if not _left_paragraph(following):
+            if not left_paragraph(following):
                 raise RuntimeError(f"내부 불변조건 위반: 블록 {index}({block.type}) 뒤가 왼쪽 정렬 문단이 아님")
             self._blank(parts, block, following)
             parts.append(_paragraph_html(following, pasted))
@@ -343,7 +306,7 @@ class _Builder:
                 self.counts[SECTION_TITLE] += 1
                 heading_last = True
                 break
-            if not _left_paragraph(following):
+            if not left_paragraph(following):
                 raise RuntimeError(f"내부 불변조건 위반: 구분선 뒤 블록이 문단 · 소제목이 아님 ({following})")
             parts.append(_paragraph_html(following, pasted))
         self.actions.append(
@@ -392,7 +355,7 @@ class _Builder:
 
 def _blank_between(before: Block, after: Block) -> bool:
     """블록 사이 빈 문단 (D100). 이미지 · 스티커 앞뒤에는 넣지 않는다 — 앞뒤 빈 줄은 시험하지 않았다."""
-    if _picture(before) or _picture(after):
+    if is_picture(before) or is_picture(after):
         return False
     # 소제목 바로 뒤 에디터 표 — 빈 줄이 있으면 소제목과 표가 떨어져 보임 (D117)
     if isinstance(before, HeadingBlock) and isinstance(after, TableBlock):
@@ -408,13 +371,9 @@ def _following(items: Sequence[tuple[int, Block]], position: int) -> Block:
     return items[position + 1][1]
 
 
-def _lines(text: str) -> list[str]:
-    return [normalized for line in text.split("\n") if (normalized := " ".join(line.split()))]
-
-
 def _inline(text: str) -> str:
     # 목록 항목 · 칸 · 인용구 안의 줄바꿈은 <br> — text_lines 가 줄로 나누는 것과 맞춤
-    return "<br>".join(html.escape(line) for line in _lines(text))
+    return "<br>".join(html.escape(line) for line in reader_lines(text))
 
 
 def _paragraph_html(block: Block, pasted: list[str]) -> str:

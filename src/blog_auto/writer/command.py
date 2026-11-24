@@ -4,7 +4,6 @@
 (사용자 결정 2026-11-18).
 """
 
-import json
 import os
 import random
 import sqlite3
@@ -16,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from blog_auto.agent.calls import AgentStepError
+from blog_auto.agent.calls import AgentStepError, StepCaller
 from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.pool import step_caller
 from blog_auto.agent.prompts import render_prompt, topic_policy
@@ -25,8 +24,8 @@ from blog_auto.config import Settings, Topic
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import ensure_keyword
 from blog_auto.db.posts import STATUS_DRAFTED, recent_posts
-from blog_auto.db.runs import AgentCallUsage, finish_run, run_agent_calls, start_run
-from blog_auto.fileio import write_text_atomic
+from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_calls, start_run
+from blog_auto.fileio import write_json
 from blog_auto.gates.banned import load_banned_rules
 from blog_auto.gates.sources import UrlChecker
 from blog_auto.masking import mask_secrets
@@ -43,9 +42,10 @@ from blog_auto.publisher.save import (
 )
 from blog_auto.runlog import RunLog, new_run_key
 from blog_auto.style.sample import load_reference_texts
+from blog_auto.style_packs import STYLE_PACKS_DIR
 from blog_auto.writer.assemble import ChromePainter, Painter
-from blog_auto.writer.caller import StepCaller, call_with_retry
-from blog_auto.writer.drafting import STYLE_PACKS_DIR, chart_series_info, load_style
+from blog_auto.writer.caller import call_with_retry
+from blog_auto.writer.drafting import chart_series_info, load_style
 from blog_auto.writer.post import STOP_KINDS, PostOutcome, WriteRun, write_post
 from blog_auto.writer.recent import load_recent
 from blog_auto.writer.select import (
@@ -94,7 +94,7 @@ def run_write(
     settings: Settings,
     request: WriteRequest,
     *,
-    trigger_type: str,
+    trigger_type: Trigger,
     caller_factory: CallerFactory | None = None,
     painter_factory: PainterFactory | None = None,
     driver_factory: DriverFactory | None = None,
@@ -180,16 +180,16 @@ def write_in_run(
             _write(
                 settings,
                 request,
-                connection,
-                run_id,
-                run_log,
-                make_caller,
-                painter,
-                transport,
-                now,
-                rng,
                 outcome,
-                exclude_recent,
+                connection=connection,
+                run_id=run_id,
+                run_log=run_log,
+                make_caller=make_caller,
+                painter=painter,
+                transport=transport,
+                now=now,
+                rng=rng,
+                exclude_recent=exclude_recent,
             )
         finally:
             painter.close()
@@ -226,6 +226,8 @@ def write_summary(outcome: WriteOutcome, runs_dir: Path) -> dict[str, Any]:
 def _write(
     settings: Settings,
     request: WriteRequest,
+    outcome: WriteOutcome,
+    *,
     connection: sqlite3.Connection,
     run_id: int,
     run_log: RunLog,
@@ -234,9 +236,9 @@ def _write(
     transport: httpx.BaseTransport | None,
     now: Callable[[], datetime],
     rng: random.Random | None,
-    outcome: WriteOutcome,
     exclude_recent: Collection[str],
 ) -> None:
+    """결과는 outcome 에 채운다 — 한도 · 인증으로 멈추면 남은 글을 시작하지 않고 돌아온다."""
     caller = make_caller(connection, run_id, run_log)
     try:
         style = load_style(tone=request.tone or settings.style.tone, format_pack=settings.style.format_pack)
@@ -343,7 +345,7 @@ def _select(
     )
     picks, problems = accept_selection(result, candidates, count=count, fixed_format=request.fmt)
     outcome.select_problems = problems
-    _save_json(
+    write_json(
         run_log.run_dir / "select.json",
         {
             "session_id": session_id,
@@ -440,7 +442,3 @@ def _post_summary(post: PostOutcome, runs_dir: Path) -> dict[str, Any]:
         "fixed_findings": post.fixed_findings,
         "kept_reviews": post.kept_reviews,
     }
-
-
-def _save_json(path: Path, value: Any) -> None:
-    write_text_atomic(path, json.dumps(value, ensure_ascii=False, indent=2, default=str) + "\n")

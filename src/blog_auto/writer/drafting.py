@@ -2,23 +2,22 @@
 
 import json
 import random
-import re
 import sqlite3
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from blog_auto.config import REPO_ROOT, EcosSeriesConfig, Topic
+from blog_auto.config import EcosSeriesConfig, Topic, WriterConfig
 from blog_auto.db.indicators import series_points
 from blog_auto.models import PostDraft, Research
+from blog_auto.style_packs import STYLE_PACKS_DIR, load_sticker_map, read_pack_file
 
 STEP_WRITE = "WRITE"
 STEP_REWRITE = "REWRITE"
 STEP_FINALIZE = "FINALIZE"
-STYLE_PACKS_DIR = REPO_ROOT / "style_packs"
 
 
 @dataclass(frozen=True)
@@ -29,7 +28,7 @@ class Style:
     sticker_emotions: tuple[str, ...]  # 매핑이 있는 감정만 — 없으면 스티커를 쓰지 않음
 
     def format_md(self, fmt: Topic) -> str:
-        return _read(STYLE_PACKS_DIR / self.format_pack / "formats" / f"{fmt}.md")
+        return read_pack_file(STYLE_PACKS_DIR / self.format_pack / "formats" / f"{fmt}.md")
 
     @property
     def variations_file(self) -> Path:
@@ -39,68 +38,17 @@ class Style:
 def load_style(*, tone: str, format_pack: str) -> Style:
     usable = load_sticker_map(tone).usable_emotions()
     return Style(
-        tone=tone, tone_md=_read(STYLE_PACKS_DIR / tone / "tone.md"), format_pack=format_pack, sticker_emotions=usable
-    )
-
-
-@dataclass(frozen=True)
-class StickerChoice:
-    pack: str  # 스티커 패널의 팩 탭 이름표 (예: cafe_001)
-    item: str  # 스티커 이름표 <팩>-<순번> (예: cafe_001-1) — docs/POC.md P6
-
-
-@dataclass(frozen=True)
-class StickerMap:
-    emotions: tuple[str, ...]
-    choices: Mapping[str, tuple[StickerChoice, ...]]  # 감정 → 고를 스티커. 비면 그 감정은 쓰지 않음
-
-    def usable_emotions(self) -> tuple[str, ...]:
-        return tuple(emotion for emotion in self.emotions if self.choices.get(emotion))
-
-
-STICKER_ITEM = re.compile(r"^(?P<pack>[A-Za-z0-9_]+)-\d+$")
-
-
-def load_sticker_map(tone: str) -> StickerMap:
-    """`style_packs/<tone>/sticker_map.json` (형식은 `style_packs/_template/README.md`).
-
-    작성(쓸 수 있는 감정)과 임시저장(실제 스티커)이 같이 읽는다.
-    """
-    sticker_file = STYLE_PACKS_DIR / tone / "sticker_map.json"
-    try:
-        raw = json.loads(_read(sticker_file))
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{sticker_file} 를 JSON 으로 읽지 못했습니다 — {exc}") from exc
-    emotions, mapping = (raw.get("emotions"), raw.get("map")) if isinstance(raw, dict) else (None, None)
-    if not isinstance(emotions, list) or not isinstance(mapping, dict):
-        raise ValueError(f"{sticker_file} 에 emotions(목록) · map(표)이 있어야 합니다")
-    choices: dict[str, tuple[StickerChoice, ...]] = {}
-    for emotion, entries in mapping.items():
-        if emotion not in emotions:
-            raise ValueError(f"{sticker_file}: map 의 감정 「{emotion}」이 emotions 에 없습니다 → emotions 에 더하세요")
-        if not isinstance(entries, list):
-            raise ValueError(f"{sticker_file}: map 의 「{emotion}」 값은 목록이어야 합니다")
-        choices[emotion] = tuple(_sticker_choice(entry, sticker_file, emotion) for entry in entries)
-    return StickerMap(emotions=tuple(str(emotion) for emotion in emotions), choices=choices)
-
-
-def _sticker_choice(entry: Any, sticker_file: Path, emotion: str) -> StickerChoice:
-    if isinstance(entry, dict):
-        pack, item = entry.get("pack"), entry.get("item")
-        if isinstance(pack, str) and isinstance(item, str):
-            match = STICKER_ITEM.match(item)
-            if match is not None and match.group("pack") == pack:
-                return StickerChoice(pack=pack, item=item)
-    raise ValueError(
-        f"{sticker_file}: 「{emotion}」의 스티커 {entry!r} 가 형식에 맞지 않습니다"
-        ' → {"pack": "<팩 탭 이름표>", "item": "<팩>-<순번>"} 꼴로 (예: {"pack": "cafe_001", "item": "cafe_001-1"})'
+        tone=tone,
+        tone_md=read_pack_file(STYLE_PACKS_DIR / tone / "tone.md"),
+        format_pack=format_pack,
+        sticker_emotions=usable,
     )
 
 
 def pick_variation(path: Path, rng: random.Random) -> dict[str, str]:
     """축마다 선택지 하나를 무작위로 (D34). 고른 값은 글 패키지에 남고 재작성도 같은 변주를 쓴다."""
     try:
-        axes = tomllib.loads(_read(path)).get("axes")
+        axes = tomllib.loads(read_pack_file(path)).get("axes")
     except tomllib.TOMLDecodeError as exc:
         raise ValueError(f"{path} 를 TOML 로 읽지 못했습니다 — {exc}") from exc
     if not isinstance(axes, list) or not axes:
@@ -152,18 +100,8 @@ def write_variables(
     variation: dict[str, str],
     recent_patterns: str,
     charts: Sequence[ChartSeriesInfo],
-    illustration_max: int,
     banned_md: str,
-    length_min: int,
-    length_max: int,
-    line_chars_max: int,
-    block_lines_max: int,
-    thumbnail_line_chars_max: int,
-    emphasis_bold_max: int,
-    emphasis_accent_max: int,
-    emphasis_accent_chars_max: int,
-    table_columns_max: int,
-    table_cell_chars_max: int,
+    writer: WriterConfig,
     rewrite_feedback: Sequence[str] = (),
     previous: PostDraft | None = None,
     finalize: bool = False,
@@ -180,26 +118,19 @@ def write_variables(
         "recent_patterns": recent_patterns,
         "sticker_emotions": json.dumps(list(style.sticker_emotions), ensure_ascii=False),
         "chart_data_json": json.dumps([asdict(chart) for chart in charts], ensure_ascii=False, indent=1),
-        "illustration_max": illustration_max,
+        "illustration_max": writer.illustration_max,
         "banned_md": banned_md,
-        "length_min": length_min,
-        "length_max": length_max,
-        "line_chars_max": line_chars_max,
-        "block_lines_max": block_lines_max,
-        "thumbnail_line_chars_max": thumbnail_line_chars_max,
-        "emphasis_bold_max": emphasis_bold_max,
-        "emphasis_accent_max": emphasis_accent_max,
-        "emphasis_accent_chars_max": emphasis_accent_chars_max,
-        "table_columns_max": table_columns_max,
-        "table_cell_chars_max": table_cell_chars_max,
+        "length_min": writer.length_min,
+        "length_max": writer.length_max,
+        "line_chars_max": writer.line_chars_max,
+        "block_lines_max": writer.block_lines_max,
+        "thumbnail_line_chars_max": writer.thumbnail_line_chars_max,
+        "emphasis_bold_max": writer.emphasis_bold_max,
+        "emphasis_accent_max": writer.emphasis_accent_max,
+        "emphasis_accent_chars_max": writer.emphasis_accent_chars_max,
+        "table_columns_max": writer.table_columns_max,
+        "table_cell_chars_max": writer.table_cell_chars_max,
         "rewrite_feedback": "\n".join(f"- {reason}" for reason in rewrite_feedback),
         "previous_draft_json": "" if previous is None else previous.model_dump_json(indent=2),
         "finalize": finalize,
     }
-
-
-def _read(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise ValueError(f"스타일 팩 파일을 읽지 못했습니다: {path} — {exc}") from exc

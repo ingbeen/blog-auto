@@ -13,7 +13,7 @@ from typing import Any
 from blog_auto.clock import iso, now_kst
 from blog_auto.config import Settings
 from blog_auto.db.connection import connect
-from blog_auto.db.runs import finish_run, start_run
+from blog_auto.db.runs import Trigger, finish_run, start_run
 from blog_auto.fileio import write_text_atomic
 from blog_auto.masking import mask_secrets
 from blog_auto.runlog import RunLog, new_run_key
@@ -30,7 +30,7 @@ from blog_auto.style.extract import (
 )
 from blog_auto.style.sample import load_samples, pack_dir, samples_dir
 from blog_auto.style.stickers import PanelFactory, PanelReport, chrome_panel
-from blog_auto.writer.drafting import load_sticker_map
+from blog_auto.style_packs import load_sticker_map
 
 COMMAND_STYLE_EXTRACT = "STYLE_EXTRACT"
 COMMAND_STYLE_STICKERS = "STYLE_STICKERS"
@@ -63,7 +63,7 @@ def run_extract(
     *,
     packs_dir: Path,
     screenshot: bool,
-    trigger_type: str,
+    trigger_type: Trigger,
     reader_factory: ReaderFactory = chrome_reader,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
@@ -188,7 +188,7 @@ def run_sticker_check(
     name: str,
     *,
     packs_dir: Path,
-    trigger_type: str,
+    trigger_type: Trigger,
     panel_factory: PanelFactory = chrome_panel,
     now: Callable[[], datetime] = now_kst,
 ) -> StickerCheckOutcome:

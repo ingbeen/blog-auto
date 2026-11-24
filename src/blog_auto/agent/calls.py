@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 
@@ -18,6 +18,21 @@ from blog_auto.agent.invoke import AgentRequest, RateLimit, Runner, invoke, run_
 from blog_auto.clock import iso
 from blog_auto.config import AgentConfig, StepConfig
 from blog_auto.db.runs import AgentCallRecord, record_agent_call
+
+
+class StepCaller(Protocol):
+    """`agent.calls.AgentCaller` 의 모양 — 테스트는 가짜로 바꾼다."""
+
+    def call[T: BaseModel](
+        self,
+        step_name: str,
+        step: StepConfig,
+        prompt: str,
+        output_model: type[T],
+        *,
+        raw_dir: Path,
+        post_id: int | None = None,
+    ) -> tuple[T, str]: ...
 
 
 class AgentStepError(Exception):

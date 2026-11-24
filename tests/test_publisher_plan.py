@@ -9,7 +9,9 @@ from collections.abc import Callable
 
 import pytest
 
+from blog_auto.gates.structure import order_problems
 from blog_auto.models import (
+    TITLE_CARD_KEY,
     Block,
     DisclaimerBlock,
     DividerBlock,
@@ -23,7 +25,6 @@ from blog_auto.models import (
 )
 from blog_auto.publisher.plan import (
     BLANK,
-    TITLE_CARD_KEY,
     AlignPicture,
     BubbleQuote,
     FillCaption,
@@ -35,7 +36,6 @@ from blog_auto.publisher.plan import (
     PasteImage,
     TypeHeading,
     TypeTitle,
-    order_problems,
     plan_editor,
 )
 
@@ -449,7 +449,7 @@ def test_every_accepted_shape_has_a_plan(length: int) -> None:
     """
     for symbols in itertools.product(ALPHABET, repeat=length):
         blocks = [ALPHABET[symbol]() for symbol in symbols]
-        reasons = order_problems(blocks)
+        reasons = order_problems(list(enumerate(blocks)))
 
         plan = plan_editor(TITLE, blocks)
 

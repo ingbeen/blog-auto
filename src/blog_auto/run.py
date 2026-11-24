@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 
@@ -26,7 +26,7 @@ from blog_auto.collector.pipeline import PhraseSource
 from blog_auto.config import ConfigError, Settings
 from blog_auto.db.connection import DatabaseError, connect
 from blog_auto.db.maintenance import backup, backup_path, has_backup_on
-from blog_auto.db.runs import finish_run, run_agent_calls, start_run
+from blog_auto.db.runs import Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.doctor import Status, check_key_file
 from blog_auto.lock import LockError, lock_path, run_lock
 from blog_auto.masking import mask_secrets
@@ -46,7 +46,6 @@ from blog_auto.writer.command import (
 )
 
 COMMAND_RUN = "RUN"
-Trigger = Literal["MANUAL", "SCHEDULE"]
 SenderFactory = Callable[[Settings], Sender | None]
 
 

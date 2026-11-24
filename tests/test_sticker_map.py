@@ -10,15 +10,15 @@ from typing import Any
 
 import pytest
 
-from blog_auto.writer import drafting
-from blog_auto.writer.drafting import StickerChoice, load_sticker_map
+from blog_auto import style_packs
+from blog_auto.style_packs import StickerChoice, load_sticker_map
 
 
 def _write_pack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: Any) -> None:
     pack = tmp_path / "packs" / "tone-a"
     pack.mkdir(parents=True)
     (pack / "sticker_map.json").write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
-    monkeypatch.setattr(drafting, "STYLE_PACKS_DIR", tmp_path / "packs")
+    monkeypatch.setattr(style_packs, "STYLE_PACKS_DIR", tmp_path / "packs")
 
 
 def test_mapped_emotions_are_usable_and_carry_their_stickers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

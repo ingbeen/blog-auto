@@ -7,7 +7,6 @@
 (사용자 결정 2026-11-18).
 """
 
-import json
 import random
 import sqlite3
 from collections.abc import Callable
@@ -19,7 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from blog_auto.agent.calls import AgentStepError
+from blog_auto.agent.calls import AgentStepError, StepCaller
 from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.prompts import render_prompt
 from blog_auto.clock import iso
@@ -35,7 +34,7 @@ from blog_auto.db.posts import (
     insert_post,
     update_post,
 )
-from blog_auto.fileio import write_text_atomic
+from blog_auto.fileio import write_json, write_text_atomic
 from blog_auto.gates.banned import Rule, banned_md
 from blog_auto.gates.numbers import NumberFlag, allowed_values, flag_numbers
 from blog_auto.gates.readability import readability_notes
@@ -46,7 +45,7 @@ from blog_auto.images.render import RenderError
 from blog_auto.models import Decision, FactCheck, FinalDraft, Finding, Illustration, ImageBlock, PostDraft, Research
 from blog_auto.runlog import RunLog
 from blog_auto.writer.assemble import STEP_ILLUSTRATION, Painter, assemble, illustration_variables, write_package
-from blog_auto.writer.caller import StepCaller, call_with_retry
+from blog_auto.writer.caller import call_with_retry
 from blog_auto.writer.drafting import (
     STEP_FINALIZE,
     STEP_REWRITE,
@@ -230,7 +229,7 @@ class _PostFlow:
                     },
                 }
             )
-            _write_json(self._dir / "research.json", cleaned.model_dump(mode="json"))
+            write_json(self._dir / "research.json", cleaned.model_dump(mode="json"))
             if not problems:
                 return cleaned
             feedback = [*problems, *dropped]
@@ -255,18 +254,8 @@ class _PostFlow:
                 variation=variation,
                 recent_patterns=patterns,
                 charts=run.charts,
-                illustration_max=run.settings.writer.illustration_max,
                 banned_md=banned_md(run.rules),
-                length_min=run.settings.writer.length_min,
-                length_max=run.settings.writer.length_max,
-                line_chars_max=run.settings.writer.line_chars_max,
-                block_lines_max=run.settings.writer.block_lines_max,
-                thumbnail_line_chars_max=run.settings.writer.thumbnail_line_chars_max,
-                emphasis_bold_max=run.settings.writer.emphasis_bold_max,
-                emphasis_accent_max=run.settings.writer.emphasis_accent_max,
-                emphasis_accent_chars_max=run.settings.writer.emphasis_accent_chars_max,
-                table_columns_max=run.settings.writer.table_columns_max,
-                table_cell_chars_max=run.settings.writer.table_cell_chars_max,
+                writer=run.settings.writer,
                 rewrite_feedback=feedback,
                 previous=previous,
                 finalize=finalize,
@@ -274,7 +263,7 @@ class _PostFlow:
 
         prompt = render_prompt("write.md", **variables((), None))
         draft, _ = self._call(STEP_WRITE, run.settings.agent.steps.write, prompt, PostDraft)
-        _write_json(self._dir / "draft.json", draft.model_dump(mode="json"))
+        write_json(self._dir / "draft.json", draft.model_dump(mode="json"))
         self._resume_from = "draft"
         # 검토 항목만 남아 통과한 원고 — 검토 재작성이 검사에 걸리면 이것으로 돌아가 마무리한다 (D120 · D136)
         passing: tuple[PostDraft, Review] | None = None
@@ -296,7 +285,7 @@ class _PostFlow:
             self._revised += len(review.should_fix)
             prompt = render_prompt("write.md", **variables((*review.failures, *review.revisions), draft))
             draft, _ = self._call(STEP_REWRITE, run.settings.agent.steps.rewrite, prompt, PostDraft)
-            _write_json(self._dir / f"draft-rewrite-{self._rewrites}.json", draft.model_dump(mode="json"))
+            write_json(self._dir / f"draft-rewrite-{self._rewrites}.json", draft.model_dump(mode="json"))
         return self._finalize(draft, review, research, allowed, variables, from_earlier=from_earlier)
 
     def _finalize(
@@ -331,9 +320,9 @@ class _PostFlow:
                 left = len(review.should_fix)
                 note = f"AI 마무리 호출 실패({exc.kind}) — 남은 검토 {left}건을 고치지 못하고 저장했습니다"
                 record["error"] = f"{exc.kind} — {exc}"
-                return draft, replace(review, should_fix=(), notes=(*review.notes, note))
+                return draft, replace(review, notes=(*review.notes, note))
             current = PostDraft.model_validate(result.model_dump(mode="json", exclude={"decisions"}))
-            _write_json(self._dir / f"draft-final-{number}.json", current.model_dump(mode="json"))
+            write_json(self._dir / f"draft-final-{number}.json", current.model_dump(mode="json"))
             problems = self._recheck(current, research, allowed, review.dismissed_flags)
             rounds.append(
                 {
@@ -349,9 +338,7 @@ class _PostFlow:
             if not problems:
                 drafted = set(self._readability(draft))
                 notes = (*(note for note in review.notes if note not in drafted), *self._readability(current))
-                return current, replace(
-                    review, failures=(), should_fix=(), revisions=(), notes=notes, checks=(), findings=()
-                )
+                return current, replace(review, checks=(), findings=(), readability=(), notes=notes)
             feedback = tuple(problems)
         raise _Quality(f"AI 마무리 {settings.run.finalize_max_rounds}번 뒤에도 자동 검사 실패 {len(problems)}건")
 
@@ -435,7 +422,7 @@ class _PostFlow:
         )
         # 가독성만으로는 재작성하지 않는다 — 다른 까닭으로 재작성할 때 함께 넘긴다 (D56 · D120)
         readability = self._readability(draft)
-        review = replace(review, notes=(*review.notes, *readability), revisions=(*review.revisions, *readability))
+        review = replace(review, notes=(*review.notes, *readability), readability=tuple(readability))
         self._record.rounds.append(
             {
                 "rewrite": self._rewrites,
@@ -561,7 +548,7 @@ class _PostFlow:
         )
 
     def save_record(self) -> None:
-        _write_json(
+        write_json(
             self._dir / "gate.json",
             {
                 "variation": self._record.variation,
@@ -586,7 +573,3 @@ def _decision_problems(items: dict[str, Finding], decisions: list[Decision]) -> 
         if decision.id in items and items[decision.id].severity == "must_fix" and decision.verdict == "kept"
     ]
     return problems
-
-
-def _write_json(path: Path, value: Any) -> None:
-    write_text_atomic(path, json.dumps(value, ensure_ascii=False, indent=2, default=str) + "\n")

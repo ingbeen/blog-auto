@@ -1,6 +1,7 @@
 """전용 크롬 — 띄우기 · CDP 연결 · 닫기 (DESIGN §7.6). publisher · style 이 같이 쓴다."""
 
 import os
+import random
 import socket
 import subprocess
 import time
@@ -20,6 +21,11 @@ SHUTDOWN_TIMEOUT_SECONDS = 20
 POLL_INTERVAL_SECONDS = 0.25
 # 크롬이 프로필을 쓰는 동안 두는 잠금 (macOS 에서는 대상이 없는 심볼릭 링크)
 PROFILE_LOCK_NAME = "SingletonLock"
+
+
+def human_pause(browser: BrowserConfig, rng: random.Random) -> None:
+    """사람 속도 대기 — 설정의 delay_ms 범위에서 무작위."""
+    time.sleep(rng.randint(browser.delay_ms_min, browser.delay_ms_max) / 1000)
 
 
 class ChromeError(Exception):

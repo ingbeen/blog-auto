@@ -24,13 +24,13 @@ from pydantic import (
 from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
-from blog_auto.agent.accounts import ACCOUNT_NAME
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_FILE = REPO_ROOT / "config" / "config.toml"
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
 Topic = Literal["policy", "economy", "finance"]
+# Claude 계정 이름 — 토큰 파일 이름이 되므로 ASCII 만
+ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 # images.render.palette_roles 가 쓰는 색 수
 PALETTE_COLORS_MIN = 5
 # `claude --help` (2.1.280) 의 --effort 선택지

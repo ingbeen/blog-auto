@@ -23,6 +23,7 @@ from blog_auto.images.render import (
     palette_roles,
 )
 from blog_auto.models import (
+    TITLE_CARD_KEY,
     Block,
     ImageBlock,
     ListBlock,
@@ -36,7 +37,6 @@ from blog_auto.models import (
 )
 
 STEP_ILLUSTRATION = "ILLUSTRATION"
-TITLE_CARD_KEY = "title_card"
 TITLE_CARD_SIZE = 1080  # 정사각형, 글자는 가운데 16:9 띠 안 (D47)
 # 썸네일 문구는 카드 폭의 16% 에서 시작해 가운데 16:9 띠에 들 때까지 줄인다 (D47 · D127)
 TITLE_LINE_START_RATIO = 0.16

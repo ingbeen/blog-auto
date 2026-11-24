@@ -1,10 +1,10 @@
 """스키마 마이그레이션 — `PRAGMA user_version` 이 적용된 마이그레이션 수다 (DESIGN §6.1).
 
-스키마를 바꿀 때는 기존 함수를 고치지 않고 함수를 하나 덧붙인다 — 이미 만든 DB 는 고친 함수를 다시 돌지 않는다.
+스키마를 바꿀 때는 기존 문 묶음을 고치지 않고 묶음을 하나 덧붙인다 — 이미 만든 DB 는 고친 묶음을 다시 돌지 않는다.
 """
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Sequence
 
 _V1_STATEMENTS = (
     """
@@ -188,48 +188,18 @@ _V7_STATEMENTS = (
 )
 
 
-def _migrate_to_v1(connection: sqlite3.Connection) -> None:
-    for statement in _V1_STATEMENTS:
-        connection.execute(statement)
-
-
-def _migrate_to_v2(connection: sqlite3.Connection) -> None:
-    for statement in _V2_STATEMENTS:
-        connection.execute(statement)
-
-
-def _migrate_to_v3(connection: sqlite3.Connection) -> None:
-    for statement in _V3_STATEMENTS:
-        connection.execute(statement)
-
-
-def _migrate_to_v4(connection: sqlite3.Connection) -> None:
-    for statement in _V4_STATEMENTS:
-        connection.execute(statement)
-
-
-def _migrate_to_v5(connection: sqlite3.Connection) -> None:
-    for statement in _V5_STATEMENTS:
-        connection.execute(statement)
-
-
-def _migrate_to_v6(connection: sqlite3.Connection) -> None:
-    for statement in _V6_STATEMENTS:
-        connection.execute(statement)
-
-
-def _migrate_to_v7(connection: sqlite3.Connection) -> None:
-    for statement in _V7_STATEMENTS:
-        connection.execute(statement)
-
-
-MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
-    _migrate_to_v1,
-    _migrate_to_v2,
-    _migrate_to_v3,
-    _migrate_to_v4,
-    _migrate_to_v5,
-    _migrate_to_v6,
-    _migrate_to_v7,
+MIGRATIONS: tuple[tuple[str, ...], ...] = (
+    _V1_STATEMENTS,
+    _V2_STATEMENTS,
+    _V3_STATEMENTS,
+    _V4_STATEMENTS,
+    _V5_STATEMENTS,
+    _V6_STATEMENTS,
+    _V7_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
+
+
+def apply_migration(connection: sqlite3.Connection, statements: Sequence[str]) -> None:
+    for statement in statements:
+        connection.execute(statement)

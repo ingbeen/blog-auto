@@ -25,7 +25,7 @@ from blog_auto.collector.pipeline import Collector, CollectSummary, KeywordAgent
 from blog_auto.collector.searchad import SearchAdClient
 from blog_auto.config import CollectorLimitsConfig, ConfigError, Settings
 from blog_auto.db.connection import connect
-from blog_auto.db.runs import finish_run, start_run
+from blog_auto.db.runs import Trigger, finish_run, start_run
 from blog_auto.masking import mask_secrets
 from blog_auto.runlog import RunLog, new_run_key
 
@@ -88,7 +88,7 @@ def require_collect_keys(settings: Settings) -> None:
 def run_collect(
     settings: Settings,
     *,
-    trigger_type: str,
+    trigger_type: Trigger,
     transport: httpx.BaseTransport | None = None,
     now: Callable[[], datetime] = now_kst,
     sleep: Callable[[float], None] = time.sleep,
@@ -175,20 +175,6 @@ def collect_in_run(
 ) -> tuple[CollectSummary | None, str | None]:
     """열린 실행 기록 안에서 수집한다 — `blog run` 도 이것을 부른다. 돌려주는 오류는 API 인증 실패뿐이다."""
     agent = (agent_factory or claude_agent_factory(settings))(connection, run_id, run_log)
-    return _collect(settings, connection, run_id, run_log, transport, now, sleep, phrase_source, agent)
-
-
-def _collect(
-    settings: Settings,
-    connection: sqlite3.Connection,
-    run_id: int,
-    run_log: RunLog,
-    transport: httpx.BaseTransport | None,
-    now: Callable[[], datetime],
-    sleep: Callable[[float], None],
-    phrase_source: Callable[[], PhraseSource],
-    agent: KeywordAgent | None,
-) -> tuple[CollectSummary | None, str | None]:
     config = settings.collector
     secrets = settings.secret_values()
     with httpx.Client(timeout=config.request_timeout_seconds, transport=transport) as client:

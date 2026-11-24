@@ -339,14 +339,23 @@ def _find_envelope(stdout: str) -> dict[str, Any] | None:
     return None
 
 
-def _find_rate_limit(stdout: str) -> RateLimit | None:
-    info: Mapping[str, Any] | None = None
-    for line in stdout.splitlines():
+def json_lines(text: str) -> list[dict[str, Any]]:
+    """줄마다 JSON 객체로 읽히는 것만 — 경고 줄 · 깨진 줄은 건너뛴다."""
+    messages: list[dict[str, Any]] = []
+    for line in text.splitlines():
         try:
-            message = json.loads(line)
+            value = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(message, dict) and message.get("type") == "rate_limit_event":
+        if isinstance(value, dict):
+            messages.append(value)
+    return messages
+
+
+def _find_rate_limit(stdout: str) -> RateLimit | None:
+    info: Mapping[str, Any] | None = None
+    for message in json_lines(stdout):
+        if message.get("type") == "rate_limit_event":
             candidate = message.get("rate_limit_info")
             if isinstance(candidate, dict):
                 info = candidate
