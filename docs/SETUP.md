@@ -117,7 +117,7 @@ TELEGRAM_CHAT_ID=
 ```
 
 - Claude 토큰은 `.env` 가 아니라 키 파일(3절)에 둔다
-- `ANTHROPIC_API_KEY` 는 넣지 않는다 — 설정이 모르는 키로 거부하고(DESIGN §5), 환경에 있으면 시작을 거부한다
+- `ANTHROPIC_API_KEY` 는 넣지 않는다 — 설정이 모르는 키로 거부하고(DESIGN §9.1), 환경에 있으면 시작을 거부한다
 
 ## 7~9. 네이버·ECOS API
 
@@ -148,7 +148,7 @@ TELEGRAM_CHAT_ID=
 
 - 요금: 「한시적으로 무료로 제공되며, 유료 전환 시 사전에 별도 공지로 안내될 예정」(NAVER API HUB 개요). 월 한도에 닿으면 호출이 차단된다
 - 계정 인증키(Access Key)는 만들지 않는다 — API HUB 는 Application 의 Client ID · Secret 만 쓴다
-- 검색 API 약관은 2026-09-07 개정으로 결과 저장 · AI 입력을 금지한다. 이 저장소가 그래도 쓰는 이유는 D75
+- 검색 API 약관은 2026-09-07 개정으로 결과 저장 · AI 입력을 금지한다. 이 저장소가 그래도 쓰는 이유는 `docs/DESIGN.md` §4
 
 ### 8. 네이버 검색광고 API
 

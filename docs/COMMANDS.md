@@ -1,7 +1,7 @@
 # 실행 명령어
 
 > 실행 명령어는 이 파일에만 둔다 — README · CLAUDE.md 는 이 파일을 가리킨다. 평상시 반복해서 쓰는 명령만 싣고, 처음 한 번 하는 준비는 `docs/SETUP.md` 에 둔다.
-> 명령과 한 줄 주석만 둔다. 옵션 전체는 `uv run blog <명령> --help`, 동작은 `docs/DESIGN.md` §7.9.
+> 명령과 한 줄 주석만 둔다. 옵션 전체는 `uv run blog <명령> --help`, 동작은 `docs/DESIGN.md` §8.
 
 ## 글 쓰기 · 임시저장
 

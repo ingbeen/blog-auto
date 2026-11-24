@@ -32,8 +32,8 @@
 
 ## 스택
 
-- Python 3.12, **uv** (가상환경은 프로젝트 안 `.venv`, Python 버전도 uv 가 관리)
-- 린트·포맷: **ruff** / 타입: **pyright** / 테스트: **pytest**
+- Python 3.12, **uv** (가상환경은 프로젝트 안 `.venv`, Python 은 uv 가 내려받은 것만 — `python-preference = "only-managed"`. 기본값은 시스템 Python 을 먼저 써서 PATH 의 pyenv · 다른 저장소 venv 의 3.12 가 잡힌다)
+- 린트·포맷: **ruff** / 타입: **pyright** (`pyright[nodejs]` — node 가 `.venv` 안의 휠이라 PC 의 node 설치와 무관) / 테스트: **pytest**
 - 데이터 모델·JSON 스키마: **pydantic v2** (모델이 스키마의 원천. JSON 스키마는 모델에서 생성)
 - HTTP: httpx / 브라우저: playwright(실제 크롬에 CDP 로 연결) / CLI: typer / 템플릿: jinja2 / DB: sqlite3(표준 라이브러리)
 
@@ -48,7 +48,7 @@
 ## 사용 한도와 계정
 
 - 5시간 · 7일 사용률은 **사람에게 묻지 않는다** — `blog usage --all` 로 직접 재서 실행 시점을 정하고 보고한다 (D129)
-- 계정도 사람에게 묻지 않는다 — 수집 · 작성 · 다시 쓰기는 프로그램이 설정 `[agent] accounts` 순서로 고른다(`docs/DESIGN.md` §4.6). 모든 계정이 여유 기준 밖이면 다시 차는 시각을 알리고 기다린다
+- 계정도 사람에게 묻지 않는다 — 수집 · 작성 · 다시 쓰기는 프로그램이 설정 `[agent] accounts` 순서로 고른다(`docs/DESIGN.md` §3.5). 모든 계정이 여유 기준 밖이면 다시 차는 시각을 알리고 기다린다
 - 네이버 계정에 임시저장되는 실행(`blog run` · `write` · `rewrite` · `save`)은 돌리기 직전에 사람의 확인을 받는다
 - 명령은 `docs/COMMANDS.md` 「사용 한도 · 계정」, 계정 추가는 `docs/SETUP.md` §3
 
@@ -68,12 +68,12 @@
 
 - 경로·시각·편수 같은 값은 **설정(`config.toml`)에서** 읽는다. 코드에 박지 않는다
 - 파일 쓰기는 **임시 파일 → rename** (반쯤 쓴 파일이 완성본 자리에 남지 않게)
-- 실패는 `limit / auth / budget / quality / other` 로 분류한다 (`docs/DESIGN.md` §9). 모르는 실패는 `other`
+- 실패는 `limit / auth / budget / quality / other` 로 분류한다 (`docs/DESIGN.md` §10). 모르는 실패는 `other`
 - 에이전트(`claude -p`) 응답은 **관대하게 파싱**하고 원문을 항상 보존한다 (CLI 응답 모양이 바뀌어도 안 죽게)
 - 외부 호출(네이버 API, 텔레그램, 브라우저)은 **주입 가능한 인터페이스**로 두고 테스트에서 가짜로 바꾼다
 - 실행 폴더·파일 이름은 **ASCII 만** 쓴다 (한글 키워드는 DB 와 JSON 안에만). mac 에서 압축하면 한글이 자모 분해되어 리눅스 255바이트 제한을 넘는다
 - 새 의존성은 이유를 커밋 메시지에 남긴다
-- 브라우저에서 누를 요소는 **이름표(보이는 텍스트 · `aria-label`)로 찾고, 걸린 요소가 정확히 1개일 때만** 누른다. 임시저장은 누르기 «전»에 에디터의 제목 · 본문이 글 패키지와 같은지 대조한다 — 누른 뒤의 확인은 이미 저장된 뒤다 (`docs/DESIGN.md` §7.6)
+- 브라우저에서 누를 요소는 **이름표(보이는 텍스트 · `aria-label`)로 찾고, 걸린 요소가 정확히 1개일 때만** 누른다. 임시저장은 누르기 «전»에 에디터의 제목 · 본문이 글 패키지와 같은지 대조한다 — 누른 뒤의 확인은 이미 저장된 뒤다 (`docs/DESIGN.md` §7.4)
 - 알림 · 명령 화면처럼 사람에게 보이는 문구는 `docs/GLOSSARY.md` 의 말을 쓰고, 새 말이 생기면 거기에 더한다. 블록 번호 · DB 행 번호 같은 내부 번호로 위치나 글을 가리키지 않는다 (D116)
 - CSV 는 `utf-8-sig` 로 쓰고 NULL 은 `\N` 으로 적는다 — BOM 이 없으면 Excel 이 한글을 깨뜨리고, CSV 는 NULL 과 빈 칸을 구분하지 못한다. 복원은 CSV 가 아니라 `blog db backup` 으로 한다
 - 코드 주석은 전역 「주석」대로 0 이다. 외부 시스템 사실 · 「왜」는 `docs/DESIGN.md` 에 두고, `src/blog_auto/models.py` 의 모델 docstring 은 `--json-schema` 설명으로 AI 에게 가므로 동작으로 다룬다. 설정 파일(`config/config.toml`) 주석은 뜻 · 단위만 (D146)
@@ -90,7 +90,7 @@
 | 개인 프로젝트 공통 — 개인 저장소는 공개 저장소다 | 비공개 저장소다 (D12). 회사 정보 · 자격증명을 커밋하지 않는 것은 같다 |
 | 하네스 동작 — 전역 설정을 저장소 경유로 나르지 않는다 | 필요한 항목만 복사한다 (D22). 회사 업무용 항목(`ghg` · `bo` · `kubectl` · `atlassian` 계열)은 복사하지 않는다 |
 | `/settings-merge` (전역 `settings.json` 을 고침) | 사용자가 직접 부를 때만 쓴다 |
-| 전역 훅 `block-bo-secret.py` — Bash 명령 글자에 `CLAUDECODE` 가 있으면 막음 | 환경변수 화이트리스트(`docs/DESIGN.md` §4.1)는 셸이 아니라 테스트로 확인한다. 셸 확인이 꼭 필요하면 사용자 터미널에서 |
+| 전역 훅 `block-bo-secret.py` — Bash 명령 글자에 `CLAUDECODE` 가 있으면 막음 | 환경변수 화이트리스트(`docs/DESIGN.md` §3.1)는 셸이 아니라 테스트로 확인한다. 셸 확인이 꼭 필요하면 사용자 터미널에서 |
 
 ## 단계를 마칠 때
 
