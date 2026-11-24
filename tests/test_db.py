@@ -188,6 +188,18 @@ def test_transaction_rolls_back_on_error(connection: sqlite3.Connection) -> None
     assert connection.execute("SELECT COUNT(*) FROM keywords").fetchone()[0] == 0
 
 
+def test_transaction_holds_the_write_lock_from_its_start(tmp_path: Path) -> None:
+    db_file = tmp_path / "blog.db"
+    opened = connect(db_file)
+    other = sqlite3.connect(db_file, timeout=0, autocommit=True)
+
+    with transaction(opened), pytest.raises(sqlite3.OperationalError, match="locked"):
+        other.execute("BEGIN IMMEDIATE")
+
+    other.close()
+    opened.close()
+
+
 def test_collect_does_not_overwrite_used_status(connection: sqlite3.Connection) -> None:
     keyword_id = save_keyword(connection, keyword="연말정산", topic="POLICY", exclusion_reason=None, now=NOW)
     connection.execute("UPDATE keywords SET STATUS = 'USED' WHERE ID = ?", (keyword_id,))

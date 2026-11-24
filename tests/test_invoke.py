@@ -1,4 +1,5 @@
 import json
+import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -20,6 +21,7 @@ from blog_auto.agent.invoke import (
     build_env,
     invoke,
     parse_response,
+    run_subprocess,
 )
 from blog_auto.clock import KST
 from blog_auto.config import AgentConfig, StepConfig, load_settings
@@ -548,6 +550,17 @@ def test_timeout_is_other_failure_and_keeps_partial_output(machine: Machine) -> 
 
     assert result.failure is FailureKind.OTHER
     assert json.loads(result.raw_path.read_text(encoding="utf-8"))["stdout"] == "partial"
+
+
+def test_timed_out_subprocess_output_is_text_although_python_hands_over_bytes(tmp_path: Path) -> None:
+    script = "import sys, time; sys.stdout.write('부분 출력'); sys.stdout.flush(); time.sleep(10)"
+
+    run = run_subprocess(
+        [sys.executable, "-c", script], env={"PYTHONIOENCODING": "utf-8"}, stdin="", cwd=tmp_path, timeout_seconds=2
+    )
+
+    assert run.returncode is None
+    assert run.stdout == "부분 출력"
 
 
 def test_launch_error_is_other_failure(machine: Machine) -> None:

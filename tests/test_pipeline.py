@@ -198,6 +198,22 @@ def test_news_hint_adds_only_its_own_row(config: CollectorConfig, connection: sq
     assert "뉴스구연관" not in stored
 
 
+def test_lower_case_news_keyword_finds_the_upper_case_row_searchad_returns(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad = FakeSearchAd({"isa": [_stat("ISA", 100)], "ISA": [_stat("ISA", 100)]})
+
+    _run(
+        config,
+        connection,
+        searchad=searchad,
+        search=FakeSearch(titles={"뉴스 질의": ["isa 비과세 한도"]}),
+        phrases=FakePhrases(["isa"]),
+    )
+
+    assert _stored(connection)["ISA"]["ORIGIN"] == "NEWS"
+
+
 def test_doc_count_order_is_volume_times_trend(config: CollectorConfig, connection: sqlite3.Connection) -> None:
     flat = {date(2026, 11, day): 1.0 for day in range(14, 18)}
     rising = {date(2026, 11, 14): 1.0, date(2026, 11, 15): 1.0, date(2026, 11, 16): 2.0, date(2026, 11, 17): 2.0}
@@ -267,6 +283,21 @@ def test_auth_failure_stops_collect(config: CollectorConfig, connection: sqlite3
 
 def test_trend_window_ends_at_last_available_day(config: CollectorConfig, connection: sqlite3.Connection) -> None:
     series = {date(2026, 11, 13): 1.0, date(2026, 11, 14): 1.0, date(2026, 11, 15): 3.0, date(2026, 11, 16): 3.0}
+
+    _run(
+        config,
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("A", 1000)]}),
+        datalab=FakeDatalab(series={"A": series}),
+    )
+
+    assert _stored(connection)["A"]["TREND_MULTIPLE"] == pytest.approx(3.0)
+
+
+def test_day_missing_from_datalab_counts_as_zero_searches(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    series = {date(2026, 11, 14): 2.0, date(2026, 11, 16): 3.0, date(2026, 11, 17): 3.0}
 
     _run(
         config,
