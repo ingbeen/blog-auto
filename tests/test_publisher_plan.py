@@ -47,7 +47,9 @@ TITLE_CARD = ImageExpectation(TITLE_CARD_KEY, caption="", ai=False)
 
 
 def _p(text: str = "문단", align: str = "left") -> ParagraphBlock:
-    return ParagraphBlock.model_validate({"type": "paragraph", "text": text, "align": align, "source_ids": []})
+    return ParagraphBlock.model_validate(
+        {"type": "paragraph", "text": text, "align": align, "source_ids": [], "emphasis": []}
+    )
 
 
 def _em(text: str, phrase: str, style: str) -> ParagraphBlock:

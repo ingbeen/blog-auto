@@ -248,26 +248,17 @@ def test_step_values_and_fixed_flags_are_passed(machine: Machine) -> None:
     assert "--strict-mcp-config" in args
 
 
-@pytest.mark.parametrize(
-    ("mode", "flag", "other_flag"),
-    [
-        ("append", "--append-system-prompt-file", "--system-prompt-file"),
-        ("replace", "--system-prompt-file", "--append-system-prompt-file"),
-    ],
-)
-def test_system_prompt_mode_picks_flag(machine: Machine, mode: str, flag: str, other_flag: str) -> None:
-    """시스템 프롬프트 방식(append · replace)에 맞는 플래그 하나만 실린다.
+def test_system_prompt_is_appended(machine: Machine) -> None:
+    """시스템 프롬프트는 CLI 기본 프롬프트에 덧붙인다 — 바꿔 쓰는 플래그는 싣지 않는다.
 
-    Given: system_prompt_mode 가 append 또는 replace 인 설정
+    Given: 설정의 시스템 프롬프트 파일
     When: 인자를 만들면
-    Then: 그 방식의 플래그에 시스템 프롬프트 파일 경로가 실리고, 다른 방식의 플래그는 없다
+    Then: --append-system-prompt-file 에 그 경로, --system-prompt-file 은 없다
     """
-    agent = machine.agent.model_copy(update={"system_prompt_mode": mode})
+    args = _build_args(machine, machine.select)
 
-    args = _build_args(machine, machine.select, agent)
-
-    assert _option(args, flag) == str(agent.system_prompt_file)
-    assert other_flag not in args
+    assert _option(args, "--append-system-prompt-file") == str(machine.agent.system_prompt_file)
+    assert "--system-prompt-file" not in args
 
 
 def test_json_schema_comes_from_the_model(machine: Machine) -> None:

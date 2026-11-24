@@ -29,8 +29,6 @@ LAUNCHCTL = "/bin/launchctl"
 PLUTIL = "/usr/bin/plutil"
 # claude 가 부르는 시스템 명령(git 등) — claude 설치 폴더는 등록할 때 찾아 앞에 붙인다 (docs/POC.md P4)
 SYSTEM_PATH_DIRS = ("/usr/bin", "/bin")
-# launchctl print 의 「서비스 없음」 ([실측] 2026-11-17 P4)
-NOT_LOADED_EXIT = 113
 COMMAND_TIMEOUT_SECONDS = 30
 BOOTOUT_WAIT_SECONDS = 10
 POLL_SECONDS = 0.5

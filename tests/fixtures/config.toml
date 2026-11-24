@@ -10,7 +10,6 @@ log_dir = "~/Library/Logs/blog-auto"
 
 [blog]
 blog_id = ""                                    # 쓸 블로그 ID (D07)
-rss_url = ""                                    # (11 단계에서 확인) 비우면 blog_id 로 만든다
 
 [blog.categories]                               # 형식마다 발행 창에서 고를 카테고리 이름 — 알림에 보인다 (D116). 블로그에서 이름을 바꾸면 여기도
 policy = "정책 · 지원금 · 세금"
@@ -43,7 +42,6 @@ start_five_hour_max = 0.5                       # 실행 · 글 시작 때 5시�
 start_seven_day_max = 0.8                       # 7일 사용률이 이 이하인 계정만 — 직접 쓸 몫을 남긴다 (D140)
 cwd = "agent"                                   # 저장소 기준
 system_prompt_file = "agent/prompts/system.md"
-system_prompt_mode = "append"                   # append | replace — append 로 확정 (D27)
 timeout_seconds = 1800
 
 # 모델은 전체 ID 로 적는다 (별칭 금지). 값은 (PoC) 사용량을 보고 조정
@@ -214,7 +212,6 @@ url_timeout_seconds = 10
 [style]
 tone = "smy375"                                 # style_packs/<tone>/tone.md — 09 에서 만든 말투 팩
 format_pack = "default"                         # style_packs/<format_pack>/formats/
-sticker_missing = "skip"                        # 매핑 없는 감정: skip
 extract_wait_seconds_min = 10                   # 스타일 추출 — 남의 글 사이 사람 속도 대기 (초, 이 범위에서 무작위)
 extract_wait_seconds_max = 30
 

@@ -137,9 +137,13 @@ def saved(before_click: Callable[[int], None]) -> DriverResult:
     return DriverResult(declined=False, draft_count_before=5, draft_count_after=6, notes=())
 
 
-def stopped(kind: FailureKind, *, input_started: bool, blocks_next_run: bool = False) -> Behavior:
+def stopped(
+    kind: FailureKind, *, input_started: bool, blocks_next_run: bool = False, maybe_saved: bool = False
+) -> Behavior:
     def run(before_click: Callable[[int], None]) -> DriverResult:
-        raise SaveStop(kind, "멈춤", input_started=input_started, blocks_next_run=blocks_next_run)
+        raise SaveStop(
+            kind, "멈춤", input_started=input_started, blocks_next_run=blocks_next_run, maybe_saved=maybe_saved
+        )
 
     return run
 
@@ -269,6 +273,26 @@ def test_stop_that_blocks_next_run_is_marked(settings: Settings, db: sqlite3.Con
     report = _save(settings, db, [post_dir], driver)
 
     assert [outcome.blocks_next_run for outcome in report.outcomes] == [blocks]
+
+
+@pytest.mark.parametrize("maybe_saved", [True, False], ids=["count_rose", "other_stop"])
+def test_stop_after_the_count_rose_is_marked_but_recorded_as_failed(
+    settings: Settings, db: sqlite3.Connection, maybe_saved: bool
+) -> None:
+    """글 수 +1 을 본 뒤 확인하다 멈춘 것은 결과에 「저장됐을 수 있음」으로 표시되고, 기록은 다른 실패와 같다.
+
+    Given: DRAFTED 글 하나, 입력 뒤 멈추는 드라이버 (글 수 +1 을 본 뒤 / 그 밖의 멈춤)
+    When: 저장하면
+    Then: 결과의 maybe_saved 가 드라이버가 알린 그대로, 둘 다 saves FAILED · other · posts SAVE_FAILED
+    """
+    post_dir, post_id = _drafted_post(db, settings, "post-01-k1")
+    driver = FakeDriver([stopped(FailureKind.OTHER, input_started=True, maybe_saved=maybe_saved)])
+
+    report = _save(settings, db, [post_dir], driver)
+
+    assert [outcome.maybe_saved for outcome in report.outcomes] == [maybe_saved]
+    assert _saves(db) == [("FAILED", "other", 0, None)]
+    assert _post(db, post_id)[0] == "SAVE_FAILED"
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,8 @@
 
 from typing import Any
 
-from pydantic import BaseModel
+import pytest
+from pydantic import BaseModel, ValidationError
 
 from blog_auto.models import (
     DisclaimerBlock,
@@ -54,10 +55,10 @@ def test_blocks_validate_into_their_own_type() -> None:
     Then: 블록마다 type 에 맞는 클래스
     """
     blocks: list[dict[str, Any]] = [
-        {"type": "paragraph", "text": "문단", "align": "left", "source_ids": []},
+        {"type": "paragraph", "text": "문단", "align": "left", "source_ids": [], "emphasis": []},
         {"type": "heading", "text": "소제목"},
         {"type": "list", "items": ["하나"], "ordered": False, "source_ids": []},
-        {"type": "quote", "text": "인용", "source_ids": ["s1"]},
+        {"type": "quote", "text": "인용", "source_ids": ["s1"], "style": "default"},
         {"type": "divider"},
         {"type": "table", "headers": ["a"], "rows": [["1"]], "caption": None, "source_ids": []},
         {"type": "image", "kind": "chart", "spec": "base_rate", "alt": "차트", "caption": None},
@@ -82,57 +83,52 @@ def test_blocks_validate_into_their_own_type() -> None:
     ]
 
 
-def test_paragraph_emphasis_is_required_in_the_response_but_old_paragraphs_load() -> None:
-    """작성 응답 스키마에서 문단의 emphasis 는 필수다 — 그래도 D125 전의 문단(칸 없음)은 빈 강조로 읽힌다.
+PACKAGE: dict[str, Any] = {
+    "title": "t",
+    "title_candidates": [],
+    "thumbnail_lines": ["a", "b"],
+    "tags": [],
+    "summary": "s",
+    "blocks": [],
+    "sources": [],
+    "keyword": "k",
+    "format": "policy",
+    "search_intent": "의도",
+    "tone": "default",
+    "variation": {},
+    "images": {"title_card": "images/title-card.png"},
+    "created_at": "2026-11-19T13:27:00+09:00",
+}
 
-    Given: 문단 모델의 스키마, emphasis 칸이 없는 문단
-    When: 스키마의 필수 칸을 보고 문단을 읽으면
-    Then: emphasis 가 필수이고, 읽은 문단의 강조는 비어 있다
+
+@pytest.mark.parametrize(
+    ("model", "value", "missing"),
+    [
+        (
+            ParagraphBlock,
+            {"type": "paragraph", "text": "문단", "align": "left", "source_ids": [], "emphasis": []},
+            "emphasis",
+        ),
+        (QuoteBlock, {"type": "quote", "text": "핵심", "source_ids": [], "style": "bubble"}, "style"),
+        (PostPackage, PACKAGE, "thumbnail_lines"),
+    ],
+    ids=["paragraph_emphasis", "quote_style", "package_thumbnail"],
+)
+def test_newer_fields_are_required_and_old_shapes_are_refused(
+    model: type[BaseModel], value: dict[str, Any], missing: str
+) -> None:
+    """문단의 강조 · 인용구의 모양 · 패키지의 썸네일 문구는 스키마에서 필수이고, 그 칸이 없는 옛 모양은 읽지 않는다.
+
+    Given: 칸을 모두 갖춘 값(경계 — 읽힘)과 그 칸 하나를 뺀 값
+    When: 스키마의 필수 칸을 보고 각각 읽으면
+    Then: 필수 칸에 있고, 갖춘 값은 읽히고, 뺀 값은 ValidationError
     """
-    old = {"type": "paragraph", "text": "문단", "align": "left", "source_ids": []}
+    without = {key: item for key, item in value.items() if key != missing}
 
-    assert "emphasis" in ParagraphBlock.model_json_schema()["required"]
-    assert ParagraphBlock.model_validate(old).emphasis == []
-
-
-def test_quote_style_is_required_in_the_response_but_old_quotes_load_as_default() -> None:
-    """작성 응답 스키마에서 인용구의 style 은 필수다 — D137 전의 인용구(칸 없음)는 따옴표(default)로 읽힌다.
-
-    Given: 인용구 모델의 스키마, style 칸이 없는 인용구, 말풍선 인용구
-    When: 스키마의 필수 칸을 보고 읽으면
-    Then: style 이 필수, 칸 없는 인용구는 default, 말풍선은 bubble
-    """
-    old = {"type": "quote", "text": "핵심", "source_ids": []}
-
-    assert "style" in QuoteBlock.model_json_schema()["required"]
-    assert QuoteBlock.model_validate(old).style == "default"
-    assert QuoteBlock.model_validate({**old, "style": "bubble"}).style == "bubble"
-
-
-def test_old_package_without_thumbnail_still_loads() -> None:
-    """경계: 썸네일 문구가 생기기 전(D127)의 글 패키지도 읽힌다 — 대표 이미지는 이미 그려져 있어 다시 저장할 수 있다.
-
-    Given: thumbnail_lines 칸이 없는 글 패키지
-    When: 읽으면
-    Then: 빈 썸네일 문구로 읽힌다
-    """
-    package = {
-        "title": "t",
-        "title_candidates": [],
-        "tags": [],
-        "summary": "s",
-        "blocks": [],
-        "sources": [],
-        "keyword": "k",
-        "format": "policy",
-        "search_intent": "의도",
-        "tone": "default",
-        "variation": {},
-        "images": {"title_card": "images/title-card.png"},
-        "created_at": "2026-11-19T13:27:00+09:00",
-    }
-
-    assert PostPackage.model_validate(package).thumbnail_lines == []
+    assert missing in model.model_json_schema()["required"]
+    model.model_validate(value)
+    with pytest.raises(ValidationError, match=missing):
+        model.model_validate(without)
 
 
 def test_draft_has_no_sources_but_package_does() -> None:

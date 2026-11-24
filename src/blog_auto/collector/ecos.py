@@ -61,7 +61,8 @@ class EcosClient:
     def series(
         self, *, stat_code: str, item_code: str, cycle: EcosCycle, start: str, end: str, max_rows: int
     ) -> list[tuple[str, float, str | None]]:
-        """(기간, 값, 단위) 목록. 해당 데이터가 없으면 빈 목록. 값이 숫자가 아닌 행은 건너뛴다."""
+        """(기간, 값, 단위) 목록. 해당 데이터가 없으면 빈 목록. 값이 숫자가 아닌 행은 건너뛰고, 기간이 없는 행이
+        하나라도 있으면 CollectorError."""
         tail = f"json/kr/1/{max_rows}/{stat_code}/{cycle}/{start}/{end}/{item_code}"
         response = self._caller.call(
             Api.ECOS,
@@ -80,13 +81,16 @@ class EcosClient:
             raise CollectorError(Api.ECOS, FailureKind.OTHER, f"응답에 {SERVICE}.row 목록이 없습니다")
         points: list[tuple[str, float, str | None]] = []
         for row in rows:
+            period = row.get("TIME") if isinstance(row, dict) else None
+            if not isinstance(period, str):
+                raise CollectorError(Api.ECOS, FailureKind.OTHER, f"{SERVICE}.row 에 기간(TIME)이 없는 행이 있습니다")
             try:
                 value = float(row["DATA_VALUE"])
             except (KeyError, TypeError, ValueError):
                 # 값이 비거나 '-' 인 행 — 지어내지 않고 뺌
                 continue
             unit = row.get("UNIT_NAME")
-            points.append((str(row["TIME"]), value, unit if isinstance(unit, str) else None))
+            points.append((period, value, unit if isinstance(unit, str) else None))
         return points
 
 

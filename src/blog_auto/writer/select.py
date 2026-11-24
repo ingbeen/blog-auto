@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from typing import Any, get_args
 
 from blog_auto.collector.ai import compact
-from blog_auto.config import Topic
+from blog_auto.config import Topic, as_topic
 from blog_auto.db.keywords import STATUS_NEW, TrendRow, find_keyword_id, query_trends
 from blog_auto.db.posts import RecentPost
 from blog_auto.models import SelectResult
@@ -161,20 +161,13 @@ def _similar(left: str, right: str) -> bool:
     return bool(a) and bool(b) and (a in b or b in a)
 
 
-def _topic(value: str) -> Topic:
-    for topic in TOPICS:
-        if topic == value.lower():
-            return topic
-    raise RuntimeError(f"내부 불변조건 위반: keywords.TOPIC 이 모르는 값 ({value})")
-
-
 def _candidate(candidate_id: str, row: TrendRow) -> Candidate:
     volumes = [value for value in (row.monthly_pc, row.monthly_mobile) if value is not None]
     return Candidate(
         id=candidate_id,
         keyword_id=row.keyword_id,
         keyword=row.keyword,
-        topic=_topic(row.topic),
+        topic=as_topic(row.topic),
         monthly_volume=sum(volumes) if volumes else None,
         doc_count=row.doc_count,
         trend_multiple=row.trend_multiple,

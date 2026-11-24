@@ -6,7 +6,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Annotated, get_args
+from typing import Annotated
 
 import typer
 from rich.console import Console
@@ -20,7 +20,7 @@ from blog_auto.agent.isolation import probe_isolation
 from blog_auto.browser import chrome
 from blog_auto.clock import now_kst
 from blog_auto.collector.command import run_collect
-from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Settings, Topic, load_settings
+from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Settings, as_topic, load_settings
 from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
 from blog_auto.db.maintenance import backup as backup_db
@@ -289,7 +289,7 @@ def write(
     request = WriteRequest(
         keyword=keyword,
         pick=pick or 1,
-        fmt=None if fmt is None else _topic(fmt),
+        fmt=None if fmt is None else as_topic(fmt),
         tone=tone,
         save=not no_save,
     )
@@ -338,13 +338,6 @@ def rewrite(
         raise typer.Exit(code=1) from exc
     _print_write(console, outcome)
     raise typer.Exit(code=outcome.exit_code)
-
-
-def _topic(value: str) -> Topic:
-    for topic in get_args(Topic):
-        if topic == value.lower():
-            return topic
-    raise ValueError(f"내부 불변조건 위반: 확인한 형식이 Topic 이 아님 ({value})")
 
 
 def _print_write(console: Console, outcome: WriteOutcome) -> None:

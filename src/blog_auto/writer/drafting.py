@@ -26,7 +26,7 @@ class Style:
     tone: str
     tone_md: str
     format_pack: str
-    sticker_emotions: tuple[str, ...]  # 매핑이 있는 감정만 — 없으면 스티커를 쓰지 않음 (sticker_missing = "skip")
+    sticker_emotions: tuple[str, ...]  # 매핑이 있는 감정만 — 없으면 스티커를 쓰지 않음
 
     def format_md(self, fmt: Topic) -> str:
         return _read(STYLE_PACKS_DIR / self.format_pack / "formats" / f"{fmt}.md")
@@ -52,7 +52,7 @@ class StickerChoice:
 @dataclass(frozen=True)
 class StickerMap:
     emotions: tuple[str, ...]
-    choices: Mapping[str, tuple[StickerChoice, ...]]  # 감정 → 고를 스티커. 비면 그 감정은 쓰지 않음 (sticker_missing)
+    choices: Mapping[str, tuple[StickerChoice, ...]]  # 감정 → 고를 스티커. 비면 그 감정은 쓰지 않음
 
     def usable_emotions(self) -> tuple[str, ...]:
         return tuple(emotion for emotion in self.emotions if self.choices.get(emotion))

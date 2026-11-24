@@ -61,19 +61,19 @@
 
 먼저 읽을 것: `docs/DESIGN.md` §5 · §6.1 · §7.4 · §7.8 · §8, `docs/DECISIONS.md` D88 · D104 · D125 · D127 · D137 · D138 · D141
 
-- [ ] **palette 를 설정에서 검사** — `config.py` `ImagesConfig.palette` 에 색 개수 하한이 없다. 모자라면 `images/render.py` `palette_roles` 가 제목 카드를 그릴 때 `ValueError` 를 던지고, `writer/post.py` `write_post` 는 `AgentStepError · _Quality · RenderError` 만 잡아 리서치 · 작성을 다 쓴 뒤 실행 전체가 죽는다. 설정 모델에서 5개 이상으로 거부하고 `palette_roles` 의 검사는 불변조건(`RuntimeError`)으로 → 검증: 4색 설정이 `load_settings` 에서 `ConfigError`
-- [ ] **ECOS 행 파싱** — `collector/ecos.py` `EcosClient.series` 는 `DATA_VALUE` 만 `try` 안이다. 행이 dict 가 아니거나 `TIME` 이 없으면 `KeyError` · `AttributeError` 가 `Collector._guard`(`CollectorError` 만 잡음)를 빠져나가 수집이 죽는다 → `CollectorError(OTHER)` 로. 검증: 그런 응답에서 경고 하나로 끝나는 테스트
-- [ ] **한도로 멈춘 글에 다시 쓰기 줄** — `notify/message.py` `_post_lines` 에서 `failure == limit` 이고 리서치가 남은 글이면 `→ blog rewrite --post-dir <글 폴더>`. 알림 문구 모듈은 값만 받아 글자를 만든다 — 「이어 쓸 수 있음」은 `writer/post.py` 가 `PostOutcome` 칸으로 넘긴다. 키워드 상태는 그대로(NEW). 검증: 알림 문구 테스트
-- [ ] **글 수 +1 · 목록 항목 없음** — `publisher/save.py` `ChromeDriver.save` 의 `_entry_near` 실패는 지금 `SaveStop(OTHER)` → 알림이 `→ blog save --post-dir` 를 준다(따르면 임시저장 글이 둘). 그 경우를 구별해 알림에서 다시 저장 줄을 빼고 「저장됐을 수 있음 — 임시저장 목록을 확인」. `posts` · `saves` 기록 방식은 계획에서 정한다. 검증: 가짜 드라이버 테스트 + 알림 문구
-- [ ] **불가능 값에서 멈춤** — `collector/pipeline.py` `_topic` 은 모르는 주제를 조용히 바꾼다 → `writer/select.py` `_topic` 처럼 `RuntimeError`(`cli.py` `_topic` 까지 config 옆 함수 하나로). `cli.py` `_topic` 의 `ValueError` → `RuntimeError`. `style/stickers.py` `_wait` 는 시간이 다 돼도 조용히 돌아간다 → 오류
-- [ ] **쓰지 않는 설정 삭제** — `[blog] rss_url`(읽는 곳 0 · `style/extract.py` 가 `RSS_URL` 로 직접 만듦), `[style] sticker_missing`(값 하나 · 읽는 곳 0), `[agent] system_prompt_mode` 와 `agent/invoke.py` `SYSTEM_PROMPT_FLAGS`(append 로 확정, D27). 설정 모델 · `config/config.toml` · `tests/fixtures/config.toml` · 테스트
-- [ ] **쓰지 않는 상수 · 칸** — `schedule.py` `NOT_LOADED_EXIT`(src 0곳 · 테스트만), `collector/naver_search.py` `NewsItem.pub_date`(읽는 곳 0), 스키마 v7 로 `runs.REQUESTED_COUNT` · `EFFECTIVE_COUNT` 삭제(값이 든 행 0 — 2026-11-24 조회). v7 은 `blog db backup` → 승인 → 적용 → `PRAGMA user_version` · 칸 확인
-- [ ] **옛 글 패키지 이관 → 호환 validator 삭제** — `runs/*/post-*/` 의 `post.json` · `draft*.json` 중 옛 모양 35개(post 13 · draft 22, 2026-11-24 셈): 문단에 `emphasis` 없음 · 인용구에 `style` 없음 · 패키지에 `thumbnail_lines` 없음
+- [x] **palette 를 설정에서 검사** — `config.py` `ImagesConfig.palette` 에 색 개수 하한이 없다. 모자라면 `images/render.py` `palette_roles` 가 제목 카드를 그릴 때 `ValueError` 를 던지고, `writer/post.py` `write_post` 는 `AgentStepError · _Quality · RenderError` 만 잡아 리서치 · 작성을 다 쓴 뒤 실행 전체가 죽는다. 설정 모델에서 5개 이상으로 거부하고 `palette_roles` 의 검사는 불변조건(`RuntimeError`)으로 → 검증: 4색 설정이 `load_settings` 에서 `ConfigError`
+- [x] **ECOS 행 파싱** — `collector/ecos.py` `EcosClient.series` 는 `DATA_VALUE` 만 `try` 안이다. 행이 dict 가 아니거나 `TIME` 이 없으면 `KeyError` · `AttributeError` 가 `Collector._guard`(`CollectorError` 만 잡음)를 빠져나가 수집이 죽는다 → `CollectorError(OTHER)` 로. 검증: 그런 응답에서 경고 하나로 끝나는 테스트
+- [x] **한도로 멈춘 글에 다시 쓰기 줄** — `notify/message.py` `_post_lines` 에서 `failure == limit` 이고 리서치가 남은 글이면 `→ blog rewrite --post-dir <글 폴더>`. 알림 문구 모듈은 값만 받아 글자를 만든다 — 「이어 쓸 수 있음」은 `writer/post.py` 가 `PostOutcome` 칸으로 넘긴다. 키워드 상태는 그대로(NEW). 검증: 알림 문구 테스트
+- [x] **글 수 +1 · 목록 항목 없음** — `publisher/save.py` `ChromeDriver.save` 의 `_entry_near` 실패는 지금 `SaveStop(OTHER)` → 알림이 `→ blog save --post-dir` 를 준다(따르면 임시저장 글이 둘). 그 경우를 구별해 알림에서 다시 저장 줄을 빼고 「저장됐을 수 있음 — 임시저장 목록을 확인」. `posts` · `saves` 기록 방식은 계획에서 정한다. 검증: 가짜 드라이버 테스트 + 알림 문구
+- [x] **불가능 값에서 멈춤** — `collector/pipeline.py` `_topic` 은 모르는 주제를 조용히 바꾼다 → `writer/select.py` `_topic` 처럼 `RuntimeError`(`cli.py` `_topic` 까지 config 옆 함수 하나로). `cli.py` `_topic` 의 `ValueError` → `RuntimeError`. `style/stickers.py` `_wait` 는 시간이 다 돼도 조용히 돌아간다 → 오류
+- [x] **쓰지 않는 설정 삭제** — `[blog] rss_url`(읽는 곳 0 · `style/extract.py` 가 `RSS_URL` 로 직접 만듦), `[style] sticker_missing`(값 하나 · 읽는 곳 0), `[agent] system_prompt_mode` 와 `agent/invoke.py` `SYSTEM_PROMPT_FLAGS`(append 로 확정, D27). 설정 모델 · `config/config.toml` · `tests/fixtures/config.toml` · 테스트
+- [x] **쓰지 않는 상수 · 칸** — `schedule.py` `NOT_LOADED_EXIT`(src 0곳 · 테스트만), `collector/naver_search.py` `NewsItem.pub_date`(읽는 곳 0), 스키마 v7 로 `runs.REQUESTED_COUNT` · `EFFECTIVE_COUNT` 삭제(값이 든 행 0 — 2026-11-24 조회). v7 은 `blog db backup` → 승인 → 적용 → `PRAGMA user_version` · 칸 확인
+- [x] **옛 글 패키지 이관 → 호환 validator 삭제** — `runs/*/post-*/` 의 `post.json` · `draft*.json` 중 옛 모양 35개(post 13 · draft 22, 2026-11-24 셈): 문단에 `emphasis` 없음 · 인용구에 `style` 없음 · 패키지에 `thumbnail_lines` 없음
   - 순서: 다시 센다(읽기만) → 그 파일들을 `data/backups/` 에 tar 로 → 사용자 승인 → 빠진 칸만 기본값(`[]` · `"default"` · `[]`)으로 채움 → 모든 `post.json` 은 `PostPackage`, `draft*.json` 은 `PostDraft` 로 읽혀야 함 → `models.py` 의 `_paragraph_before_emphasis` · `_quote_before_style` · `_package_before_thumbnail` 와 그 테스트(`tests/test_models.py` 등) 삭제
   - 이관 스크립트는 일회성 — 저장소에 남기지 않는다. `poc/out/` 의 `post.json` 4개는 옮기지 않는다(끝난 PoC — 이제 읽히지 않는다고 사용자에게 알림)
   - 까닭: `writer/recent.py` `load_recent` 가 최근 90일 글을 유사도 대조에 읽는데, 읽지 못한 글은 조용히 건너뛴다 — 이관 없이 지우면 그 글들이 대조에서 빠진다
-- [ ] **테스트의 `type: ignore` 3곳** — `tests/test_notify_message.py` `_post` · `_report` · `_call` 의 `X(**values)  # type: ignore[arg-type]` → 기본 인스턴스 + `dataclasses.replace(기본, **fields)`. `config.py` `load_settings` 의 `# pyright: ignore[reportCallIssue]`(pydantic-settings 의 `_env_file`)는 둔다 — 대안이 더 복잡하다
-- [ ] 문서 — DESIGN §5 · §6.1(runs 칸) · §7.8(알림) · §8(PostPackage 호환 문장). DECISIONS 는 13-6 에서 DESIGN 에 합치므로 여기서는 새 결정을 DECISIONS 에 줄로 더한다(다음 번호부터: 옛 패키지 이관 · 호환 코드 제거 / 멈춘 글 알림 / 저장 확인 실패 알림 / 쓰지 않는 설정 · 칸 삭제). GLOSSARY 에 새 말이 생기면
+- [x] **테스트의 `type: ignore` 3곳** — `tests/test_notify_message.py` `_post` · `_report` · `_call` 의 `X(**values)  # type: ignore[arg-type]` → 기본 인스턴스 + `dataclasses.replace(기본, **fields)`. `config.py` `load_settings` 의 `# pyright: ignore[reportCallIssue]`(pydantic-settings 의 `_env_file`)는 둔다 — 대안이 더 복잡하다
+- [x] 문서 — DESIGN §5 · §6.1(runs 칸) · §7.8(알림) · §8(PostPackage 호환 문장). DECISIONS 는 13-6 에서 DESIGN 에 합치므로 여기서는 새 결정을 DECISIONS 에 줄로 더한다(다음 번호부터: 옛 패키지 이관 · 호환 코드 제거 / 멈춘 글 알림 / 저장 확인 실패 알림 / 쓰지 않는 설정 · 칸 삭제). GLOSSARY 에 새 말이 생기면
 
 ### 13-2 구조 (동작 그대로)
 
@@ -111,7 +111,7 @@
 - [ ] src 주석 · docstring 의 근거 표기를 지운다 — 2026-11-24 셈: D번호 179 · P번호 82 · `[실측]` 23 · 「사용자 결정」 7 · DESIGN/docs 참조 92(셈법은 「도구」). 폐기 · 다른 결정을 가리키는 곳이 이미 있다: `schedule.py` `build_plist`(D82) · `writer/post.py` `_finalize` 의 실패 처리(D120 — 실제 근거는 D136) · `notify/message.py` 머리(D110)
 - [ ] tests docstring · 주석의 근거 표기를 지운다 — 2026-11-24 셈: D번호 193 · P번호 60 · `[실측]` 15 · 문서 참조 53. D번호는 13-6 에서 저장소에서 없어진다. 정책을 말하는 설명 문장은 둔다
 - [ ] 단계 번호 주석 — `publisher/plan.py` 머리 · 52줄, `agent/calls.py` 머리, `db/schema.py` 81 · 121 · 147줄, `style/stickers.py` 97줄, `style/extract.py` `COMPONENT_TYPES` 위 「아직 못 봄」
-- [ ] 「~ 전의」 주석 — `models.py` 호환 validator 3곳(13-1 에서 지웠으면 해당 없음)
+- [x] 「~ 전의」 주석 — `models.py` 호환 validator 3곳(13-1 에서 지웠으면 해당 없음)
 - [ ] 설계 요약 docstring → 역할 한 줄: `writer/post.py`(상태 흐름) · `writer/review.py` · `gates/numbers.py` · `writer/select.py` · `writer/command.py` · `gates/research.py`(「1회 다시」 — 횟수는 설정) 등
 - [ ] 외부 시스템 사실은 한 줄로 남긴다 — `publisher/` · `browser/chrome.py` · `agent/invoke.py` · `images/render.py` · `collector/` 클라이언트의 응답 특이점
 - [ ] `config/config.toml` 주석 — 뜻 · 단위만: 머리의 「(PoC)」 규칙 · `[agent.steps]` 위 「(PoC) 사용량을 보고 조정」, 실측치(`factcheck` 「P11 실측 …」), 「… 약 4배 추정 — 실측 뒤 조정」(`news_keywords` · `keyword_review`), 콘솔 한도 수치(`[collector.limits]`), 「카드 폭의 11.7%」, 「07 글의 우연한 겹침 …」, 「09 에서 만든 말투 팩」, D번호
@@ -178,7 +178,7 @@
 
 | 묶음 | 상태 | 날짜 | 메모 (멈춘 자리 · 커밋 여부) |
 | --- | --- | --- | --- |
-| 13-1 버그 · 데드코드 · 결정 반영 | ⬜ | | |
+| 13-1 버그 · 데드코드 · 결정 반영 | ✅ | 2026-11-24 | 커밋은 사람이(이 파일과 함께). 결정 D142 ~ D145. 데이터: 스키마 v7 적용(백업 `data/backups/blog-20261124-173021.db`), `runs/` 35개 이관(원본 `data/backups/runs-old-packages-20261124.tar.gz`) — 70 / 70 읽힘. 알림 줄은 원고가 남으면 `--keep-draft`, 「저장됐을 수 있음」은 글 수 +1 을 본 뒤의 실패 모두, 기록은 그대로(FAILED · SAVE_FAILED). `style/stickers.py` `_wait` 는 테스트하려고 `wait_for_panel` 로 공개. 발견(목록 밖 · 손대지 않음): `collector/naver_search.py` `NewsItem.raw` 도 읽는 곳 0 |
 | 13-2 구조 | ⬜ | | |
 | 13-3 주석 · docstring 근거 표기 | ⬜ | | |
 | 13-4 문서 A — 색인 · 규칙 · 안내 | ⬜ | | |

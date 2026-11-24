@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 from playwright.sync_api import Browser, sync_playwright
 
-from blog_auto.config import REPO_ROOT, ImagesConfig
+from blog_auto.config import PALETTE_COLORS_MIN, REPO_ROOT, ImagesConfig
 from blog_auto.fileio import write_bytes_atomic
 from blog_auto.gates.svg import SVG_NS, check_svg
 
@@ -91,8 +91,8 @@ def font_face_css(images: ImagesConfig) -> str:
 
 def palette_roles(palette: tuple[str, ...]) -> dict[str, str]:
     # 설정 palette 는 순서만 있는 목록 — 쓰임은 여기 한 곳에서 정함
-    if len(palette) < 5:
-        raise ValueError(f"[images] palette 에 색이 5개 이상 있어야 합니다 (지금 {len(palette)}개)")
+    if len(palette) < PALETTE_COLORS_MIN:
+        raise RuntimeError(f"내부 불변조건 위반: 설정 검사를 지난 palette 가 {len(palette)}색")
     return {
         "background": palette[0],
         "decoration": palette[1],

@@ -181,6 +181,13 @@ _V6_STATEMENTS = (
 )
 
 
+_V7_STATEMENTS = (
+    # 읽고 쓰는 곳이 없는 칸 — 실행 편수는 요약 JSON 에 있다
+    "ALTER TABLE runs DROP COLUMN REQUESTED_COUNT",
+    "ALTER TABLE runs DROP COLUMN EFFECTIVE_COUNT",
+)
+
+
 def _migrate_to_v1(connection: sqlite3.Connection) -> None:
     for statement in _V1_STATEMENTS:
         connection.execute(statement)
@@ -211,6 +218,11 @@ def _migrate_to_v6(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def _migrate_to_v7(connection: sqlite3.Connection) -> None:
+    for statement in _V7_STATEMENTS:
+        connection.execute(statement)
+
+
 MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v1,
     _migrate_to_v2,
@@ -218,5 +230,6 @@ MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v4,
     _migrate_to_v5,
     _migrate_to_v6,
+    _migrate_to_v7,
 )
 SCHEMA_VERSION = len(MIGRATIONS)

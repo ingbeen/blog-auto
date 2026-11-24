@@ -21,7 +21,9 @@ from blog_auto.models import (
 
 
 def _p(text: str = "문단", align: str = "left") -> ParagraphBlock:
-    return ParagraphBlock.model_validate({"type": "paragraph", "text": text, "align": align, "source_ids": []})
+    return ParagraphBlock.model_validate(
+        {"type": "paragraph", "text": text, "align": align, "source_ids": [], "emphasis": []}
+    )
 
 
 def _h(text: str = "소제목") -> HeadingBlock:

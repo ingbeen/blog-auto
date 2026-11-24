@@ -14,7 +14,6 @@ from blog_auto import schedule
 from blog_auto.config import Settings, load_settings
 from blog_auto.schedule import (
     LABEL,
-    NOT_LOADED_EXIT,
     PLIST_FILE_NAME,
     ScheduleError,
     SchedulePaths,
@@ -27,6 +26,8 @@ from blog_auto.schedule import (
 
 WriteConfig = Callable[[dict[str, str]], Path]
 DOMAIN = "gui/501"
+# launchctl print 의 「서비스 없음」 종료 코드
+NOT_LOADED_EXIT = 113
 SERVICE = f"{DOMAIN}/{LABEL}"
 PRINT_LOADED = (
     f"{SERVICE} = {{\n\tactive count = 0\n\tpath = /x.plist\n\tstate = not running\n\n\tprogram = /usr/bin/caffeinate\n"

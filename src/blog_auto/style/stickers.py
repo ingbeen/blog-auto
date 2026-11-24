@@ -18,7 +18,7 @@ from playwright.sync_api import BrowserContext, Page, sync_playwright
 
 from blog_auto.browser import chrome
 from blog_auto.config import Settings
-from blog_auto.publisher.editor import SIDEBAR_CLOSE, STICKER_OPEN, Editor
+from blog_auto.publisher.editor import SIDEBAR_CLOSE, STICKER_OPEN, Editor, EditorError
 from blog_auto.publisher.guard import safe_click
 from blog_auto.publisher.session import Entry, open_editor
 from blog_auto.writer.drafting import StickerChoice
@@ -95,12 +95,12 @@ class ChromePanel:
         self._pause()
         safe_click(page, STICKER_OPEN, rules)
         # 패널을 연 직후에는 팩 탭이 아직 없다 (08 확인)
-        _wait(lambda: page.get_by_role("button", name=ITEM_LABEL).count() > 0)
+        wait_for_panel(lambda: page.get_by_role("button", name=ITEM_LABEL).count() > 0, "스티커")
         packs: dict[str, int] = {}
         for pack in _labels(page, PACK_LABEL):
             editor.click_pack(pack)
             items = page.get_by_role("button", name=re.compile("^" + re.escape(pack) + r"-\d+$"))
-            _wait(lambda items=items: items.count() > 0)
+            wait_for_panel(lambda items=items: items.count() > 0, f"팩 {pack} 스티커")
             packs[pack] = items.count()
             panel = items.first.locator("xpath=ancestor::*[contains(@class,'sticker')][1]")
             if packs[pack] and panel.count() == 1:
@@ -125,7 +125,9 @@ def _labels(page: Page, pattern: re.Pattern[str]) -> list[str]:
     return labels
 
 
-def _wait(ready: Callable[[], bool]) -> None:
+def wait_for_panel(ready: Callable[[], bool], what: str) -> None:
     deadline = time.monotonic() + PANEL_TIMEOUT_SECONDS
-    while not ready() and time.monotonic() < deadline:
+    while not ready():
+        if time.monotonic() >= deadline:
+            raise EditorError(f"스티커 패널에 {what} 버튼이 {PANEL_TIMEOUT_SECONDS}초 안에 나타나지 않았습니다")
         time.sleep(POLL_SECONDS)

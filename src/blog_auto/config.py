@@ -31,6 +31,8 @@ DEFAULT_CONFIG_FILE = REPO_ROOT / "config" / "config.toml"
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
 Topic = Literal["policy", "economy", "finance"]
+# images.render.palette_roles 가 쓰는 색 수
+PALETTE_COLORS_MIN = 5
 # `claude --help` (2.1.280) 의 --effort 선택지
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 UnitInterval = Annotated[float, Field(ge=0.0, le=1.0)]
@@ -42,6 +44,14 @@ NonEmptyStr = Annotated[str, Field(min_length=1)]
 NewsDisplay = Annotated[int, Field(ge=1, le=100)]
 # ECOS 주기 중 lookback 으로 시작 시점을 계산할 수 있는 것 (년 · 분기 · 월 · 일)
 EcosCycle = Literal["A", "Q", "M", "D"]
+
+
+def as_topic(value: str) -> Topic:
+    """대소문자를 가리지 않는다. 형식이 아니면 RuntimeError — 이미 거른 값에만 쓴다."""
+    for topic in get_args(Topic):
+        if topic == value.lower():
+            return topic
+    raise RuntimeError(f"내부 불변조건 위반: 형식이 아닌 값 ({value!r})")
 
 
 def _resolve_repo_path(path: Path) -> Path:
@@ -72,7 +82,6 @@ class PathsConfig(_Section):
 
 class BlogConfig(_Section):
     blog_id: str
-    rss_url: str
     # 형식마다 카테고리 이름 — 알림에 표시 (D116), 임시저장 전 발행 창에서 대조 (D137)
     categories: dict[Topic, NonEmptyStr]
     # 형식마다 글쓰기 주소의 카테고리 번호(postwrite?categoryNo=) — 임시저장에 남는다 (P19)
@@ -137,7 +146,6 @@ class AgentConfig(_Section):
     start_seven_day_max: UnitInterval
     cwd: RepoPath
     system_prompt_file: RepoPath
-    system_prompt_mode: Literal["append", "replace"]
     timeout_seconds: PositiveInt
     steps: AgentStepsConfig
 
@@ -254,7 +262,6 @@ class GatesConfig(_Section):
 class StyleConfig(_Section):
     tone: str
     format_pack: str
-    sticker_missing: Literal["skip"]
     extract_wait_seconds_min: NonNegativeFloat
     extract_wait_seconds_max: NonNegativeFloat
 
@@ -275,6 +282,13 @@ class ImagesConfig(_Section):
     width: PositiveInt
     height: PositiveInt
     palette: tuple[HexColor, ...]
+
+    @field_validator("palette")
+    @classmethod
+    def _require_palette_roles(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(value) < PALETTE_COLORS_MIN:
+            raise ValueError(f"색이 {PALETTE_COLORS_MIN}개 이상 있어야 합니다 (지금 {len(value)}개)")
+        return value
 
 
 class BrowserConfig(_Section):

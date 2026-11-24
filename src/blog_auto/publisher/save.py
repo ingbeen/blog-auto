@@ -103,6 +103,8 @@ class SaveOutcome:
     notes: tuple[str, ...] = ()
     # 「취소」 뒤에도 이어쓰기 팝업이 남음 — 사람이 정리하기 전에는 다음 실행도 멈춤 (알림의 「조치 필요」)
     blocks_next_run: bool = False
+    # 글 수 +1 을 본 뒤 확인하다 멈춤 — 다시 저장하면 임시저장 글이 둘이 될 수 있음
+    maybe_saved: bool = False
 
 
 @dataclass
@@ -120,11 +122,20 @@ class SaveReport:
 class SaveStop(Exception):
     """이 글을 저장하지 못함 — 남은 글도 멈춘다. input_started 면 에디터에 저장 안 된 글이 남았다."""
 
-    def __init__(self, kind: FailureKind, message: str, *, input_started: bool, blocks_next_run: bool = False) -> None:
+    def __init__(
+        self,
+        kind: FailureKind,
+        message: str,
+        *,
+        input_started: bool,
+        blocks_next_run: bool = False,
+        maybe_saved: bool = False,
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.input_started = input_started
         self.blocks_next_run = blocks_next_run
+        self.maybe_saved = maybe_saved
 
 
 @dataclass(frozen=True)
@@ -306,7 +317,9 @@ def _save_one(
     def before_click(count_before: int) -> None:
         mark_clicked(connection, save_id, clicked_at=iso(now()), draft_count_before=count_before)
 
-    def fail(kind: FailureKind, reason: str, input_started: bool, blocks_next_run: bool = False) -> SaveOutcome:
+    def fail(
+        kind: FailureKind, reason: str, input_started: bool, blocks_next_run: bool = False, maybe_saved: bool = False
+    ) -> SaveOutcome:
         finish_save(
             connection,
             save_id,
@@ -328,6 +341,7 @@ def _save_one(
             reason=reason,
             shots_dir=shots_dir,
             blocks_next_run=blocks_next_run,
+            maybe_saved=maybe_saved,
         )
 
     try:
@@ -340,7 +354,7 @@ def _save_one(
             own_resume=lambda moment: attempt_covers(connection, moment, exclude=save_id),
         )
     except SaveStop as stop:
-        return fail(stop.kind, str(stop), stop.input_started, stop.blocks_next_run)
+        return fail(stop.kind, str(stop), stop.input_started, stop.blocks_next_run, stop.maybe_saved)
     except Exception as exc:
         # 모르는 실패 — 에디터에 글이 남았는지 몰라 남았다고 본다 (사람이 확인하게)
         return fail(FailureKind.OTHER, f"{type(exc).__name__}: {exc}", True)
@@ -425,6 +439,7 @@ class ChromeDriver:
         dialogs: list[str] = []
         page: Page | None = None
         input_started = False
+        counted = False
         try:
             # 매핑 파일 문제는 에디터를 열기 전에 — 아무것도 입력하지 않은 실패로 남게
             chosen, notes = self._choose_stickers(package)
@@ -491,9 +506,13 @@ class ChromeDriver:
                 after = _wait_for_count(page, before)
             finally:
                 _check_still_writing(page, blog.blog_id)
+            counted = True
             write_bytes_atomic(shots_dir / "after-save.png", page.screenshot())
             entries = self._read_list(page, after, package.title)
             write_bytes_atomic(shots_dir / "list.png", page.screenshot())
+            _write_json(
+                shots_dir / "save.json", {"before": before, "after": after, "entries": entries, "dialogs": dialogs}
+            )
             self._pause()
             safe_click(page, LIST_CLOSE, rules)
             if not _entry_near(entries, package.title, clicked_at):
@@ -502,17 +521,17 @@ class ChromeDriver:
                     f"「저장」을 눌렀지만 목록에서 이 글(누른 시각 {clicked_at:%H:%M})을 찾지 못했습니다"
                     f" — 임시저장 목록을 사람이 확인하세요 (목록: {entries})",
                     input_started=True,
+                    maybe_saved=True,
                 )
-            _write_json(
-                shots_dir / "save.json", {"before": before, "after": after, "entries": entries, "dialogs": dialogs}
-            )
             # 임시저장한 직후라 닫아도 이어쓰기 보관이 남지 않는다 (P7)
             page.close(run_before_unload=False)
             return DriverResult(declined=False, draft_count_before=before, draft_count_after=after, notes=tuple(notes))
         except PublishGuardError as exc:
-            raise SaveStop(FailureKind.AUTH, f"클릭 가드가 막았습니다 — {exc}", input_started=input_started) from exc
+            raise SaveStop(
+                FailureKind.AUTH, f"클릭 가드가 막았습니다 — {exc}", input_started=input_started, maybe_saved=counted
+            ) from exc
         except (EditorError, PlaywrightError) as exc:
-            raise SaveStop(FailureKind.OTHER, str(exc), input_started=input_started) from exc
+            raise SaveStop(FailureKind.OTHER, str(exc), input_started=input_started, maybe_saved=counted) from exc
         finally:
             if page is not None and not page.is_closed():
                 _keep_last_state(page, shots_dir, notes)
@@ -561,7 +580,7 @@ class ChromeDriver:
                 continue
             options = stickers.choices.get(block.emotion, ())
             if not options:
-                # sticker_missing = "skip" — 매핑 없는 감정은 그 스티커만 뺀다 (D63)
+                # 매핑 없는 감정은 그 스티커만 뺀다
                 notes.append(f"블록 {index}: 감정 「{block.emotion}」의 스티커 매핑이 없어 뺐습니다")
                 continue
             chosen[index] = self._rng.choice(options)

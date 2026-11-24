@@ -5,9 +5,9 @@ CLI 가 「strict mode: unknown keyword」로 거부한다 ([실측] 2026-11-18,
 검증은 한 갈래로만 맞는다.
 """
 
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import BaseModel, HttpUrl, model_validator
+from pydantic import BaseModel, HttpUrl
 
 from blog_auto.config import Topic
 
@@ -68,14 +68,6 @@ class ParagraphBlock(BaseModel):
     source_ids: list[str]
     emphasis: list[Emphasis]
 
-    @model_validator(mode="before")
-    @classmethod
-    def _paragraph_before_emphasis(cls, data: Any) -> Any:
-        # D125 전의 글 패키지 문단 — 강조 없이 읽는다
-        if isinstance(data, dict) and data.get("type") == "paragraph" and "emphasis" not in data:
-            return {**data, "emphasis": []}
-        return data
-
     def text_lines(self) -> list[str]:
         return _lines(self.text)
 
@@ -95,14 +87,6 @@ class QuoteBlock(BaseModel):
     text: str
     source_ids: list[str]
     style: Literal["default", "bubble"]  # bubble = 핵심 문구 말풍선 (D126 · P19)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _quote_before_style(cls, data: Any) -> Any:
-        # D137 전의 글 패키지 인용구 — 따옴표 모양으로 읽는다
-        if isinstance(data, dict) and data.get("type") == "quote" and "style" not in data:
-            return {**data, "style": "default"}
-        return data
 
     def text_lines(self) -> list[str]:
         return _lines(self.text)
@@ -258,11 +242,3 @@ class PostPackage(PostDraft):
     variation: dict[str, str]  # 고른 구성 변주 — 축 이름 → 선택 (D34)
     images: dict[str, str]  # 블록 번호 → PNG 상대 경로 (제목 카드는 "title_card")
     created_at: str
-
-    @model_validator(mode="before")
-    @classmethod
-    def _package_before_thumbnail(cls, data: Any) -> Any:
-        # D127 전의 글 패키지 — 대표 이미지는 이미 그려져 있어 다시 저장할 수 있다
-        if isinstance(data, dict) and "thumbnail_lines" not in data:
-            return {**data, "thumbnail_lines": []}
-        return data

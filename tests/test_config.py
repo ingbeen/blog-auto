@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from blog_auto.config import DEFAULT_CONFIG_FILE, REPO_ROOT, ConfigError, load_settings
+from blog_auto.config import DEFAULT_CONFIG_FILE, REPO_ROOT, ConfigError, as_topic, load_settings
 
 WriteConfig = Callable[[dict[str, str]], Path]
 
@@ -169,7 +169,6 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
     [
         ('economy = "경제 지표"', 'economy = ""', "blog.categories.economy"),
         ("backup_weekday = 7", "backup_weekday = 8", "run.backup_weekday"),
-        ('system_prompt_mode = "append"', 'system_prompt_mode = "merge"', "agent.system_prompt_mode"),
         (
             '[agent.steps.research]\nmodel = "claude-opus-5-5"',
             '[agent.steps.research]\nmodel = "opus"',
@@ -190,6 +189,12 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         ("accounts = []", 'accounts = ["dbzoqltm3", "../keys"]', "agent.accounts"),
         ("accounts = []", 'accounts = ["dbzoqltm3", "dbzoqltm3"]', "agent.accounts"),
         ("start_five_hour_max = 0.5", "start_five_hour_max = 50", "agent.start_five_hour_max"),
+        # 경계: 제목 카드 · 차트가 쓰는 색 수보다 하나 적음
+        (
+            'palette = ["#1F3A5F", "#4A90C2", "#F2C14E", "#E8E8E8", "#333333"]',
+            'palette = ["#1F3A5F", "#4A90C2", "#F2C14E", "#E8E8E8"]',
+            "images.palette",
+        ),
     ],
 )
 def test_invalid_value_is_rejected_with_location(
@@ -207,6 +212,19 @@ def test_invalid_value_is_rejected_with_location(
         load_settings(config_file, tmp_path / ".env")
 
     assert f"- {location}" in str(excinfo.value)
+
+
+def test_as_topic_ignores_case_and_refuses_other_values() -> None:
+    """형식 글자는 대소문자를 가리지 않고 읽고, 형식이 아닌 값은 내부 불변조건 위반이다 — 다른 형식으로 바꾸지 않는다.
+
+    Given: DB 의 대문자 「POLICY」, 응답의 소문자 「finance」, 형식이 아닌 「health」
+    When: 형식으로 읽으면
+    Then: policy · finance, 「health」는 RuntimeError
+    """
+    assert (as_topic("POLICY"), as_topic("finance")) == ("policy", "finance")
+
+    with pytest.raises(RuntimeError, match="내부 불변조건 위반"):
+        as_topic("health")
 
 
 def test_env_file_values_are_loaded(write_config: WriteConfig, tmp_path: Path) -> None:

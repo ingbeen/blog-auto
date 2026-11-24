@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -79,6 +79,8 @@ from blog_auto.writer.select import Pick
 STOP_KINDS = frozenset({FailureKind.LIMIT, FailureKind.AUTH})
 # 키워드 탓인 실패 — 같은 키워드를 다시 고르지 않게
 KEYWORD_FAULT_KINDS = frozenset({FailureKind.QUALITY, FailureKind.BUDGET})
+# 글 폴더에 남은 것 — 검사를 통과한 리서치, 그 위에 원고까지
+ResumeFrom = Literal["research", "draft"]
 
 
 @dataclass
@@ -120,6 +122,7 @@ class PostOutcome:
     # AI 마무리가 고친 지적 · 판정해 그대로 둔 검토 항목 수 — 사람에게 가지 않고 gate.json 에 판정과 함께 (D136)
     fixed_findings: int = 0
     kept_reviews: int = 0
+    resume_from: ResumeFrom | None = None  # blog rewrite 로 이어 쓸 수 있는 자리 — None 이면 리서치도 없음
 
 
 @dataclass
@@ -180,9 +183,11 @@ class _PostFlow:
         self._fixed = 0
         self._kept = 0
         self._last_review: Review | None = None
+        self._resume_from: ResumeFrom | None = None
 
     def run(self) -> tuple[PostDraft, Review]:
         research = self._research()
+        self._resume_from = "research"
         update_post(self._run.connection, self._post_id, status=STATUS_RESEARCHED)
         draft, review = self._write(research)
         self._package(draft, review, research)
@@ -270,6 +275,7 @@ class _PostFlow:
         prompt = render_prompt("write.md", **variables((), None))
         draft, _ = self._call(STEP_WRITE, run.settings.agent.steps.write, prompt, PostDraft)
         _write_json(self._dir / "draft.json", draft.model_dump(mode="json"))
+        self._resume_from = "draft"
         # 검토 항목만 남아 통과한 원고 — 검토 재작성이 검사에 걸리면 이것으로 돌아가 마무리한다 (D120 · D136)
         passing: tuple[PostDraft, Review] | None = None
         from_earlier = False
@@ -551,6 +557,7 @@ class _PostFlow:
             revised_reviews=self._revised,
             fixed_findings=self._fixed,
             kept_reviews=self._kept,
+            resume_from=self._resume_from,
         )
 
     def save_record(self) -> None:

@@ -33,7 +33,6 @@ FIXED_ENV = {
     "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1",
     "DISABLE_TELEMETRY": "1",
 }
-SYSTEM_PROMPT_FLAGS = {"append": "--append-system-prompt-file", "replace": "--system-prompt-file"}
 
 
 @dataclass(frozen=True)
@@ -138,7 +137,8 @@ def build_args(
         str(step.budget_usd),
         "--max-turns",
         str(step.max_turns),
-        SYSTEM_PROMPT_FLAGS[agent.system_prompt_mode],
+        # 덧붙임 — 바꿔 쓰면 CLI 기본 프롬프트의 도구 안내까지 빠진다
+        "--append-system-prompt-file",
         str(agent.system_prompt_file),
     ]
     if step.tools:

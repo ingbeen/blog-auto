@@ -63,7 +63,7 @@ class FakeSearch:
     blog_calls: list[str] = field(default_factory=list)
 
     def news(self, query: str, display: int) -> list[NewsItem]:
-        return [NewsItem(title=title, pub_date="", raw={}) for title in self.titles.get(query, [])]
+        return [NewsItem(title=title, raw={}) for title in self.titles.get(query, [])]
 
     def blog_total(self, query: str) -> int:
         self.blog_calls.append(query)
@@ -93,10 +93,13 @@ class FakePhrases:
 @dataclass
 class FakeEcos:
     points: list[tuple[str, float, str | None]]
+    error: CollectorError | None = None
 
     def series(
         self, *, stat_code: str, item_code: str, cycle: EcosCycle, start: str, end: str, max_rows: int
     ) -> list[tuple[str, float, str | None]]:
+        if self.error is not None:
+            raise self.error
         return self.points
 
 
@@ -345,6 +348,27 @@ def test_indicators_are_stored_or_skipped_with_warning(config: CollectorConfig, 
     assert any("ECOS_API_KEY" in warning for warning in without_ecos.warnings)
 
 
+def test_indicator_failure_is_a_warning_per_series(config: CollectorConfig, connection: sqlite3.Connection) -> None:
+    """ECOS 시리즈가 other 로 실패하면(응답 모양이 다름) 그 시리즈만 경고로 넘기고 수집은 끝까지 간다.
+
+    Given: 시계열마다 CollectorError(other) 를 던지는 지표 소스, 후보 A
+    When: 수집하면
+    Then: 지표 저장 없음, 그 오류의 경고가 시리즈마다 하나, 후보 A 는 저장
+    """
+    error = CollectorError(Api.ECOS, FailureKind.OTHER, "StatisticSearch.row 에 기간(TIME)이 없는 행이 있습니다")
+
+    summary = _run(
+        config,
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("A", 1000)]}),
+        ecos=FakeEcos(points=[], error=error),
+    )
+
+    assert summary.indicators == {}
+    assert summary.warnings.count(str(error)) == len(config.ecos_series)
+    assert "A" in _stored(connection)
+
+
 # ---------------------------------------------------------------- AI 단계 (D95)
 
 
@@ -475,6 +499,23 @@ def test_valid_previous_verdict_is_not_asked_again(config: CollectorConfig, conn
 
     assert agent.reviewed == [["B"]]
     assert _stored(connection)["A"]["STATUS"] == "EXCLUDED"
+
+
+def test_cached_verdict_with_unknown_topic_stops(config: CollectorConfig, connection: sqlite3.Connection) -> None:
+    """이전 판정의 주제가 형식이 아니면 내부 불변조건 위반으로 멈춘다 — 후보의 처음 주제로 조용히 바꾸지 않는다.
+
+    Given: 유효 기간 안의 KEEP 판정, 주제가 「health」
+    When: 수집하면
+    Then: RuntimeError
+    """
+    record_reviews(
+        connection,
+        None,
+        [KeywordReviewRecord("A", "health", "KEEP", None, None, "old", "2026-11-17T00:10:00+09:00")],
+    )
+
+    with pytest.raises(RuntimeError, match="내부 불변조건 위반"):
+        _run(config, connection, searchad=FakeSearchAd({"시드": [_stat("A", 2000)]}), agent=FakeAgent())
 
 
 def test_review_covers_top_n_only(config: CollectorConfig, connection: sqlite3.Connection) -> None:

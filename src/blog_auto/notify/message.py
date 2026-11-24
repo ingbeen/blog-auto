@@ -28,6 +28,7 @@ READABILITY_PREFIX = "[가독성]"
 TRIGGER_NAMES = {"MANUAL": "수동", "SCHEDULE": "예약"}
 SAVE_STATES = {"FAILED": "저장 실패", "NOT_STARTED": "저장 안 함", "DECLINED": "누르지 않음"}
 CLOSED_CHROME_ALERT = "켜져 있던 전용 크롬을 닫고 저장했습니다 — 그 창에서 저장하지 않은 수정은 사라졌을 수 있습니다"
+MAYBE_SAVED_GUIDE = "저장됐을 수 있음 — 임시저장 목록을 확인하세요 (다시 저장하면 둘이 됩니다)"
 
 
 @dataclass(frozen=True)
@@ -150,9 +151,14 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
         lines.append(f"{INDENT}재작성 {post.rewrites}번")
     if post.status != STATUS_DRAFTED:
         lines.append(f"{INDENT}상태: 건너뜀 {post.status}({post.failure or '-'}): {post.reason or '-'}")
+        if post.failure is FailureKind.LIMIT and post.resume_from is not None:
+            keep = " --keep-draft" if post.resume_from == "draft" else ""
+            lines.append(f"{INDENT}→ blog rewrite --post-dir {_display(post.post_dir)}{keep}")
         return lines
     lines.append(f"{INDENT}상태: {_save_state(saved, report.save)}")
-    if report.save and (saved is None or saved.result != "SAVED"):
+    if report.save and saved is not None and saved.maybe_saved:
+        lines.append(f"{INDENT}→ {MAYBE_SAVED_GUIDE}")
+    elif report.save and (saved is None or saved.result != "SAVED"):
         lines.append(f"{INDENT}→ blog save --post-dir {_display(post.post_dir)}")
     if post.revised_reviews:
         lines.append(f"{INDENT}재작성에 넘긴 검토 {post.revised_reviews}건")

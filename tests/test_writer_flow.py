@@ -1509,3 +1509,25 @@ def test_keep_draft_needs_a_draft(settings: Settings) -> None:
         _rewrite(settings, source, caller, keep_draft=True)
 
     assert caller.steps() == []
+
+
+@pytest.mark.parametrize(
+    ("stop_step", "expected"),
+    [("RESEARCH", None), ("WRITE", "research"), ("FACTCHECK", "draft")],
+)
+def test_stopped_post_tells_what_is_left_to_resume_from(
+    settings: Settings, stop_step: str, expected: str | None
+) -> None:
+    """한도로 멈춘 글은 이어 쓸 자리를 알린다 — 검사를 통과한 리서치가 남았는지, 그 위에 원고까지 남았는지.
+
+    Given: 리서치 · 작성 · 검증 중 한 단계에서 한도로 멈추는 호출
+    When: 글을 쓰면
+    Then: 리서치에서 멈추면 None, 작성에서 멈추면 research, 검증에서 멈추면 draft
+    """
+    responses: dict[str, list[Response]] = {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()]}
+    responses[stop_step] = [AgentStepError(stop_step, FailureKind.LIMIT, "You've hit your session limit")]
+
+    outcome = _run(settings, FakeCaller(responses))
+
+    post = outcome.posts[0]
+    assert (post.failure, post.resume_from) == (FailureKind.LIMIT, expected)

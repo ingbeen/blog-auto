@@ -155,6 +155,38 @@ def test_v5_db_gains_the_account_column_keeping_calls(tmp_path: Path) -> None:
     assert tuple(row) == ("SELECT", None)
 
 
+def test_v6_db_drops_the_count_columns_keeping_runs(tmp_path: Path) -> None:
+    """runs 의 편수 칸(요청 · 실효)은 쓰는 곳이 없다 — 열 때 칸만 빠지고 실행 행은 그대로다.
+
+    Given: v1 ~ v6 마이그레이션만 돈 DB 에 끝난 실행 한 행 (편수 칸은 NULL)
+    When: connect 하면
+    Then: 현재 버전, runs 에 REQUESTED_COUNT · EFFECTIVE_COUNT 가 없고, 그 행의 명령 · 종료 코드 · 요약은 남음
+    """
+    path = tmp_path / "blog.db"
+    old = sqlite3.connect(path, autocommit=True)
+    for migration in MIGRATIONS[:6]:
+        migration(old)
+    old.execute("PRAGMA user_version = 6")
+    old.execute(
+        "INSERT INTO runs (RUN_KEY, COMMAND, TRIGGER_TYPE, STARTED_AT, FINISHED_AT, EXIT_CODE, SUMMARY_JSON)"
+        " VALUES ('20261124-0030-7201', 'RUN', 'SCHEDULE', '2026-11-24T00:30:00+09:00',"
+        " '2026-11-24T01:10:00+09:00', 1, '{\"count\": 2}')"
+    )
+    old.close()
+
+    opened = connect(path)
+    version = schema_version(opened)
+    columns = {row[1] for row in opened.execute("PRAGMA table_info(runs)")}
+    row = opened.execute(
+        "SELECT COMMAND, EXIT_CODE, SUMMARY_JSON FROM runs WHERE RUN_KEY = '20261124-0030-7201'"
+    ).fetchone()
+    opened.close()
+
+    assert version == SCHEMA_VERSION
+    assert not {"REQUESTED_COUNT", "EFFECTIVE_COUNT"} & columns
+    assert tuple(row) == ("RUN", 1, '{"count": 2}')
+
+
 def test_reopening_keeps_data_and_version(tmp_path: Path) -> None:
     """다시 열어도 마이그레이션이 다시 돌지 않아 데이터가 남는다.
 

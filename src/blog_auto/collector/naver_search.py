@@ -27,7 +27,6 @@ def clean_title(text: str) -> str:
 @dataclass(frozen=True)
 class NewsItem:
     title: str
-    pub_date: str
     raw: Mapping[str, Any]
 
 
@@ -49,7 +48,7 @@ class NaverSearchClient:
         if not isinstance(items, list):
             raise CollectorError(Api.SEARCH, FailureKind.OTHER, f"뉴스 검색 응답에 items 목록이 없습니다 ({query})")
         return [
-            NewsItem(title=clean_title(item["title"]), pub_date=str(item.get("pubDate", "")), raw=item)
+            NewsItem(title=clean_title(item["title"]), raw=item)
             for item in items
             if isinstance(item, dict) and isinstance(item.get("title"), str)
         ]

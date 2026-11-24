@@ -33,7 +33,7 @@ from blog_auto.collector.http import Api, CollectorError
 from blog_auto.collector.naver_search import NewsItem
 from blog_auto.collector.scoring import doc_count_priority, exclusion_term, score, trend_multiple
 from blog_auto.collector.searchad import MAX_HINTS_PER_REQUEST, KeywordStat, hint_form
-from blog_auto.config import CollectorConfig, EcosCycle, Topic
+from blog_auto.config import CollectorConfig, EcosCycle, Topic, as_topic
 from blog_auto.db.connection import transaction
 from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, prune_day, save_keyword, upsert_snapshot
@@ -279,7 +279,7 @@ class Collector:
             if record is not None:
                 candidate.review = ReviewVerdict(
                     keep=record.verdict == VERDICT_KEEP,
-                    topic=_topic(record.topic, candidate.topic),
+                    topic=as_topic(record.topic),
                     reason=record.reason,
                     note=record.note,
                 )
@@ -521,13 +521,6 @@ def _add(candidates: dict[str, Candidate], stat: KeywordStat, topic: Topic, orig
     elif origin == ORIGIN_NEWS:
         # 시드 키워드에서도 나온 키워드가 뉴스에도 나오면 「지금 뉴스에 있다」가 더 중요한 신호
         existing.origin = ORIGIN_NEWS
-
-
-def _topic(value: str, fallback: Topic) -> Topic:
-    for topic in ("policy", "economy", "finance"):
-        if value == topic:
-            return topic
-    return fallback
 
 
 def _dedupe(values: Iterable[str]) -> list[str]:

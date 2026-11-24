@@ -16,6 +16,8 @@ import pytest
 from blog_auto.clock import KST
 from blog_auto.config import Settings, load_settings
 from blog_auto.db.connection import connect
+from blog_auto.publisher.editor import EditorError
+from blog_auto.style import stickers
 from blog_auto.style.command import run_sticker_check
 from blog_auto.style.stickers import PanelReport
 from blog_auto.writer import drafting
@@ -117,6 +119,44 @@ def test_missing_sticker_or_other_screen_fails(settings: Settings, packs: Path, 
     assert outcome.run_dir is not None
     saved = json.loads((outcome.run_dir / "stickers.json").read_text(encoding="utf-8"))
     assert saved["entry"] == report.entry
+
+
+def test_panel_wait_raises_when_time_runs_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """패널이 끝내 뜨지 않으면 조용히 돌아가지 않고 오류다 — 빈 팩 목록이 정상 결과처럼 남지 않게.
+
+    Given: 대기 시간 0초, 늘 준비되지 않은 패널 / 바로 준비된 패널(경계)
+    When: 기다리면
+    Then: 준비되지 않은 쪽만 EditorError(무엇을 기다렸는지 포함)
+    """
+    monkeypatch.setattr(stickers, "PANEL_TIMEOUT_SECONDS", 0)
+
+    stickers.wait_for_panel(lambda: True, "스티커")
+    with pytest.raises(EditorError, match="팩 cafe_001 스티커"):
+        stickers.wait_for_panel(lambda: False, "팩 cafe_001 스티커")
+
+
+def test_panel_error_ends_with_exit_code_one(settings: Settings, packs: Path) -> None:
+    """패널을 다루다 오류가 나면(패널 시간 초과 등) 종료 코드 1 이고 오류가 결과에 남는다.
+
+    Given: 확인 중 EditorError 를 던지는 패널
+    When: 확인 명령을 돌리면
+    Then: 종료 코드 1, 결과의 오류에 그 문구
+    """
+
+    class FailingPanel:
+        def inspect(self, choices: Sequence[StickerChoice], shots_dir: Path) -> PanelReport:
+            raise EditorError("스티커 패널에 스티커 버튼이 10초 안에 나타나지 않았습니다")
+
+    @contextmanager
+    def open_panel(_: Settings) -> Iterator[FailingPanel]:
+        yield FailingPanel()
+
+    outcome = run_sticker_check(
+        settings, "pack1", packs_dir=packs, trigger_type="MANUAL", panel_factory=open_panel, now=lambda: NOW
+    )
+
+    assert outcome.exit_code == 1
+    assert outcome.error is not None and "나타나지 않았습니다" in outcome.error
 
 
 def test_bad_pack_name_is_refused_before_browser(settings: Settings, packs: Path) -> None:

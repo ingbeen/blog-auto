@@ -380,6 +380,51 @@ def test_ecos_result_codes_in_http_200(body: str, kind: FailureKind) -> None:
 
 
 @pytest.mark.parametrize(
+    "row",
+    [
+        {"DATA_VALUE": "2.5", "UNIT_NAME": "연%"},
+        {"TIME": None, "DATA_VALUE": "2.5", "UNIT_NAME": "연%"},
+        ["202610", "2.5", "연%"],
+    ],
+)
+def test_ecos_row_without_period_is_other_failure(row: object) -> None:
+    """기간(TIME)을 읽을 수 없는 행이 하나라도 있으면 그 시리즈는 other 실패다 — 수집이 경고로 넘기는 오류로 끝난다.
+
+    Given: 정상 행 하나 뒤에 TIME 이 없는 행 · TIME 이 null 인 행 · dict 가 아닌 행
+    When: 시계열을 받으면
+    Then: CollectorError(other)
+    """
+    good = {"TIME": "202609", "DATA_VALUE": "2.5", "UNIT_NAME": "연%"}
+    body = json.dumps({"StatisticSearch": {"list_total_count": 2, "row": [good, row]}})
+    handler, _ = _replies(httpx.Response(200, text=body))
+
+    with pytest.raises(CollectorError) as excinfo:
+        _series(EcosClient(_caller(handler), SecretStr(ECOS_KEY)))
+
+    assert excinfo.value.kind is FailureKind.OTHER
+
+
+def test_ecos_row_without_number_is_skipped() -> None:
+    """경계: 기간은 있고 값이 숫자가 아닌 행('-' · 빈 값)은 오류가 아니라 그 점만 뺀다 — 값을 지어내지 않는다.
+
+    Given: 정상 행, 값이 '-' 인 행, 값이 빈 행
+    When: 시계열을 받으면
+    Then: 정상 행 하나
+    """
+    rows = [
+        {"TIME": "202609", "DATA_VALUE": "2.5", "UNIT_NAME": "연%"},
+        {"TIME": "202610", "DATA_VALUE": "-", "UNIT_NAME": "연%"},
+        {"TIME": "202611", "DATA_VALUE": None, "UNIT_NAME": "연%"},
+    ]
+    body = json.dumps({"StatisticSearch": {"list_total_count": 3, "row": rows}})
+    handler, _ = _replies(httpx.Response(200, text=body))
+
+    points = _series(EcosClient(_caller(handler), SecretStr(ECOS_KEY)))
+
+    assert points == [("202609", pytest.approx(2.5), "연%")]
+
+
+@pytest.mark.parametrize(
     ("cycle", "lookback", "today", "expected"),
     [
         ("M", 36, date(2026, 11, 18), ("202312", "202611")),

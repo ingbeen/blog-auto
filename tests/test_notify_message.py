@@ -1,6 +1,7 @@
 """요약 알림 문구 — 저장한 글 · 건너뛴 글(사유) · 사람이 볼 것(D110) · 긴급 · 조치 필요 · 사용량 · 실패 갈래
 (DESIGN §7.8). 폰에서 읽게 묶음마다 이름 줄, 값은 한 줄에 하나 (D116)."""
 
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -27,40 +28,38 @@ CATEGORIES: dict[Topic, str] = {"policy": "정책 · 지원금 · 세금", "econ
 
 
 def _post(run_dir: Path, number: int, **fields: object) -> PostOutcome:
-    values: dict[str, object] = {
-        "number": number,
-        "keyword": f"키워드{number}",
-        "format": "policy",
-        "post_id": number,
-        "post_dir": run_dir / f"post-0{number}-k{number}",
-        "status": "DRAFTED",
-        "reason": None,
-        "title": f"제목 {number}",
-        "failure": None,
-        "rewrites": 0,
-        "notes": (),
-    }
-    values.update(fields)
-    return PostOutcome(**values)  # type: ignore[arg-type]
+    base = PostOutcome(
+        number=number,
+        keyword=f"키워드{number}",
+        format="policy",
+        post_id=number,
+        post_dir=run_dir / f"post-0{number}-k{number}",
+        status="DRAFTED",
+        reason=None,
+        title=f"제목 {number}",
+        failure=None,
+        rewrites=0,
+        notes=(),
+    )
+    return replace(base, **fields)
 
 
 def _report(write: WriteOutcome, run_dir: Path, **fields: object) -> RunReport:
-    values: dict[str, object] = {
-        "run_key": run_dir.name,
-        "run_dir": run_dir,
-        "trigger": "SCHEDULE",
-        "started_at": STARTED,
-        "count": len(write.posts) or 1,
-        "save": True,
-        "collect": COLLECTED,
-        "write": write,
-        "usage": [],
-        "backup": None,
-        "warnings": (),
-        "categories": CATEGORIES,
-    }
-    values.update(fields)
-    return RunReport(**values)  # type: ignore[arg-type]
+    base = RunReport(
+        run_key=run_dir.name,
+        run_dir=run_dir,
+        trigger="SCHEDULE",
+        started_at=STARTED,
+        count=len(write.posts) or 1,
+        save=True,
+        collect=COLLECTED,
+        write=write,
+        usage=[],
+        backup=None,
+        warnings=(),
+        categories=CATEGORIES,
+    )
+    return replace(base, **fields)
 
 
 def _write(run_dir: Path, posts: list[PostOutcome], saves: list[SaveOutcome] | None, **fields: object) -> WriteOutcome:
@@ -205,6 +204,74 @@ def test_skipped_post_shows_status_and_reason(tmp_path: Path) -> None:
     assert "blog save" not in text
 
 
+@pytest.mark.parametrize(("resume_from", "suffix"), [("draft", " --keep-draft"), ("research", "")])
+def test_post_stopped_by_limit_gets_the_rewrite_command(tmp_path: Path, resume_from: str, suffix: str) -> None:
+    """한도로 멈춘 글은 남은 것에서 이어 쓰는 `blog rewrite` 한 줄을 준다 — 원고가 남았으면 그 원고에서(--keep-draft).
+
+    Given: 검증 단계에서 한도로 멈춘 글(원고까지 남음) / 작성 단계에서 멈춘 글(리서치만 남음)
+    When: 요약을 만들면
+    Then: 상태 줄 다음에 「→ blog rewrite --post-dir <글 폴더>」, 원고가 남았으면 끝에 --keep-draft
+    """
+    run_dir = tmp_path / "20261124-0030-abcd"
+    post = _post(
+        run_dir, 2, status="SKIPPED", failure=FailureKind.LIMIT, reason="limit — 한도", resume_from=resume_from
+    )
+
+    lines = summary_message(_report(_write(run_dir, [post], []), run_dir)).splitlines()
+
+    state = lines.index("   상태: 건너뜀 SKIPPED(limit): limit — 한도")
+    assert lines[state + 1] == f"   → blog rewrite --post-dir {post.post_dir}{suffix}"
+
+
+@pytest.mark.parametrize(
+    ("failure", "resume_from"),
+    [(FailureKind.LIMIT, None), (FailureKind.QUALITY, "draft"), (FailureKind.OTHER, "research")],
+    ids=["limit_before_research", "quality", "other"],
+)
+def test_rewrite_command_only_for_limit_with_research(
+    tmp_path: Path, failure: FailureKind, resume_from: str | None
+) -> None:
+    """경계: 리서치 전에 한도로 멈춘 글(남은 것 없음)과 한도가 아닌 실패에는 다시 쓰기 줄을 주지 않는다.
+
+    Given: 리서치에서 한도로 멈춘 글 / 원고가 남은 검사 실패 글 / 리서치가 남은 other 실패 글
+    When: 요약을 만들면
+    Then: 「blog rewrite」 없음
+    """
+    run_dir = tmp_path / "20261124-0030-abcd"
+    post = _post(run_dir, 1, status="SKIPPED", failure=failure, reason="멈춤", resume_from=resume_from)
+
+    text = summary_message(_report(_write(run_dir, [post], []), run_dir))
+
+    assert "blog rewrite" not in text
+
+
+def test_post_that_may_be_saved_gets_no_save_command(tmp_path: Path) -> None:
+    """글 수 +1 을 본 뒤 확인하다 멈춘 글은 다시 저장 줄 대신 목록을 확인하라고 한다 — 따르면 임시저장 글이 둘이 된다.
+
+    Given: 목록 항목을 찾지 못해 저장 실패(저장됐을 수 있음)로 끝난 글
+    When: 요약을 만들면
+    Then: 상태 줄 다음에 「→ 저장됐을 수 있음 — …」, blog save 줄 없음
+    """
+    run_dir = tmp_path / "20261124-0030-abcd"
+    post = _post(run_dir, 1)
+    saves = [
+        SaveOutcome(
+            post.post_dir,
+            "제목 1",
+            "FAILED",
+            failure=FailureKind.OTHER,
+            reason="「저장」을 눌렀지만 목록에서 이 글을 찾지 못했습니다",
+            maybe_saved=True,
+        )
+    ]
+
+    lines = summary_message(_report(_write(run_dir, [post], saves), run_dir)).splitlines()
+
+    state = lines.index("   상태: 저장 실패(other): 「저장」을 눌렀지만 목록에서 이 글을 찾지 못했습니다")
+    assert lines[state + 1] == "   → 저장됐을 수 있음 — 임시저장 목록을 확인하세요 (다시 저장하면 둘이 됩니다)"
+    assert not any("blog save" in line for line in lines)
+
+
 def test_auth_stops_and_blocking_popup_are_flagged_at_the_top(tmp_path: Path) -> None:
     """인증으로 멈춘 작성 · 저장은 [긴급], 다음 실행을 막는 이어쓰기 팝업은 [조치 필요] — 머리 두 줄 바로 아래.
 
@@ -315,20 +382,19 @@ def test_usage_block_sums_cost_and_shows_first_and_last_rates(tmp_path: Path) ->
 
 
 def _call(post_id: int | None, step: str, account: str, five: float, seven: float, **fields: object) -> AgentCallUsage:
-    values: dict[str, object] = {
-        "post_id": post_id,
-        "step": step,
-        "model": "m",
-        "effort": "high",
-        "cost_usd": 0.1,
-        "elapsed_seconds": 1.0,
-        "five_hour_utilization": five,
-        "seven_day_utilization": seven,
-        "failure_kind": None,
-        "account": account,
-    }
-    values.update(fields)
-    return AgentCallUsage(**values)  # type: ignore[arg-type]
+    base = AgentCallUsage(
+        post_id=post_id,
+        step=step,
+        model="m",
+        effort="high",
+        cost_usd=0.1,
+        elapsed_seconds=1.0,
+        five_hour_utilization=five,
+        seven_day_utilization=seven,
+        failure_kind=None,
+        account=account,
+    )
+    return replace(base, **fields)
 
 
 def test_rates_are_shown_per_account_in_the_order_first_used(tmp_path: Path) -> None:
