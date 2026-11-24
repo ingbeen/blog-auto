@@ -1,8 +1,3 @@
-"""저장 전 대조 — 에디터에서 읽은 화면과 동작 계획의 대조 기준.
-
-다르면 「저장」을 누르지 않는다. 화면은 에디터 DOM 을 본뜬 컴포넌트 목록으로 만든다 (SNAPSHOT_JS 의 결과 모양).
-"""
-
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -57,7 +52,6 @@ def _text(*paragraphs: str) -> dict[str, Any]:
 
 
 def _editor(**changes: Any) -> list[dict[str, Any]]:
-    """계획대로 들어간 에디터 — 표 앞 빈 줄은 앞 문단 컴포넌트 끝에, 표 뒤는 캡션 · 빈 줄 · 문단 (실제로 본 모양)."""
     components: list[dict[str, Any]] = [
         {"kind": "se-documentTitle", "text": changes.get("title", TITLE), "paragraphs": [], "image": None},
         changes.get("title_card", _image(representative=True)),
@@ -71,22 +65,10 @@ def _editor(**changes: Any) -> list[dict[str, Any]]:
 
 
 def test_editor_as_planned_has_no_differences() -> None:
-    """계획대로 들어간 에디터는 다른 점이 없다 — 저장 버튼을 누를 수 있는 유일한 경우.
-
-    Given: 문단 · 캡션 있는 에디터 표 · 문단 · 캡션 있는 일러스트 · 문단 글과, 그대로 들어간 화면
-    When: 대조하면
-    Then: 다른 점 없음
-    """
     assert compare(_expected(), snapshot_from_components(_editor())) == []
 
 
 def test_stray_typed_character_is_caught() -> None:
-    """섞여 들어간 글자(사람이 다른 앱에 치던 「ㅜ」)는 그 줄 번호로 걸린다.
-
-    Given: 첫 줄 끝에 「ㅜ」가 붙은 화면
-    When: 대조하면
-    Then: 1번째 줄이 다르다는 사유
-    """
     problems = compare(_expected(), snapshot_from_components(_editor(first="가ㅜ")))
 
     assert len(problems) == 1
@@ -94,24 +76,12 @@ def test_stray_typed_character_is_caught() -> None:
 
 
 def test_missing_table_is_caught() -> None:
-    """컴포넌트가 빠지면 줄 · 컴포넌트 수가 걸린다.
-
-    Given: 에디터 표가 빠진 화면
-    When: 대조하면
-    Then: se-table 수 사유가 있다
-    """
     problems = compare(_expected(), snapshot_from_components(_editor(drop=("se-table",))))
 
     assert any(problem.startswith("se-table 수가 다릅니다") for problem in problems)
 
 
 def test_ai_mark_on_title_card_is_caught() -> None:
-    """「AI 활용 설정」은 일러스트만 — 제목 카드에 켜져 있거나 일러스트에 꺼져 있으면 걸린다.
-
-    Given: 제목 카드에 켜진 화면, 일러스트에 꺼진 화면
-    When: 대조하면
-    Then: 각각 그 이미지 번호의 사유
-    """
     on_card = _editor(title_card=_image(ai=True, representative=True))
     off_illustration = _editor(illustration=_image(caption="설명", ai=False))
 
@@ -123,13 +93,7 @@ def test_ai_mark_on_title_card_is_caught() -> None:
     ]
 
 
-def test_caption_and_representative_are_checked() -> None:
-    """사진 설명이 다르거나 대표가 제목 카드가 아니면 걸린다.
-
-    Given: 사진 설명이 빈 화면, 대표가 일러스트인 화면
-    When: 대조하면
-    Then: 사진 설명 사유, 대표 사유
-    """
+def test_wrong_caption_or_representative_is_caught() -> None:
     no_caption = _editor(illustration=_image(caption="", ai=True))
     wrong_cover = _editor(title_card=_image(), illustration=_image(caption="설명", ai=True, representative=True))
 
@@ -141,8 +105,6 @@ def test_caption_and_representative_are_checked() -> None:
 
 @dataclass
 class LatePage:
-    """마지막 문단이 몇 번 읽은 뒤에야 그려지는 에디터 — 그 전까지는 마지막 텍스트 컴포넌트가 없다."""
-
     late_reads: int
     reads: int = 0
 
@@ -153,12 +115,6 @@ class LatePage:
 
 
 def test_picture_not_centered_is_caught() -> None:
-    """이미지 · 스티커가 가운데가 아니면 걸린다 — 넣으면 앞 문단의 왼쪽 정렬을 따라 들어간다.
-
-    Given: 제목 카드가 왼쪽 정렬인 화면, 스티커가 왼쪽 정렬인 화면
-    When: 대조하면
-    Then: 정렬 사유 하나씩 — 어느 것이 무슨 정렬인지 보인다
-    """
     left_card = _editor(title_card=_image(representative=True, align="left"))
     sticker = {"kind": "se-sticker", "text": "", "paragraphs": [], "image": None, "align": "left"}
     left_sticker = [*_editor(), sticker]
@@ -173,12 +129,6 @@ def test_picture_not_centered_is_caught() -> None:
 
 
 def test_late_paste_is_waited_for_but_a_real_mismatch_is_not() -> None:
-    """마지막 붙여넣기가 늦게 그려지면 맞을 때까지 다시 읽고, 끝내 다르면 그 다른 점을 돌려준다.
-
-    Given: 두 번 읽을 때까지 마지막 문단이 없는 화면, 끝까지 없는 화면(기다림 상한 0.3초)
-    When: 맞을 때까지 대조하면
-    Then: 앞은 다른 점 없음(세 번째에 맞음), 뒤는 마지막 줄 사유
-    """
     late = LatePage(late_reads=2)
     missing = LatePage(late_reads=10_000)
 
@@ -189,12 +139,6 @@ def test_late_paste_is_waited_for_but_a_real_mismatch_is_not() -> None:
 
 
 def test_snapshot_counts_blank_paragraphs_only_in_text_components() -> None:
-    """빈 문단은 본문 텍스트 컴포넌트의 빈 · 공백뿐인 문단만 센다 — 제목은 공백을 정리해 읽는다.
-
-    Given: 빈 문단 · 공백 한 칸 문단이 든 텍스트 컴포넌트, 공백이 겹친 제목
-    When: 화면을 읽으면
-    Then: 빈 문단 2, 제목은 공백 하나로
-    """
     snapshot = snapshot_from_components(
         [
             {"kind": "se-documentTitle", "text": "  근로장려금   신청 ", "paragraphs": [], "image": None},
@@ -214,13 +158,7 @@ def _quote_snapshot(layout: str) -> list[dict[str, Any]]:
     ]
 
 
-def test_quote_layout_is_compared() -> None:
-    """인용구 모양도 대조한다 — 말풍선으로 바꾸지 못한 채 저장하지 않게.
-
-    Given: 말풍선 하나를 기대하는 대조 기준, 에디터의 인용구가 말풍선 · 따옴표인 두 화면
-    When: 대조하면
-    Then: 말풍선이면 차이 없음, 따옴표면 「인용구 모양」 차이
-    """
+def test_quote_layout_other_than_planned_is_caught() -> None:
     expected = Expected(
         title=TITLE,
         lines=("핵심",),

@@ -1,5 +1,3 @@
-"""공용 픽스처 — 테스트 설정을 tmp_path 에 복사해 고쳐 쓴다."""
-
 from collections.abc import Callable
 from pathlib import Path
 
@@ -22,9 +20,6 @@ def _replace_once(text: str, old: str, new: str) -> str:
 
 @pytest.fixture
 def write_config(tmp_path: Path) -> WriteConfig:
-    """테스트 설정의 문자열을 바꿔 tmp_path/config.toml 로 쓴다. 바꿀 문자열은 테스트 설정에 정확히 한 번 있어야 한다.
-    크롬 프로필은 늘 tmp_path/chrome-profile — 실제 전용 프로필의 크롬을 테스트가 끄거나 잠그지 않게."""
-
     def write(replacements: dict[str, str]) -> Path:
         text = _replace_once(
             TEST_CONFIG_FILE.read_text(encoding="utf-8"),

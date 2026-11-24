@@ -1,5 +1,3 @@
-"""SVG 검사 — 스크립트 · 외부 참조 · 엔티티 · 깨진 XML 을 거른다."""
-
 import pytest
 
 from blog_auto.gates.svg import SVG_MAX_BYTES, check_svg
@@ -12,12 +10,6 @@ GOOD = (
 
 
 def test_plain_flat_illustration_passes() -> None:
-    """도형 · 문서 안 참조(url(#id)) · 글자만 쓴 SVG 는 통과한다.
-
-    Given: 그라데이션을 #g 로 참조하는 평면 SVG
-    When: 검사하면
-    Then: 사유 없음
-    """
     assert check_svg(GOOD) == []
 
 
@@ -53,22 +45,10 @@ def test_plain_flat_illustration_passes() -> None:
     ],
 )
 def test_unsafe_or_broken_svg_is_refused(svg: str) -> None:
-    """렌더하면 안 되는 SVG 12종은 모두 거부된다.
-
-    Given: 위험하거나 깨진 SVG 하나
-    When: 검사하면
-    Then: 사유가 1개 이상
-    """
     assert check_svg(svg) != []
 
 
-def test_size_limit_is_checked_first() -> None:
-    """경계: 상한을 1바이트 넘으면 파싱하지 않고 거부한다.
-
-    Given: 상한 + 1 바이트인 SVG
-    When: 검사하면
-    Then: 크기 사유 하나
-    """
+def test_svg_over_the_size_limit_is_refused_before_parsing() -> None:
     padding = " " * (SVG_MAX_BYTES + 1 - len(GOOD.encode("utf-8")))
     svg = GOOD.replace("<defs>", f"{padding}<defs>")
 

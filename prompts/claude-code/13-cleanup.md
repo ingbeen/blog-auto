@@ -8,7 +8,7 @@
 2. `git status` · `git log --oneline -8` — 앞 세션의 변경이 커밋됐는지 본다. 커밋 안 된 변경이 있으면 무엇인지 사용자에게 먼저 묻는다(커밋은 사람이 한다)
 3. 아래 「진행」 표에서 첫 ⬜ · 🟨 묶음을 고른다 — 한 세션에 한 묶음. 넘치면 묶음 안에서 끊고 「진행」 메모에 멈춘 자리를 적는다
 4. 그 묶음의 계획을 대화로 내 승인받는다(CLAUDE.md 「계획 → 승인 → 구현 → 테스트 → 문서 갱신」) → 구현 → `scripts/check.sh` → 이 파일의 체크 · 「진행」 표를 고친다 → 커밋 메시지 후보를 낸다
-5. 13-4 이후 항목의 셈 · 기준선은 13-3 을 마친 작업 트리(2026-11-24) 기준이다 — 「도구」로 다시 잰다. src 에는 주석이 없다(13-3 · 「주석 방침」), tests 는 13-3b 에서 걷어 낸다 — 고친 코드 · 새 테스트에도 달지 않는다
+5. 13-4 이후 항목의 셈 · 기준선은 13-3 을 마친 작업 트리(2026-11-24) 기준이다 — 「도구」로 다시 잰다. src · tests 에는 주석이 없다(13-3 · 13-3b · 「주석 방침」) — 고친 코드 · 새 테스트에도 달지 않는다
 
 ## 지킬 것
 
@@ -55,7 +55,7 @@
 - **src · tests · scripts 는 주석 · docstring 0** — 남기는 것은 도구 지시(`# pyright:` 등)와 프로그램이 읽는 docstring 뿐: typer 명령(`--help` 문구), pydantic 모델 중 `--json-schema` 의 `description` 이 되는 것(`models.py` 의 `PostDraft` · `NumberReview` · `Decision` · `FinalDraft` — 글자를 바꾸면 AI 입력이 바뀐다)
 - 가드 → 지우면 실패하는 테스트, 계약 → 이름 · 타입 · 테스트, 외부 시스템 사실 · 「왜」 → `docs/DESIGN.md`(13-5 · 13-6)
 - 테스트는 이름이 확인하는 계약을 말한다(본문은 그대로). 설정 파일은 뜻 · 단위만. `{# #}` 머리 변수 목록은 템플릿 계약이라 둔다
-- 지운 주석은 git 에 있다 — src 는 커밋 `8866103`, tests 는 13-3b 를 시작한 커밋(「진행」 메모). 「도구」의 주석 뽑기
+- 지운 주석은 git 에 있다 — src 는 커밋 `8866103`, tests 는 커밋 `a780aea`(13-3b 를 시작한 커밋 — 픽스처 HTML 머리 주석 4줄 포함). 「도구」의 주석 뽑기
 
 ## 할 것
 
@@ -124,9 +124,10 @@
 
 시작 전: 13-3 이 커밋됐는지 본다(AST 대조가 `HEAD` 와 비교한다). 시작한 커밋 해시를 「진행」 메모에 적는다 — 지운 테스트 docstring 의 출처가 된다
 
-- [ ] 이름만으로 무엇을 확인하는지 알 수 없는 테스트를 먼저 고친다 — 지우기 «전에» docstring 을 읽고 고정하는 계약을 이름으로 옮긴다. 22자 미만 3개(`test_plain_tags_pass` · `test_classify_entry` · `test_ending_classes`)는 반드시. 「왜」(외부 시스템 사실 · 정책 까닭)는 이름에 넣지 않는다 — 13-5 · 13-6 이 DESIGN 으로
-- [ ] `tests/` 의 docstring(700개 · 3,896줄) · 주석(98줄)을 지운다 — 「도구」의 주석 지우기. 도구 지시(`# pyright:` · `# noqa` · `# type:`)는 둔다. 문자열 안(가짜 페이지)의 HTML · JS 주석도 — `grep -n "//\|<!--\|/\*" tests/*.py` 로 찾아 손으로. `tests/fixtures/config.toml` 은 설정 파일이라 뜻 · 단위 주석을 둔다
-- [ ] 검증: 전체 검사(테스트 수 892 그대로) · AST 대조(「다름」은 이름을 바꾼 테스트 · 문자열 안 주석을 지운 파일만 — 따로 적는다) · tests 의 주석 · docstring 0(도구 지시 제외)
+- [x] 이름만으로 무엇을 확인하는지 알 수 없는 테스트를 먼저 고친다 — 지우기 «전에» docstring 을 읽고 고정하는 계약을 이름으로 옮긴다. 22자 미만 3개(`test_plain_tags_pass` · `test_classify_entry` · `test_ending_classes`)는 반드시. 「왜」(외부 시스템 사실 · 정책 까닭)는 이름에 넣지 않는다 — 13-5 · 13-6 이 DESIGN 으로
+  - 613개를 읽고 대상만 말하고 기대를 말하지 않는 26개를 고침(「진행」 메모). `test_scoring.py` 의 경우 설명 주석 6줄은 `ids=` 로(이 저장소의 경우 이름 관용)
+- [x] `tests/` 의 docstring(700개 · 3,896줄) · 주석(104줄 — 「98줄」은 `grep "^\s*#"` 셈이라 문자열 안 CSS 줄이 섞이고 줄 끝 주석 9개가 빠진 값)을 지운다 — 「도구」의 주석 지우기. 도구 지시(`# pyright:` · `# noqa` · `# type:`)는 둔다(tests 에는 0개였다). 문자열 안(가짜 페이지)의 HTML · JS 주석도 — `grep -n "//\|<!--\|/\*" tests/*.py` 로 찾아 손으로(`test_publisher_stickers.py` JS 2줄. `test_images.py` 의 `<!-- 주석 -->` 은 「주석이 빠진다」를 보는 시험 입력이라 둠). `tests/fixtures/config.toml` 은 설정 파일이라 뜻 · 단위 주석을 둔다
+- [x] 검증: 전체 검사(테스트 수 892 그대로) · AST 대조(「다름」은 이름을 바꾼 테스트 · 문자열 안 주석을 지운 파일만 — 따로 적는다) · tests 의 주석 · docstring 0(도구 지시 제외)
 
 ### 13-4 문서 A — 색인 · 규칙 · 안내 문서
 
@@ -154,7 +155,7 @@
   - 코드에서 나오는 것은 가리키기만: 저장소 트리는 최상위 폴더의 역할만, 환경변수 표 → `src/blog_auto/agent/invoke.py` `FIXED_ENV` · `build_env`, 실패 패턴 문자열 → `src/blog_auto/agent/failures.py`, CLI 표 → `--help` · COMMANDS
   - 낡은 문장: §2 그림의 「실패 시 1회 재작성」, §7.8 「모니터링 경고 — 11」 · §7.9 5번 「실효 편수는 11」, §3 · §4.4 의 `agent/.claude/` · 저장소 `.claude/`(둘 다 없음 — §4.4 는 통째로), §11 「PoC 로 정할 것」과 머리말의 `(PoC)` 규칙, 「07 에서 더함」 · 「10b 수동 실행의 저장 화면으로 본다」 같은 단계 문장
   - `agent/pool.py` 처럼 쓴 경로는 저장소의 `agent/` 폴더(프롬프트)와 헷갈린다 — `src/blog_auto/agent/…` 로
-  - 외부 시스템 사실(claude CLI · 크롬 · 외부 API 응답 모양)은 13-3 이 src 주석에서 지웠다 — 「도구」의 주석 뽑기로 `8866103` 의 src 주석과 13-3b 시작 커밋의 tests docstring 을 보고 그 절에 한 줄씩(이미 있으면 건너뜀). 네이버 에디터 사실은 13-6 ⑦
+  - 외부 시스템 사실(claude CLI · 크롬 · 외부 API 응답 모양)은 13-3 이 src 주석에서 지웠다 — 「도구」의 주석 뽑기로 `8866103` 의 src 주석과 `a780aea` 의 tests docstring · 주석을 보고 그 절에 한 줄씩(이미 있으면 건너뜀). 네이버 에디터 사실은 13-6 ⑦
   - 그 사실마다 그 동작을 고정하는 테스트가 있는지 본다 — 주석이 없어진 «이상해 보이는 코드»를 다음 사람이 「단순화」해 깨뜨리지 않게 막는 것은 이제 테스트뿐이다. 없는 것은 목록으로 사용자에게 보이고, 테스트를 더할지 묻는다. 13-3 표본 6개 중 없음 2: `browser/chrome.py` 가 자동화 옵션(`--enable-automation`)을 붙이지 않음, `publisher/editor.py` 가 스티커를 넣은 뒤 2초 쉼
 - [ ] ① ~ ⑥ 절에 DECISIONS 의 해당 결정을 흡수하고 「대응표」에 자리를 적는다 — 「목적과 범위」 · 「기술 스택과 환경」 · 「에이전트」 · 「글 품질」 · 「이미지」 · 「말투」 · 「트렌드」 묶음
   - 지금 유효한 결정만. 지금과 맞지 않는 줄을 그대로 옮기지 않는다: D36(should_fix 를 알림 · 미리보기에 — 지금은 사람에게 가지 않음) · D38(넘긴 숫자가 미리보기 · 알림에 — 지금 `gate.json` 에만) · D56(미리보기) · D84(D85 언급) · D34 「07 단계에서」 · D37 「07 · 08 에서 정한다」 · D41 「08 에서 구현한다」
@@ -169,7 +170,7 @@
   - 옮길 것: 지금도 참인 이름표 · 셀렉터 · 입력 방식 · 동작 특이점(§3 ~ §7 의 사실)
   - 버릴 것: PoC 경위(머리말의 `poc/` 문장 · §7 의 05 E2E 세부 · §8 PoC 대기 값 표 · §9 PoC 확인 절차), 운영과 다른 문장(§9-3 「불러와 다시 대조」 — 운영은 하지 않음, §1 「이동 1회 재시도를 검토」 — 이미 함), 끝난 미확인(§10 의 태그 · 인용구 모양)
   - DESIGN §7.6 과 겹치는 사실은 하나로
-  - `8866103` 의 `publisher/` · `style/` 주석에 있던 에디터 사실도 함께(「도구」의 주석 뽑기) — 고정하는 테스트가 있는지도 13-5 와 같이 본다
+  - `8866103` 의 `publisher/` · `style/` 주석과 `a780aea` 의 `tests/test_guard.py` · `tests/test_publisher_*.py` docstring · 주석에 있던 에디터 사실도 함께(「도구」의 주석 뽑기) — 고정하는 테스트가 있는지도 13-5 와 같이 본다
 - [ ] `docs/POC.md` — DESIGN 의 「왜」 · BACKLOG 가 기대던 수치 중 지금도 필요한 것을 옮겼는지 본다
 - [ ] 「대응표」가 다 찼는지 확인 → 사용자에게 「지움」으로 적은 결정 목록을 보이고 확인 → `docs/DECISIONS.md` · `docs/POC.md` · `docs/EDITOR_NOTES.md` 지움
 - [ ] 남은 D · P번호를 걷어 낸다 — CLAUDE.md · GLOSSARY · BACKLOG · SETUP · COMMANDS · README · `agent/` · `style_packs/`
@@ -196,7 +197,7 @@
 | 13-1 버그 · 데드코드 · 결정 반영 | ✅ | 2026-11-24 | 커밋 `ad03209`. 결정 D142 ~ D145. 데이터: 스키마 v7 적용(백업 `data/backups/blog-20261124-173021.db`), `runs/` 35개 이관(원본 `data/backups/runs-old-packages-20261124.tar.gz`) — 70 / 70 읽힘. 알림 줄은 원고가 남으면 `--keep-draft`, 「저장됐을 수 있음」은 글 수 +1 을 본 뒤의 실패 모두, 기록은 그대로(FAILED · SAVE_FAILED). `style/stickers.py` `_wait` 는 테스트하려고 `wait_for_panel` 로 공개. 발견(목록 밖 · 손대지 않음): `collector/naver_search.py` `NewsItem.raw` 도 읽는 곳 0 |
 | 13-2 구조 | ✅ | 2026-11-24 | 세션 끝에 커밋 전(staged) — 다음 세션은 커밋됐는지 먼저 본다(「이어 받는 법」 2). 순환 0(점검 스크립트), 테스트 단언 변경 0줄, `gate.json` 은 C 전후 64개 같음(`variation` 제외 — 시드 없는 테스트). 계획과 달라진 곳: 스티커 매핑은 `style/packs.py` 가 publisher ↔ style 순환을 새로 만들어 최상위 `style_packs.py` 로, `writer/command.py` `_write` 는 합치면 안의 `return` 이 「다 쓴 뒤 임시저장」을 건너뛰어 인자를 keyword-only 로만. 정한 것(사용자 추천대로): `gate.json` 모양 그대로 · JSON 쓰기는 3벌만 · 키 파일 검사는 상수만 · `OTHER_RETRY_WAIT_SECONDS` 그대로. 발견(손대지 않음): `publisher/editor.py` `_normalize` 가 `str(값)` 이라 페이지 값이 null 이면 「None」과 대조됨(대조가 달라 멈추는 안전한 쪽) |
 | 13-3 주석 · docstring 근거 표기 | ✅ | 2026-11-24 | 커밋 `1bec78a`. 그 뒤 같은 세션에서 주석 · 문서 규칙을 전역 · ghg 쪽에 반영하고 절대 규칙 「전역 `~/.claude` 를 수정하지 않는다」를 지움(D147, 「마무리」의 두 항목) — 원본 백업은 그 세션 스크래치패드(재부팅 시 사라짐), `ghg-docs` 는 git 으로 diff 를 본다. CLAUDE.md 「코드 규칙」 주석 줄 · DECISIONS D146 · SETUP 109줄(콘솔 한도) · ROADMAP 13 줄도 고침. 계획과 달라진 곳: 근거 표기만이 아니라 src 주석 · docstring 을 모두 지움(사용자 결정, D146). 정한 것(추천대로): tests 의 문서 참조도 지움 · `profile.json` 한 줄 손으로 · `write.md` 「2 ~ 4줄」 그대로. 발견: pydantic 모델 docstring 이 `--json-schema` 의 `description` 이 되어 AI 에게 간다 — 그 4개는 글자를 그대로 둠(13-6 에서 D번호를 물음) |
-| 13-3b 테스트 주석 0 | ⬜ | | |
+| 13-3b 테스트 주석 0 | ✅ | 2026-11-24 | 시작 커밋 `a780aea`(지운 tests docstring · 주석의 출처 — 주석 뽑기 804줄). 세션 끝에 커밋 전. 전체 검사 892 통과 · AST 대조 같음 37 / 다름 18(이름을 바꾼 17 파일 + `test_publisher_stickers.py` JS 주석) — 새 이름을 옛 이름으로 되돌리고 `ids=` · JS 주석 줄을 빼면 차이 0 · tests 주석 · docstring · 근거 표기 0. 바꾼 이름 26: 반드시 3(`test_tags_without_spaces_or_hash_pass` · `test_entry_is_unknown_unless_login_host_or_own_editor_with_title` · `test_endings_are_classified_ignoring_trailing_laughs_and_tildes`) + 기대를 말하지 않던 23(cli 2 · collector_clients 3 · doctor · failures(DESIGN §9 를 가리키던 이름) · gates_research · gates_similarity · gates_structure · gates_svg · images · notify · notify_message 2 · publisher_editor 2 · publisher_plan · scoring · style_analyze 2 · style_extract 2). 정한 것(추천대로): 26개 전부 · `test_scoring.py` 경우 설명은 `ids=` · 픽스처 HTML 머리 주석 4줄(`poc/out` 경로 · POC P13 출처) 지움 — 13-6 에서 POC 를 지우면 죽는 참조이고 「문서 참조 점검」은 `tests/fixtures` 를 보지 않는다. 보류(이름이 무엇을 재는지는 말함): `test_caption_table_link_and_sticker` · `test_sticker_counts_positions_and_identity` · `test_font_facts_are_read` · `test_blank_line_between_blocks` |
 | 13-4 문서 A — 색인 · 규칙 · 안내 | ⬜ | | |
 | 13-5 문서 B — 설계 통합 ① | ⬜ | | |
 | 13-6 문서 C — 설계 통합 ② · 옛 문서 지움 | ⬜ | | |
@@ -250,7 +251,7 @@ EOF
 
 에이전트 셸은 `VIRTUAL_ENV` 가 다른 프로젝트를 가리킬 수 있다 — `uv run` · `scripts/check.sh` 는 `env -u VIRTUAL_ENV` 로 부른다.
 
-주석 뽑기 (13-5 · 13-6 — 지운 주석 · docstring 을 그 커밋에서 파일마다 줄 번호와 함께. src 는 `REV=8866103 ROOT=src/`, tests 는 `REV=<13-3b 시작 커밋> ROOT=tests/`):
+주석 뽑기 (13-5 · 13-6 — 지운 주석 · docstring 을 그 커밋에서 파일마다 줄 번호와 함께. src 는 `REV=8866103 ROOT=src/`, tests 는 `REV=a780aea ROOT=tests/`. 픽스처 HTML 머리 주석은 `git show a780aea:tests/fixtures/<경로> | sed -n 2p`):
 
 ```bash
 REV=8866103 ROOT=src/ python3 - <<'EOF'

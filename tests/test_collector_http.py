@@ -1,5 +1,3 @@
-"""API 호출 공통 — 호출 전 상한 확인, 시도마다 기록, 정한 갈래만 1번 재시도, 비밀값 가림."""
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -63,12 +61,6 @@ def _call(caller: ApiCaller, retry_waits: Mapping[FailureKind, float] | None = N
 
 
 def test_day_limit_stops_before_sending() -> None:
-    """오늘 상한만큼 이미 불렀으면 요청을 보내지 않고 limit 으로 멈춘다.
-
-    Given: 일 상한 2, 오늘 이미 2회 호출
-    When: 부르면
-    Then: CollectorError(limit), 보낸 요청 0
-    """
     log = MemoryCallLog(earlier=[(Api.ECOS, NOW - timedelta(hours=1))] * 2)
     caller, sent = _caller([httpx.Response(200, text="{}")], log, CallLimit(per_day=2, per_month=None))
 
@@ -80,12 +72,6 @@ def test_day_limit_stops_before_sending() -> None:
 
 
 def test_yesterday_calls_do_not_count_for_today() -> None:
-    """경계: 어제 호출은 오늘 상한에 들어가지 않는다 (KST 자정 기준).
-
-    Given: 일 상한 1, 어제 23:59 에 1회
-    When: 오늘 부르면
-    Then: 보내고 성공
-    """
     yesterday = NOW.replace(hour=0, minute=0) - timedelta(minutes=1)
     log = MemoryCallLog(earlier=[(Api.ECOS, yesterday)])
     caller, sent = _caller([httpx.Response(200, text="ok")], log, CallLimit(per_day=1, per_month=None))
@@ -95,12 +81,6 @@ def test_yesterday_calls_do_not_count_for_today() -> None:
 
 
 def test_month_limit_counts_from_first_day() -> None:
-    """이번 달 상한은 1일 0시부터 센다.
-
-    Given: 월 상한 2, 이번 달 3일에 2회 (오늘은 0회)
-    When: 부르면
-    Then: CollectorError(limit), 보낸 요청 0
-    """
     log = MemoryCallLog(earlier=[(Api.ECOS, NOW.replace(day=3))] * 2)
     caller, sent = _caller([httpx.Response(200, text="{}")], log, CallLimit(per_day=10, per_month=2))
 
@@ -112,12 +92,6 @@ def test_month_limit_counts_from_first_day() -> None:
 
 
 def test_each_attempt_is_recorded_and_retried_once() -> None:
-    """정한 갈래(other)로 실패하면 쉰 뒤 1번만 다시 보내고, 두 시도 모두 기록한다.
-
-    Given: 500 다음 200, other 재시도 대기 1.5초
-    When: 부르면
-    Then: 성공, 기록 2건(OTHER · OK), 1.5초 쉼
-    """
     log = MemoryCallLog()
     sleeps: list[float] = []
     caller, _ = _caller([httpx.Response(500, text="err"), httpx.Response(200, text="ok")], log, sleeps=sleeps)
@@ -130,12 +104,6 @@ def test_each_attempt_is_recorded_and_retried_once() -> None:
 
 
 def test_auth_failure_is_not_retried() -> None:
-    """재시도 갈래에 없는 실패(auth)는 다시 보내지 않고 바로 예외다.
-
-    Given: 401, other 만 재시도
-    When: 부르면
-    Then: CollectorError(auth), 보낸 요청 1
-    """
     log = MemoryCallLog()
     caller, sent = _caller([httpx.Response(401, text="no")], log)
 
@@ -147,12 +115,6 @@ def test_auth_failure_is_not_retried() -> None:
 
 
 def test_secret_in_url_is_masked_in_error_and_record() -> None:
-    """URL 에 든 비밀값(ECOS 키)은 오류 문구 · 호출 기록 어디에도 남지 않는다.
-
-    Given: URL 을 담은 네트워크 오류
-    When: 부르면
-    Then: 예외 문구와 기록의 오류에 비밀값이 없고 *** 가 있다
-    """
     log = MemoryCallLog()
     caller, _ = _caller([httpx.ConnectError(f"connect failed: {URL}")], log)
 
@@ -166,12 +128,6 @@ def test_secret_in_url_is_masked_in_error_and_record() -> None:
 
 
 def test_record_keeps_request_and_raw_body() -> None:
-    """기록에는 요청 파라미터와 응답 본문 원문이 남고, 경로는 넘긴 endpoint 다.
-
-    Given: 파라미터 q=연말정산, 본문 {"total": 3}
-    When: 부르면
-    Then: 기록 endpoint 는 data, params · body 원문 그대로, 상태 200
-    """
     log = MemoryCallLog()
     caller, _ = _caller([httpx.Response(200, text='{"total": 3}')], log)
 

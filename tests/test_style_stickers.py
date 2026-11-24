@@ -1,8 +1,3 @@
-"""내 스티커 패널 확인 — 매핑한 스티커를 중복 없이 넘기고, 없거나 글쓰기 화면이 아니면 종료 코드 1.
-
-브라우저 쪽은 가짜 패널로 바꾼다.
-"""
-
 import json
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -74,12 +69,6 @@ def _factory(panel: FakePanel) -> Callable[[Settings], Any]:
 
 
 def test_mapped_stickers_are_checked_once_each(settings: Settings, packs: Path) -> None:
-    """두 감정에 같은 스티커가 있어도 한 번만 확인하고, 모두 있으면 종료 코드 0 · 실행 기록 STYLE_STICKERS.
-
-    Given: 「반가움」 · 「마무리」가 cafe_001-1 을 같이 씀, 패널에 모두 있음
-    When: 확인 명령을 돌리면
-    Then: 확인한 스티커는 cafe_001-1 · cafe_002-5, 종료 코드 0
-    """
     panel = FakePanel(PanelReport(entry="ready", packs={"cafe_001": 24, "cafe_002": 24}))
 
     outcome = run_sticker_check(
@@ -100,12 +89,6 @@ def test_mapped_stickers_are_checked_once_each(settings: Settings, packs: Path) 
     ids=["missing_sticker", "not_editor_screen"],
 )
 def test_missing_sticker_or_other_screen_fails(settings: Settings, packs: Path, report: PanelReport) -> None:
-    """패널에 없는 스티커가 있거나 글쓰기 화면이 아니면(이어쓰기 팝업 등) 종료 코드 1.
-
-    Given: 스티커 하나가 없음 / 진입이 이어쓰기 팝업
-    When: 확인 명령을 돌리면
-    Then: 종료 코드 1, 결과 파일에 진입 화면이 남음
-    """
     outcome = run_sticker_check(
         settings,
         "pack1",
@@ -122,12 +105,6 @@ def test_missing_sticker_or_other_screen_fails(settings: Settings, packs: Path, 
 
 
 def test_panel_wait_raises_when_time_runs_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    """패널이 끝내 뜨지 않으면 조용히 돌아가지 않고 오류다 — 빈 팩 목록이 정상 결과처럼 남지 않게.
-
-    Given: 대기 시간 0초, 늘 준비되지 않은 패널 / 바로 준비된 패널(경계)
-    When: 기다리면
-    Then: 준비되지 않은 쪽만 EditorError(무엇을 기다렸는지 포함)
-    """
     monkeypatch.setattr(stickers, "PANEL_TIMEOUT_SECONDS", 0)
 
     stickers.wait_for_panel(lambda: True, "스티커")
@@ -136,13 +113,6 @@ def test_panel_wait_raises_when_time_runs_out(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_panel_error_ends_with_exit_code_one(settings: Settings, packs: Path) -> None:
-    """패널을 다루다 오류가 나면(패널 시간 초과 등) 종료 코드 1 이고 오류가 결과에 남는다.
-
-    Given: 확인 중 EditorError 를 던지는 패널
-    When: 확인 명령을 돌리면
-    Then: 종료 코드 1, 결과의 오류에 그 문구
-    """
-
     class FailingPanel:
         def inspect(self, choices: Sequence[StickerChoice], shots_dir: Path) -> PanelReport:
             raise EditorError("스티커 패널에 스티커 버튼이 10초 안에 나타나지 않았습니다")
@@ -160,12 +130,6 @@ def test_panel_error_ends_with_exit_code_one(settings: Settings, packs: Path) ->
 
 
 def test_bad_pack_name_is_refused_before_browser(settings: Settings, packs: Path) -> None:
-    """팩 이름이 폴더 이름 규칙에 맞지 않으면 브라우저를 띄우기 전에 거부한다 (경계 — 경로 탈출).
-
-    Given: 팩 이름 「../pack1」
-    When: 확인 명령을 돌리면
-    Then: 종료 코드 1, 실행 기록 없음
-    """
     outcome = run_sticker_check(
         settings,
         "../pack1",

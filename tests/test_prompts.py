@@ -1,5 +1,3 @@
-"""프롬프트 파일 머리의 변수 목록 · 템플릿이 실제로 쓰는 변수 · 코드가 넘기는 변수가 서로 맞는다."""
-
 import re
 from datetime import date
 from typing import Any
@@ -27,7 +25,6 @@ def header_names(name: str) -> set[str]:
     assert match is not None, f"{name} 에 변수 목록 머리가 없습니다"
     names: set[str] = set()
     for line in match.group("body").splitlines():
-        # 「이름[, 이름]  설명」 — 두 칸 이상 띄운 앞쪽이 이름
         head = re.split(r"\s{2,}", line.strip())[0]
         names |= {part.strip() for part in head.split(",") if part.strip()}
     return names
@@ -40,12 +37,6 @@ def template_names(name: str) -> set[str]:
 
 @pytest.mark.parametrize("name", PROMPTS_WITH_HEADER)
 def test_header_lists_exactly_the_template_variables(name: str) -> None:
-    """프롬프트 머리의 변수 목록은 템플릿이 쓰는 변수와 같다 — 문서만 남은 변수 · 문서에 없는 변수가 없게.
-
-    Given: agent/prompts 의 프롬프트 파일 (system.md 제외)
-    When: 머리의 목록과 템플릿의 변수를 비교하면
-    Then: 같다
-    """
     assert header_names(name) == template_names(name)
 
 
@@ -132,12 +123,6 @@ def _builders() -> dict[str, dict[str, Any]]:
 
 @pytest.mark.parametrize("name", ["select.md", "research.md", "write.md", "factcheck.md", "illustration.md"])
 def test_code_passes_exactly_the_header_variables(name: str) -> None:
-    """코드가 넘기는 변수는 프롬프트 머리의 목록과 같고, 그대로 렌더된다 (StrictUndefined).
-
-    Given: 단계마다 변수를 만드는 함수
-    When: 만든 변수의 키를 머리와 비교하고 렌더하면
-    Then: 같고, 렌더 결과에 변수 목록 머리가 남지 않는다
-    """
     variables = _builders()[name]
 
     assert set(variables) == header_names(name)
@@ -145,12 +130,6 @@ def test_code_passes_exactly_the_header_variables(name: str) -> None:
 
 
 def test_select_format_rule_appears_only_when_fixed() -> None:
-    """--format 으로 형식을 정하면 선정 프롬프트에 그 지시가 실리고, 정하지 않으면 없다.
-
-    Given: 같은 후보, 형식 고정 finance · 고정 없음
-    When: 선정 프롬프트를 렌더하면
-    Then: 고정한 쪽에만 「`finance` 로 정해져 있다」
-    """
     candidate = [Candidate("c1", None, "청년도약계좌", None, None, None, None, None)]
     common: dict[str, Any] = {"count": 1, "today": TODAY, "recent": [], "topic_policy": "정책"}
 

@@ -1,5 +1,3 @@
-"""Claude 인증 · 격리 점검 — auth status · 짧은 호출의 init · 응답이 기대와 다르면 문제를 하나씩 알린다."""
-
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -21,8 +19,6 @@ AUTH_ARGS = ["auth", "status", "--json"]
 
 @dataclass
 class FakeClaude:
-    """auth status 와 stream-json 호출에 각각 정해 둔 출력을 돌려준다."""
-
     auth: RunOutput
     stream: RunOutput
     calls: list[tuple[list[str], str]] = field(default_factory=list)
@@ -84,12 +80,6 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_config: Write
 
 
 def test_isolated_and_authenticated_run_has_no_problems(machine: Machine) -> None:
-    """auth status · init · 응답이 모두 기대대로면 문제가 없고 비용을 돌려준다.
-
-    Given: 기대값의 auth status, 도구 StructuredOutput 뿐 · MCP · 플러그인 · 메모리 없음인 init, 정상 응답
-    When: 점검하면
-    Then: 문제 0건, 비용은 응답의 값
-    """
     claude = FakeClaude(auth=machine.auth_ok(), stream=_stream(machine.init(), _result()))
 
     report = machine.probe(claude)
@@ -99,12 +89,6 @@ def test_isolated_and_authenticated_run_has_no_problems(machine: Machine) -> Non
 
 
 def test_probe_call_is_short_stream_json_with_select_step(machine: Machine) -> None:
-    """짧은 호출은 select 단계 설정 · stream-json 이고 프롬프트는 표준 입력이다.
-
-    Given: 정상 환경
-    When: 점검하면
-    Then: 두 번째 호출이 stream-json(--verbose) · select 모델이고, 표준 입력이 비어 있지 않다
-    """
     claude = FakeClaude(auth=machine.auth_ok(), stream=_stream(machine.init(), _result()))
 
     machine.probe(claude)
@@ -124,12 +108,6 @@ def test_probe_call_is_short_stream_json_with_select_step(machine: Machine) -> N
     ],
 )
 def test_auth_status_mismatch_is_reported(machine: Machine, fields: dict[str, Any], keyword: str) -> None:
-    """auth status 의 설정 폴더 · 인증 방식이 기대와 다르면 그 문제 하나를 알린다.
-
-    Given: configDirectory 또는 authMethod 가 다른 auth status
-    When: 점검하면
-    Then: 문제 1건, 그 항목 이름이 들어 있다
-    """
     claude = FakeClaude(auth=machine.auth_ok(**fields), stream=_stream(machine.init(), _result()))
 
     report = machine.probe(claude)
@@ -149,12 +127,6 @@ def test_auth_status_mismatch_is_reported(machine: Machine, fields: dict[str, An
     ],
 )
 def test_init_leak_is_reported(machine: Machine, fields: dict[str, Any], keyword: str) -> None:
-    """init 에 기대 밖의 도구 · MCP · 플러그인 · 자동 메모리 · 작업 폴더가 보이면 그 문제 하나를 알린다.
-
-    Given: 한 항목만 기대와 다른 init
-    When: 점검하면
-    Then: 문제 1건, 그 항목 이름이 들어 있다
-    """
     claude = FakeClaude(auth=machine.auth_ok(), stream=_stream(machine.init(**fields), _result()))
 
     report = machine.probe(claude)
@@ -164,12 +136,6 @@ def test_init_leak_is_reported(machine: Machine, fields: dict[str, Any], keyword
 
 
 def test_rejected_token_points_to_save_script(machine: Machine) -> None:
-    """토큰이 거부되면(401) 토큰 저장 스크립트를 안내하고, 메시지에 토큰 값이 없다.
-
-    Given: init 은 정상이고 응답이 401 인증 실패이며 그 글에 토큰이 되울려진 상태
-    When: 점검하면
-    Then: 문제 1건 — 토큰 거부 · scripts/save-claude-token.sh 안내, 토큰 값 없음
-    """
     rejected = _result(
         is_error=True, result=f"Failed to authenticate. API Error: 401 Invalid bearer token {FAKE_TOKEN}"
     )
@@ -183,12 +149,6 @@ def test_rejected_token_points_to_save_script(machine: Machine) -> None:
 
 
 def test_missing_init_is_reported(machine: Machine) -> None:
-    """경계: stream 에 init 도 결과도 없으면 둘 다 받지 못했다고 알린다.
-
-    Given: stdout 이 빈 호출
-    When: 점검하면
-    Then: init 을 받지 못함 · 결과를 받지 못함
-    """
     claude = FakeClaude(auth=machine.auth_ok(), stream=RunOutput(returncode=1, stdout="", stderr="boom"))
 
     report = machine.probe(claude)
@@ -198,12 +158,6 @@ def test_missing_init_is_reported(machine: Machine) -> None:
 
 
 def test_unusable_key_file_stops_before_running(machine: Machine) -> None:
-    """키 파일이 없으면 claude 를 실행하지 않고 그 문제만 알린다.
-
-    Given: 키 파일이 없는 상태
-    When: 점검하면
-    Then: 문제 1건(키 파일), claude 미실행
-    """
     machine.agent.token_file.unlink()
     claude = FakeClaude(auth=machine.auth_ok(), stream=_stream(machine.init(), _result()))
 
@@ -215,12 +169,6 @@ def test_unusable_key_file_stops_before_running(machine: Machine) -> None:
 
 
 def test_api_key_in_environment_stops_before_running(machine: Machine) -> None:
-    """ANTHROPIC_API_KEY 가 있으면 claude 를 실행하기 전에 거부한다.
-
-    Given: 빈 ANTHROPIC_API_KEY 가 든 환경
-    When: 점검하면
-    Then: BillingGuardError, claude 미실행
-    """
     claude = FakeClaude(auth=machine.auth_ok(), stream=_stream(machine.init(), _result()))
 
     with pytest.raises(BillingGuardError):
@@ -230,12 +178,6 @@ def test_api_key_in_environment_stops_before_running(machine: Machine) -> None:
 
 
 def test_problem_messages_are_masked(machine: Machine) -> None:
-    """응답 글이 문제 메시지에 실려도 토큰 값은 가려진다.
-
-    Given: 응답 글에 토큰이 되울려진 auth 외 실패(other)
-    When: 점검하면
-    Then: 문제 1건, 응답 글은 실리되 토큰 값은 없다
-    """
     failed = _result(is_error=True, result=f"something went wrong {FAKE_TOKEN}")
     claude = FakeClaude(auth=machine.auth_ok(), stream=_stream(machine.init(), failed, returncode=1))
 

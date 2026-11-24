@@ -1,5 +1,3 @@
-"""단계 호출 기록 — 호출마다 agent_calls 한 행 · 원문 파일 · 한도 사용률이 남는다."""
-
 import json
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -78,13 +76,6 @@ def _rate_limit_event(five_hour: float, seven_day: float) -> dict[str, Any]:
 def test_call_records_row_raw_file_and_rate_limit(
     agent: AgentConfig, connection: sqlite3.Connection, tmp_path: Path
 ) -> None:
-    """호출 하나에 agent_calls 한 행 — 원문은 부른 쪽이 정한 폴더에, 경로는 runs/ 기준, 사용률도 함께.
-
-    Given: 사용률 이벤트(5시간 0.21 · 7일 0.44)와 정상 결과가 오는 stream-json, 글 폴더의 raw/ 를 원문 폴더로
-    When: 단계를 부르면
-    Then: 응답 모델 · 세션 ID 를 돌려주고, 행에 글 ID, RAW_PATH 가 runs/ 기준 상대 경로로 그 폴더 안,
-          사용률 두 칸이 이벤트 값
-    """
     runs_dir = tmp_path / "runs"
     raw_dir = runs_dir / "20261118-0010-test" / "post-01-k7" / "raw"
     stdout = _stream(
@@ -110,12 +101,6 @@ def test_call_records_row_raw_file_and_rate_limit(
 
 
 def test_missing_rate_limit_is_null(agent: AgentConfig, connection: sqlite3.Connection, tmp_path: Path) -> None:
-    """경계: 사용률 이벤트가 없으면 두 칸은 NULL — 0 으로 지어 넣지 않는다.
-
-    Given: 사용률 이벤트 없이 결과만 오는 응답
-    When: 단계를 부르면
-    Then: 사용률 두 칸이 NULL
-    """
     runs_dir = tmp_path / "runs"
     stdout = _stream({"type": "result", "is_error": False, "structured_output": {"ok": True}})
     caller = _caller(agent, connection, runs_dir, stdout)
@@ -129,12 +114,6 @@ def test_missing_rate_limit_is_null(agent: AgentConfig, connection: sqlite3.Conn
 def test_failed_call_is_recorded_then_raised(
     agent: AgentConfig, connection: sqlite3.Connection, tmp_path: Path
 ) -> None:
-    """실패한 호출도 행을 남긴 뒤 AgentStepError 로 올린다 — 쓴 양과 갈래를 잃지 않게.
-
-    Given: 사용률 이벤트 뒤 사용 한도 실패가 오는 응답
-    When: 단계를 부르면
-    Then: AgentStepError(limit) 이고, 행의 FAILURE_KIND 는 limit · 사용률은 이벤트 값
-    """
     runs_dir = tmp_path / "runs"
     stdout = _stream(
         _rate_limit_event(0.97, 0.6),
@@ -153,12 +132,6 @@ def test_failed_call_is_recorded_then_raised(
 def test_raw_dir_outside_runs_is_refused_before_calling(
     agent: AgentConfig, connection: sqlite3.Connection, tmp_path: Path
 ) -> None:
-    """원문 폴더가 runs/ 밖이면 claude 를 부르기 전에 거부한다 — 부른 뒤에 알면 쓴 양의 기록을 잃는다.
-
-    Given: runs/ 밖의 원문 폴더
-    When: 단계를 부르면
-    Then: ValueError, claude 는 한 번도 실행되지 않았고 원문 파일도 없다
-    """
     runs_dir = tmp_path / "runs"
     launched: list[Sequence[str]] = []
 

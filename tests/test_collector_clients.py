@@ -1,5 +1,3 @@
-"""API 클라이언트 4종 — 녹화한 실제 응답(2026-11-18)으로 요청 모양 · 해석 · 실패 갈래를 고정한다."""
-
 import base64
 import hashlib
 import hmac
@@ -85,16 +83,7 @@ def _searchad(handler: Handler, sleeps: list[float], monotonic: Callable[[], flo
     )
 
 
-# ---------------------------------------------------------------- 검색광고
-
-
 def test_signature_signs_timestamp_method_uri() -> None:
-    """서명은 공식 가이드의 「타임스탬프.메서드.URI」를 비밀키로 HMAC-SHA256 한 Base64 다.
-
-    Given: 가이드 예시 문자열 `1457082455307.GET./ncc/campaigns`
-    When: 서명하면
-    Then: 그 문자열의 HMAC-SHA256 Base64 와 같다
-    """
     expected = base64.b64encode(
         hmac.new(b"secret", b"1457082455307.GET./ncc/campaigns", hashlib.sha256).digest()
     ).decode()
@@ -107,22 +96,10 @@ def test_signature_signs_timestamp_method_uri() -> None:
     [(30300, 30300), ("1,250", 1250), ("< 10", None), ("<10", None), (None, None), (True, None)],
 )
 def test_parse_count_keeps_exact_numbers_only(value: object, expected: int | None) -> None:
-    """월간 검색수는 정확한 숫자만 숫자로 — '< 10' 같은 값은 지어내지 않고 None.
-
-    Given: 정수 · 쉼표 숫자 · '< 10' · '<10' · None · bool
-    When: 해석하면
-    Then: 숫자만 int, 나머지 None
-    """
     assert parse_count(value) == expected
 
 
 def test_keyword_stats_sends_compact_hints_with_signed_headers() -> None:
-    """힌트는 공백을 빼고 보낸다(공백이면 HTTP 400 실측). 헤더에 서명이 들어간다.
-
-    Given: 힌트 「청년 지원」 · 「월세 지원」
-    When: 조회하면
-    Then: hintKeywords=청년지원,월세지원, X-Signature 는 타임스탬프 · GET · /keywordstool 서명
-    """
     handler, sent = _replies(httpx.Response(200, text=_fixture("searchad-keywordstool.json")))
 
     _searchad(handler, []).keyword_stats(["청년 지원", "월세 지원"])
@@ -133,13 +110,7 @@ def test_keyword_stats_sends_compact_hints_with_signed_headers() -> None:
     assert request.headers["X-Signature"] == signature("1457082455307", "GET", "/keywordstool", AD_SECRET)
 
 
-def test_keyword_stats_parse_recorded_response() -> None:
-    """녹화 응답: 정수 월간 검색수, '< 10' 은 None, 경쟁 정도는 한글 원문 그대로.
-
-    Given: 「연말정산」 녹화 응답 (11행)
-    When: 해석하면
-    Then: 연말정산 30300 / 21200 / 높음, 연말정산양식 PC 는 None 이고 volume 은 모바일 10
-    """
+def test_keyword_stats_keep_competition_text_and_read_under_ten_as_none() -> None:
     handler, _ = _replies(httpx.Response(200, text=_fixture("searchad-keywordstool.json")))
 
     stats = {stat.keyword: stat for stat in _searchad(handler, []).keyword_stats(["연말정산"])}
@@ -153,12 +124,6 @@ def test_keyword_stats_parse_recorded_response() -> None:
 
 @pytest.mark.parametrize("hints", [[], ["a", "b", "c", "d", "e", "f"], ["연말정산", "  "]])
 def test_keyword_stats_rejects_bad_hint_lists(hints: list[str]) -> None:
-    """힌트는 1 ~ 5개, 공백뿐인 힌트는 안 된다 (공식 스펙 「up to 5 keywords」).
-
-    Given: 0개 · 6개 · 공백 힌트
-    When: 조회하면
-    Then: ValueError (요청 없음)
-    """
     handler, sent = _replies()
 
     with pytest.raises(ValueError, match="힌트"):
@@ -168,12 +133,6 @@ def test_keyword_stats_rejects_bad_hint_lists(hints: list[str]) -> None:
 
 
 def test_keyword_stats_waits_and_retries_once_on_429() -> None:
-    """429 를 받으면 설정한 만큼 쉬고 1번만 다시 보낸다 (검색광고 API 공지 2020-12-18).
-
-    Given: 429 다음 200, 재시도 대기 60초
-    When: 조회하면
-    Then: 성공, 60초 쉼, 요청 2번
-    """
     handler, sent = _replies(httpx.Response(429), httpx.Response(200, text=_fixture("searchad-under-ten.json")))
     sleeps: list[float] = []
 
@@ -185,13 +144,7 @@ def test_keyword_stats_waits_and_retries_once_on_429() -> None:
 
 
 @pytest.mark.parametrize(("statuses", "kind"), [((429, 429), FailureKind.LIMIT), ((403,), FailureKind.AUTH)])
-def test_keyword_stats_failure_kinds(statuses: tuple[int, ...], kind: FailureKind) -> None:
-    """429 가 두 번이면 limit, 403 이면 auth 로 멈춘다.
-
-    Given: 429 · 429 또는 403
-    When: 조회하면
-    Then: 그 갈래의 CollectorError
-    """
+def test_keyword_stats_429_twice_is_limit_and_403_is_auth(statuses: tuple[int, ...], kind: FailureKind) -> None:
     handler, _ = _replies(*(httpx.Response(status) for status in statuses))
 
     with pytest.raises(CollectorError) as excinfo:
@@ -201,12 +154,6 @@ def test_keyword_stats_failure_kinds(statuses: tuple[int, ...], kind: FailureKin
 
 
 def test_keyword_stats_keeps_interval_between_calls() -> None:
-    """연속 호출 사이에 설정 간격을 지킨다 — 0.2초 뒤 다시 부르면 0.8초 쉰다.
-
-    Given: 간격 1초, 첫 호출 끝 0.0초 · 둘째 호출 시작 0.2초
-    When: 두 번 조회하면
-    Then: 0.8초 한 번 쉼
-    """
     ticks = iter([0.0, 0.2, 1.0])
     handler, _ = _replies(*(httpx.Response(200, text=_fixture("searchad-under-ten.json")) for _ in range(2)))
     sleeps: list[float] = []
@@ -218,20 +165,11 @@ def test_keyword_stats_keeps_interval_between_calls() -> None:
     assert sleeps == [pytest.approx(0.8)]
 
 
-# ---------------------------------------------------------------- 네이버 검색 · 데이터랩 (API HUB)
-
-
 def _hub_auth() -> ApiHubAuth:
     return ApiHubAuth(SecretStr(HUB_ID), SecretStr(HUB_SECRET))
 
 
 def test_blog_total_reads_total_with_hub_headers() -> None:
-    """블로그 문서 수는 응답의 total 이고, API HUB 인증 헤더로 1건만 요청한다.
-
-    Given: 「기준금리」 녹화 응답 (total 5297811)
-    When: 문서 수를 조회하면
-    Then: 5297811, display=1, X-NCP-APIGW 헤더
-    """
     handler, sent = _replies(httpx.Response(200, text=_fixture("search-blog.json")))
 
     total = NaverSearchClient(_caller(handler), _hub_auth()).blog_total("기준금리")
@@ -244,12 +182,6 @@ def test_blog_total_reads_total_with_hub_headers() -> None:
 
 
 def test_news_titles_are_cleaned_and_sorted_by_date() -> None:
-    """뉴스는 최신순으로 받고, 제목의 <b> 태그 · &quot; 엔티티를 푼다.
-
-    Given: 「한국은행 발표」 녹화 응답 (3건, 첫 제목에 &quot;)
-    When: 뉴스를 받으면
-    Then: 3건, sort=date, 첫 제목에 태그 · 엔티티 없음
-    """
     handler, sent = _replies(httpx.Response(200, text=_fixture("search-news.json")))
 
     items = NaverSearchClient(_caller(handler), _hub_auth()).news("한국은행 발표", 3)
@@ -262,12 +194,6 @@ def test_news_titles_are_cleaned_and_sorted_by_date() -> None:
 
 
 def test_hub_401_is_auth_failure() -> None:
-    """API HUB 인증 실패(401, 녹화 응답)는 auth 로 멈춘다.
-
-    Given: 잘못된 키로 받은 401 응답
-    When: 문서 수를 조회하면
-    Then: CollectorError(auth)
-    """
     handler, _ = _replies(httpx.Response(401, text=_fixture("apihub-401.json")))
 
     with pytest.raises(CollectorError) as excinfo:
@@ -277,12 +203,6 @@ def test_hub_401_is_auth_failure() -> None:
 
 
 def test_datalab_sends_one_keyword_per_group_and_parses_daily() -> None:
-    """데이터랩은 그룹마다 키워드 하나 · 일간으로 요청하고, 키워드마다 {날짜: 비율} 을 돌려준다.
-
-    Given: 기준금리 · 환율 28일 녹화 응답
-    When: 일간 비율을 받으면
-    Then: 요청 그룹 2개(각 키워드 1개, timeUnit=date), 각 28일, 기준금리 10-21 은 0.45171
-    """
     handler, sent = _replies(httpx.Response(200, text=_fixture("datalab-search.json")))
 
     ratios = DatalabClient(_caller(handler), _hub_auth()).daily_ratios(
@@ -300,12 +220,6 @@ def test_datalab_sends_one_keyword_per_group_and_parses_daily() -> None:
 
 
 def test_datalab_rejects_more_than_five_groups() -> None:
-    """한 요청은 5개 그룹까지다 (공식 문서 「최대 5개의 쌍」).
-
-    Given: 키워드 6개
-    When: 요청하면
-    Then: ValueError (요청 없음)
-    """
     handler, sent = _replies()
 
     with pytest.raises(ValueError, match="1 ~ 5"):
@@ -316,20 +230,11 @@ def test_datalab_rejects_more_than_five_groups() -> None:
     assert sent == []
 
 
-# ---------------------------------------------------------------- ECOS
-
-
 def _series(client: EcosClient) -> list[tuple[str, float, str | None]]:
     return client.series(stat_code="722Y001", item_code="0101000", cycle="M", start="202511", end="202610", max_rows=12)
 
 
 def test_ecos_key_goes_to_url_but_not_to_record() -> None:
-    """ECOS 키는 URL 경로에만 들어가고 호출 기록의 경로에는 없다.
-
-    Given: 기준금리 월별 녹화 응답
-    When: 시계열을 받으면
-    Then: 요청 URL 에 키, 기록 endpoint 에는 키 없음, 12개 점 (첫 점 202511 · 2.5 · 연%)
-    """
     handler, sent = _replies(httpx.Response(200, text=_fixture("ecos-statisticsearch.json")))
     log = MemoryCallLog()
 
@@ -342,12 +247,6 @@ def test_ecos_key_goes_to_url_but_not_to_record() -> None:
 
 
 def test_ecos_no_data_is_empty_not_error() -> None:
-    """경계: 해당 데이터가 없으면(INFO-200, 녹화 응답) 오류가 아니라 빈 목록이다.
-
-    Given: 2099년 기간의 녹화 응답
-    When: 시계열을 받으면
-    Then: []
-    """
     handler, _ = _replies(httpx.Response(200, text=_fixture("ecos-info-200.json")))
 
     assert _series(EcosClient(_caller(handler), SecretStr(ECOS_KEY))) == []
@@ -357,20 +256,13 @@ def test_ecos_no_data_is_empty_not_error() -> None:
     ("body", "kind"),
     [
         (_fixture("ecos-info-100.json"), FailureKind.AUTH),
-        # 개발 명세서 「에러-602 : 과도한 OpenAPI호출로 이용이 제한」 — 코드 꼴은 녹화한 INFO-200 과 같다고 봄
         (
             '{"RESULT": {"CODE": "ERROR-602", "MESSAGE": "과도한 OpenAPI호출로 이용이 제한되었습니다."}}',
             FailureKind.LIMIT,
         ),
     ],
 )
-def test_ecos_result_codes_in_http_200(body: str, kind: FailureKind) -> None:
-    """ECOS 는 오류도 HTTP 200 본문의 RESULT.CODE 로 준다 — 잘못된 키는 auth, 602 는 limit.
-
-    Given: INFO-100(녹화) · ERROR-602 본문
-    When: 시계열을 받으면
-    Then: 그 갈래의 CollectorError
-    """
+def test_ecos_error_code_in_a_200_body_is_auth_or_limit(body: str, kind: FailureKind) -> None:
     handler, _ = _replies(httpx.Response(200, text=body))
 
     with pytest.raises(CollectorError) as excinfo:
@@ -388,12 +280,6 @@ def test_ecos_result_codes_in_http_200(body: str, kind: FailureKind) -> None:
     ],
 )
 def test_ecos_row_without_period_is_other_failure(row: object) -> None:
-    """기간(TIME)을 읽을 수 없는 행이 하나라도 있으면 그 시리즈는 other 실패다 — 수집이 경고로 넘기는 오류로 끝난다.
-
-    Given: 정상 행 하나 뒤에 TIME 이 없는 행 · TIME 이 null 인 행 · dict 가 아닌 행
-    When: 시계열을 받으면
-    Then: CollectorError(other)
-    """
     good = {"TIME": "202609", "DATA_VALUE": "2.5", "UNIT_NAME": "연%"}
     body = json.dumps({"StatisticSearch": {"list_total_count": 2, "row": [good, row]}})
     handler, _ = _replies(httpx.Response(200, text=body))
@@ -405,12 +291,6 @@ def test_ecos_row_without_period_is_other_failure(row: object) -> None:
 
 
 def test_ecos_row_without_number_is_skipped() -> None:
-    """경계: 기간은 있고 값이 숫자가 아닌 행('-' · 빈 값)은 오류가 아니라 그 점만 뺀다 — 값을 지어내지 않는다.
-
-    Given: 정상 행, 값이 '-' 인 행, 값이 빈 행
-    When: 시계열을 받으면
-    Then: 정상 행 하나
-    """
     rows = [
         {"TIME": "202609", "DATA_VALUE": "2.5", "UNIT_NAME": "연%"},
         {"TIME": "202610", "DATA_VALUE": "-", "UNIT_NAME": "연%"},
@@ -438,10 +318,4 @@ def test_ecos_row_without_number_is_skipped() -> None:
 def test_period_range_counts_back_lookback_periods(
     cycle: EcosCycle, lookback: int, today: date, expected: tuple[str, str]
 ) -> None:
-    """기간은 오늘이 든 기간까지 lookback 개를 거슬러 센다 — 해 · 달 경계도 넘는다.
-
-    Given: 주기 · lookback · 오늘
-    When: 기간을 계산하면
-    Then: ECOS 표기의 (시작, 끝)
-    """
     assert period_range(cycle, lookback, today) == expected

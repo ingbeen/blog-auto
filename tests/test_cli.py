@@ -1,8 +1,3 @@
-"""`blog` 명령 — doctor 는 점검 결과대로 종료 코드를 내고, chrome login 은 전용 프로필 크롬을 연다.
-trends 는 DB 의 후보를 보여 주고, db export 는 파일을 쓰고, collect 는 빠진 키를 알려 주고,
-write 는 잘못된 옵션을 거부하고 결과(검토 · 사용량 · 임시저장)를 보여 주고,
-save 는 글 패키지 하나를 임시저장하고, style extract 는 잘못된 옵션을 거부한다."""
-
 import json
 import sqlite3
 from collections.abc import Callable
@@ -40,19 +35,12 @@ HOME_DIR_LINE = 'home_dir = "~/.blog-auto"'
 
 @pytest.fixture
 def settings(write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
-    # 잠금 파일(home_dir/run.lock)이 실제 ~/.blog-auto 에 생기지 않게
     loaded = load_settings(write_config({HOME_DIR_LINE: f'home_dir = "{tmp_path}"'}), tmp_path / ".env")
     monkeypatch.setattr(cli, "load_settings", lambda: loaded)
     return loaded
 
 
 def test_help_lists_doctor_command() -> None:
-    """`blog --help` 에 doctor 하위 명령이 보인다.
-
-    Given: blog 명령
-    When: --help 로 부르면
-    Then: 종료 코드 0, 출력에 doctor
-    """
     result = runner.invoke(cli.app, ["--help"])
 
     assert result.exit_code == 0
@@ -60,13 +48,9 @@ def test_help_lists_doctor_command() -> None:
 
 
 @pytest.mark.parametrize(("status", "exit_code"), [(Status.OK, 0), (Status.FAIL, 1), (Status.SKIPPED, 1)])
-def test_doctor_exit_code_follows_results(monkeypatch: pytest.MonkeyPatch, status: Status, exit_code: int) -> None:
-    """전부 정상일 때만 종료 코드 0 이다 — 건너뜀도 정상이 아니다.
-
-    Given: 점검 결과가 한 줄인 doctor
-    When: blog doctor 를 부르면
-    Then: 정상이면 0, 실패 · 건너뜀이면 1
-    """
+def test_doctor_exits_zero_only_when_every_check_is_ok(
+    monkeypatch: pytest.MonkeyPatch, status: Status, exit_code: int
+) -> None:
     monkeypatch.setattr(doctor, "run_checks", lambda **_: [CheckResult("설정", status, "내용")])
 
     result = runner.invoke(cli.app, ["doctor"])
@@ -75,12 +59,6 @@ def test_doctor_exit_code_follows_results(monkeypatch: pytest.MonkeyPatch, statu
 
 
 def test_doctor_prints_brackets_literally(monkeypatch: pytest.MonkeyPatch) -> None:
-    """내용의 대괄호(`[browser]`)가 rich 마크업으로 사라지지 않는다.
-
-    Given: 내용에 "[browser] chrome_path" 가 든 결과
-    When: blog doctor 를 부르면
-    Then: 출력에 그 글자가 그대로 있다
-    """
     detail = "config.toml 의 [browser] chrome_path 를 확인하세요"
     monkeypatch.setattr(doctor, "run_checks", lambda **_: [CheckResult("크롬", Status.FAIL, detail)])
 
@@ -90,12 +68,6 @@ def test_doctor_prints_brackets_literally(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_chrome_login_opens_profile(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
-    """`blog chrome login` 은 설정의 브라우저 값으로 로그인용 크롬을 한 번 연다.
-
-    Given: 예시 설정
-    When: blog chrome login 을 부르면
-    Then: 종료 코드 0, 설정의 [browser] 로 한 번 열림
-    """
     opened: list[BrowserConfig] = []
     monkeypatch.setattr(chrome, "open_for_login", opened.append)
 
@@ -106,13 +78,6 @@ def test_chrome_login_opens_profile(monkeypatch: pytest.MonkeyPatch, settings: S
 
 
 def test_chrome_login_reports_failure(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
-    """크롬을 열지 못하면 이유를 보여 주고 종료 코드 1 이다.
-
-    Given: 실행에 실패하는 크롬
-    When: blog chrome login 을 부르면
-    Then: 종료 코드 1, 출력에 이유
-    """
-
     def fail(_: BrowserConfig) -> None:
         raise chrome.ChromeError("크롬을 실행하지 못했습니다: [browser] chrome_path")
 
@@ -129,7 +94,6 @@ NOW = datetime(2026, 11, 18, 9, 0, tzinfo=KST)
 
 @pytest.fixture
 def db_settings(write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
-    """DB · 실행 폴더를 tmp_path 로 돌린 설정 — 실제 data/ 를 건드리지 않게. 오늘은 2026-11-18 로 고정."""
     config_file = write_config(
         {
             'data_dir = "data"': f'data_dir = "{tmp_path / "data"}"',
@@ -165,12 +129,6 @@ def db_settings(write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_trends_json_lists_latest_candidates(db_settings: Settings) -> None:
-    """`blog trends --json` 은 조건에 맞는 후보를 JSON 목록으로 낸다.
-
-    Given: 오늘 수집된 POLICY 후보 하나
-    When: blog trends --topic policy --json 을 부르면
-    Then: 종료 코드 0, 그 키워드 한 행
-    """
     result = runner.invoke(cli.app, ["trends", "--topic", "policy", "--json"])
 
     rows = json.loads(result.output)
@@ -178,13 +136,7 @@ def test_trends_json_lists_latest_candidates(db_settings: Settings) -> None:
     assert [(row["keyword"], row["monthly_pc"], row["score"]) for row in rows] == [("연말정산", None, 12.3)]
 
 
-def test_trends_table_shows_under_ten(db_settings: Settings) -> None:
-    """표에서 NULL 월간 검색수는 「< 10」으로 보인다.
-
-    Given: 월간 PC 검색수가 NULL 인 후보, 넓은 화면 (내용 확인용 — 좁으면 rich 가 칸을 줄임)
-    When: blog trends 를 부르면
-    Then: 출력에 < 10 과 키워드
-    """
+def test_trends_table_shows_null_monthly_searches_as_under_ten(db_settings: Settings) -> None:
     result = runner.invoke(cli.app, ["trends"], env={"COLUMNS": "200"})
 
     assert result.exit_code == 0
@@ -194,12 +146,6 @@ def test_trends_table_shows_under_ten(db_settings: Settings) -> None:
 
 @pytest.mark.parametrize("args", [["trends", "--topic", "sports"], ["trends", "--status", "DONE"]])
 def test_trends_rejects_unknown_choices(db_settings: Settings, args: list[str]) -> None:
-    """모르는 주제 · 상태는 거부하고 고를 수 있는 값을 알려 준다.
-
-    Given: --topic sports 또는 --status DONE
-    When: 부르면
-    Then: 종료 코드 2, 출력에 「중 하나여야」
-    """
     result = runner.invoke(cli.app, args)
 
     assert result.exit_code == 2
@@ -207,12 +153,6 @@ def test_trends_rejects_unknown_choices(db_settings: Settings, args: list[str]) 
 
 
 def test_db_export_writes_csv(db_settings: Settings, tmp_path: Path) -> None:
-    """`blog db export` 는 지정한 경로에 CSV 를 쓰고 행 수를 알린다.
-
-    Given: keywords 1행
-    When: blog db export --table keywords --format csv --out <경로> 를 부르면
-    Then: 종료 코드 0, 파일이 BOM 으로 시작, 출력에 1행
-    """
     out = tmp_path / "keywords.csv"
 
     result = runner.invoke(cli.app, ["db", "export", "--table", "keywords", "--format", "csv", "--out", str(out)])
@@ -223,20 +163,11 @@ def test_db_export_writes_csv(db_settings: Settings, tmp_path: Path) -> None:
 
 
 def test_collect_reports_missing_keys(db_settings: Settings) -> None:
-    """키가 비면 `blog collect` 는 어느 키를 채울지 알려 주고 종료 코드 1 이다.
-
-    Given: .env 가 없는 설정
-    When: blog collect 를 부르면
-    Then: 종료 코드 1, 출력에 NAVER_CLIENT_ID 와 SETUP 안내
-    """
     result = runner.invoke(cli.app, ["collect"])
 
     assert result.exit_code == 1
     assert "NAVER_CLIENT_ID" in result.output
     assert "docs/SETUP.md" in result.output
-
-
-# ---------------------------------------------------------------- blog write
 
 
 @pytest.mark.parametrize(
@@ -252,12 +183,6 @@ def test_collect_reports_missing_keys(db_settings: Settings) -> None:
 def test_write_refuses_bad_options_before_running(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str], message: str
 ) -> None:
-    """잘못된 옵션은 실행 전에 거부한다 — 키워드 · 편수는 둘 중 하나, --format 은 --keyword 와 함께.
-
-    Given: 옵션을 하나씩 어긴 명령
-    When: blog write 를 부르면
-    Then: 종료 코드 2, 고칠 방법, 글 작성은 시작하지 않음
-    """
     monkeypatch.setattr(cli, "run_write", lambda *args, **kwargs: pytest.fail("실행되면 안 됨"))
 
     result = runner.invoke(cli.app, args)
@@ -267,13 +192,6 @@ def test_write_refuses_bad_options_before_running(
 
 
 def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """결과에 재작성에 넘긴 검토 수 · 단계별 사용량(사용률은 %)이 나오고 종료 코드는 실행 결과다.
-    검토 항목 자체는 사람에게 보이지 않는다.
-
-    Given: 검토 2건을 재작성에 넘겨 DRAFTED 인 실행 결과, 단계 호출 2번
-    When: blog write --keyword 근로장려금 --format policy --no-save
-    Then: 종료 코드 0, 요청이 그대로 넘어감, 출력에 「재작성에 넘긴 검토 2건」 · 「21% · 44%」
-    """
     post_dir = tmp_path / "runs" / "20261118-0900-abcd" / "post-01-k7"
     post_dir.mkdir(parents=True)
     post = PostOutcome(
@@ -315,12 +233,6 @@ def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.M
 
 
 def test_write_saves_unless_no_save(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """--no-save 를 빼면 다 쓴 뒤 임시저장하는 요청이 된다.
-
-    Given: 글 작성은 가짜로 바꿈
-    When: blog write --keyword 근로장려금 (--no-save 없이)
-    Then: 요청의 save 가 참, 결과 코드 그대로
-    """
     received: list[WriteRequest] = []
 
     def fake_run(settings: Settings, request: WriteRequest, **kwargs: object) -> WriteOutcome:
@@ -336,12 +248,6 @@ def test_write_saves_unless_no_save(settings: Settings, monkeypatch: pytest.Monk
 
 
 def test_save_prints_result_and_exit_code(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """blog save 는 저장 결과 · 화면 폴더를 보이고 결과대로 종료 코드를 낸다 — --confirm 이면 사람 확인을 넘긴다.
-
-    Given: 저장에 성공하는 가짜 run_save
-    When: blog save --post-dir <폴더> --confirm
-    Then: 종료 코드 0, 「임시저장」 · 화면 폴더 · 발행 안내, 확인 함수를 받음
-    """
     shots = tmp_path / "post" / "save" / "20261119-100000"
     report = SaveReport(outcomes=[SaveOutcome(tmp_path / "post", "근로장려금 정리", "SAVED", shots_dir=shots)])
     received: dict[str, object] = {}
@@ -363,12 +269,6 @@ def test_save_prints_result_and_exit_code(settings: Settings, monkeypatch: pytes
 
 
 def test_save_refused_package_shows_why(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """브라우저 전에 걸린 패키지면 그 까닭과 종료 코드 1 — --confirm 이 없으면 확인 함수도 없다.
-
-    Given: 패키지 검사에서 걸리는 가짜 run_save
-    When: blog save --post-dir <폴더>
-    Then: 종료 코드 1, 까닭이 출력에, 확인 함수 None
-    """
     received: dict[str, object] = {}
 
     def fake_run(settings: Settings, post_dir: Path, **kwargs: object) -> SaveCommandOutcome:
@@ -389,12 +289,6 @@ def test_save_refused_package_shows_why(settings: Settings, monkeypatch: pytest.
 def test_db_backup_does_not_migrate_before_copying(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """백업은 스키마를 올리지 않고 지금 상태 그대로 뜬다 — 「스키마를 올리기 전에 백업」이 되게.
-
-    Given: v1 · v2 마이그레이션만 돈 DB (키워드 한 행)
-    When: blog db backup --out 을 부르면
-    Then: 종료 코드 0, 원본과 사본 모두 user_version 2, 사본에 그 행
-    """
     db_file = tmp_path / "data" / "blog.db"
     db_file.parent.mkdir()
     old = sqlite3.connect(db_file, autocommit=True)
@@ -426,12 +320,6 @@ def test_db_backup_does_not_migrate_before_copying(
 def test_db_backup_of_missing_db_is_refused(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """경계: DB 파일이 없으면 빈 DB 를 만들어 백업하지 않고 알린다.
-
-    Given: 없는 DB 경로
-    When: blog db backup 을 부르면
-    Then: 종료 코드 1, DB 파일은 여전히 없음
-    """
     db_file = tmp_path / "data" / "blog.db"
     loaded = load_settings(write_config({'db_file = "data/blog.db"': f'db_file = "{db_file}"'}), tmp_path / ".env")
     monkeypatch.setattr(cli, "load_settings", lambda: loaded)
@@ -440,9 +328,6 @@ def test_db_backup_of_missing_db_is_refused(
 
     assert result.exit_code == 1
     assert not db_file.exists()
-
-
-# ---------------------------------------------------------------- blog style extract
 
 
 @pytest.mark.parametrize(
@@ -458,12 +343,6 @@ def test_db_backup_of_missing_db_is_refused(
 def test_style_extract_refuses_bad_options_before_running(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str]
 ) -> None:
-    """글을 고르는 길은 「--blog-id + --count」나 「--urls」 하나 — 어기면 브라우저를 띄우기 전에 거부한다.
-
-    Given: 옵션 조합을 어긴 명령
-    When: blog style extract 를 부르면
-    Then: 종료 코드 2, 고칠 방법, 추출은 시작하지 않음
-    """
     monkeypatch.setattr(cli, "run_extract", lambda *args, **kwargs: pytest.fail("실행되면 안 됨"))
 
     result = runner.invoke(cli.app, args)
@@ -472,16 +351,7 @@ def test_style_extract_refuses_bad_options_before_running(
     assert "--urls 만" in result.output
 
 
-# ---------------------------------------------------------------- blog run
-
-
 def test_run_refuses_unknown_trigger(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    """--trigger 는 manual · schedule 뿐 — 그 밖이면 실행 전에 거부한다.
-
-    Given: --trigger nightly
-    When: blog run
-    Then: 종료 코드 2, 고칠 방법, 실행하지 않음
-    """
     monkeypatch.setattr(cli, "run_pipeline", lambda *args, **kwargs: pytest.fail("실행되면 안 됨"))
 
     result = runner.invoke(cli.app, ["run", "--trigger", "nightly"])
@@ -502,12 +372,6 @@ def test_run_refuses_unknown_trigger(settings: Settings, monkeypatch: pytest.Mon
 def test_run_passes_request_and_exit_code(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str], expected: RunRequest
 ) -> None:
-    """옵션이 요청으로 그대로 넘어가고, 종료 코드는 실행 결과다. 시작을 거부하면 그 까닭을 보인다.
-
-    Given: 시작을 거부한 결과를 돌려주는 가짜 실행
-    When: blog run 을 옵션별로 부르면
-    Then: 받은 요청이 기대한 것, 종료 코드 1, 출력에 [시작 안 함] 과 까닭
-    """
     received: list[RunRequest] = []
 
     def fake_run(settings: Settings, request: RunRequest, **kwargs: object) -> RunOutcome:
@@ -523,9 +387,6 @@ def test_run_passes_request_and_exit_code(
     assert "[시작 안 함] 다른 blog 실행이 진행 중입니다" in result.output
 
 
-# ---------------------------------------------------------------- blog notify test
-
-
 class RecordingSender:
     def __init__(self) -> None:
         self.sent: list[tuple[str, bool]] = []
@@ -537,12 +398,6 @@ class RecordingSender:
 def test_notify_test_sends_one_message_silently_in_quiet_hours(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """시험 알림 한 통을 보내고, 지금이 무음인지와 그 까닭(날의 종류 · 구간)을 보인다.
-
-    Given: 평일 07:00 (무음 구간 00:00 ~ 08:00), 기록하는 가짜 보내는 쪽
-    When: blog notify test
-    Then: 종료 코드 0, 한 통 · 무음, 출력에 「무음 — 평일 무음 구간 00:00 ~ 08:00」
-    """
     sender = RecordingSender()
     monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
     monkeypatch.setattr(cli, "now_kst", lambda: datetime(2026, 11, 20, 7, 0, tzinfo=KST))
@@ -555,21 +410,12 @@ def test_notify_test_sends_one_message_silently_in_quiet_hours(
 
 
 def test_notify_test_with_notify_disabled_says_so(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    """알림을 껐으면 보내지 않고 그렇다고 알린다.
-
-    Given: 보내는 쪽이 없음(enabled = false)
-    When: blog notify test
-    Then: 종료 코드 1, 출력에 enabled = false
-    """
     monkeypatch.setattr(cli, "telegram_sender", lambda _: None)
 
     result = runner.invoke(cli.app, ["notify", "test"])
 
     assert result.exit_code == 1
     assert "enabled = false" in result.output
-
-
-# ---------------------------------------------------------------- blog schedule install
 
 
 @pytest.fixture
@@ -588,12 +434,6 @@ def schedule_paths_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Sc
 def test_schedule_install_shows_plist_and_needs_y(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, schedule_paths_in_tmp: SchedulePaths, answer: str
 ) -> None:
-    """plist 내용을 보여 주고 y 를 받아야 등록한다 — 입력이 없거나 y 가 아니면 쓰지도 등록하지도 않는다.
-
-    Given: 입력 없음 / n
-    When: blog schedule install
-    Then: 종료 코드 1, 출력에 plist 내용(Label · 00:30), 등록 안 함, plist 파일 없음
-    """
     monkeypatch.setattr(cli, "install_schedule", lambda *args, **kwargs: pytest.fail("등록되면 안 됨"))
 
     result = runner.invoke(cli.app, ["schedule", "install"], input=answer)
@@ -607,12 +447,6 @@ def test_schedule_install_shows_plist_and_needs_y(
 def test_schedule_install_with_y_installs_and_shows_status(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, schedule_paths_in_tmp: SchedulePaths
 ) -> None:
-    """y 를 받으면 등록하고 상태를 보인다 — 상태에 문제가 없으면 종료 코드 0.
-
-    Given: y 입력, 등록을 기록하는 가짜, 문제 없는 상태
-    When: blog schedule install
-    Then: 등록 한 번(보여 준 그 내용), 종료 코드 0, 출력에 「등록했습니다」 · 로드됨
-    """
     installed: list[bytes] = []
     monkeypatch.setattr(cli, "install_schedule", lambda content, *args, **kwargs: installed.append(content))
     healthy = ScheduleStatus(schedule_paths_in_tmp.plist, time(0, 30), True, {"state": "not running"}, "enabled")
@@ -626,11 +460,7 @@ def test_schedule_install_with_y_installs_and_shows_status(
     assert "지금 로드됨: 예" in result.output
 
 
-# ---------------------------------------------------------------- 사용 한도 · 계정
-
-
 def _accounts_settings(write_config: WriteConfig, tmp_path: Path, *names: str) -> Settings:
-    # 실제 키 폴더(~/.blog-auto/keys)를 건드리지 않게 tmp_path 에 계정 토큰 · 키 파일 링크를 꾸민다
     keys = tmp_path / "keys"
     (keys / "claude").mkdir(parents=True)
     for name in names:
@@ -656,13 +486,6 @@ REJECTED = RateLimit(
 def test_usage_shows_rates_reset_times_and_status(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], probed: list[str]
 ) -> None:
-    """`blog usage` 는 지금 계정(--all 이면 계정마다)의 5시간 · 7일 사용률 · 다시 차는 시각 · 상태를 보인다 —
-    호출이 거부돼 점검 문제가 있어도 사용률을 받았으면 정상 종료다.
-
-    Given: 계정 main(지금) · sub, 점검은 「응답 없음」 문제와 함께 7일 100% · 거부 사용률을 돌려줌
-    When: blog usage / blog usage --all
-    Then: 종료 코드 0, 「main (지금 계정)」 · 「7일 100% — 다시 참 11-23 04:00」 · 「막힘」, 잰 계정의 토큰 파일
-    """
     loaded = _accounts_settings(write_config, tmp_path, "main", "sub")
     monkeypatch.setattr(cli, "load_settings", lambda: loaded)
     seen: list[Path] = []
@@ -685,12 +508,6 @@ def test_usage_shows_rates_reset_times_and_status(
 def test_usage_without_rates_fails_with_the_problem(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """경계: 사용률을 받지 못하면(키 파일 문제 등) 점검 문제를 보이고 종료 코드 1.
-
-    Given: 점검이 사용률 없이 「키 파일이 비어 있습니다」를 돌려줌
-    When: blog usage
-    Then: 종료 코드 1, 출력에 그 문제
-    """
     loaded = _accounts_settings(write_config, tmp_path, "main")
     monkeypatch.setattr(cli, "load_settings", lambda: loaded)
     monkeypatch.setattr(

@@ -1,8 +1,3 @@
-"""`blog collect` 한 번 — 호출마다 원문 · 기록이 남고, 실행 기록이 닫히고, 비밀값은 어디에도 없다.
-
-예시 설정 그대로(주제 3 · 시드 키워드 22 · 뉴스 질의 6 · 지표 3)를 녹화 응답을 돌려주는 MockTransport 로 돌린다.
-"""
-
 import gzip
 import json
 from collections.abc import Callable, Iterable, Sequence
@@ -32,8 +27,6 @@ ENV = {
 
 
 class KeepAllAgent:
-    """뉴스 키워드는 고르지 않고, 검토는 모두 통과시키는 가짜 AI."""
-
     def pick_news_keywords(self, inputs: Sequence[NewsTopicInput], *, per_topic: int, today: date) -> NewsKeywordPick:
         return NewsKeywordPick(keywords=[])
 
@@ -55,7 +48,6 @@ def _respond(request: httpx.Request) -> httpx.Response:
     if path == "/search/v1/blog":
         return httpx.Response(200, text=(FIXTURES / "search-blog.json").read_text(encoding="utf-8"))
     if path == "/search-trend/v1/search":
-        # 요청한 그룹마다 녹화 응답의 첫 그룹 시계열을 돌려줌
         recorded = json.loads((FIXTURES / "datalab-search.json").read_text(encoding="utf-8"))
         groups = json.loads(request.content)["keywordGroups"]
         sample = recorded["results"][0]
@@ -82,12 +74,6 @@ def _settings(write_config: WriteConfig, tmp_path: Path, env: dict[str, str]) ->
 
 
 def test_every_call_is_recorded_with_raw_file_and_no_secret(write_config: WriteConfig, tmp_path: Path) -> None:
-    """호출 수 = api_calls 행 수 = raw 원문 파일 수이고, 실행 폴더 · 실행 기록 어디에도 비밀값이 없다.
-
-    Given: 예시 설정, 키 6개가 든 .env, 녹화 응답을 주는 MockTransport
-    When: 수집을 한 번 돌리면
-    Then: 종료 코드 0, runs 행이 COLLECT · 끝 시각 · 0 으로 닫힘, 세 개수가 같음, 비밀값 없음
-    """
     settings = _settings(write_config, tmp_path, ENV)
 
     outcome = run_collect(
@@ -117,12 +103,6 @@ def test_every_call_is_recorded_with_raw_file_and_no_secret(write_config: WriteC
 
 
 def test_missing_naver_keys_stop_before_any_call(write_config: WriteConfig, tmp_path: Path) -> None:
-    """후보에 필요한 키가 비면 아무것도 부르지 않고 어느 키인지 알려 준다.
-
-    Given: ECOS 키만 든 .env
-    When: 수집하면
-    Then: ConfigError 에 NAVER_CLIENT_ID · NAVER_AD_SECRET_KEY, DB 도 만들지 않음
-    """
     settings = _settings(write_config, tmp_path, {"ECOS_API_KEY": ENV["ECOS_API_KEY"]})
 
     with pytest.raises(ConfigError, match="NAVER_CLIENT_ID.*NAVER_AD_SECRET_KEY"):
@@ -132,12 +112,6 @@ def test_missing_naver_keys_stop_before_any_call(write_config: WriteConfig, tmp_
 
 
 def test_ai_review_verdicts_are_linked_to_the_run(write_config: WriteConfig, tmp_path: Path) -> None:
-    """AI 단계를 엮으면 검토 방식이 AI 이고, 판정 이력이 그 실행의 ID 로 남는다.
-
-    Given: 검토를 모두 통과시키는 AI
-    When: 수집을 한 번 돌리면
-    Then: 검토 방식 AI, keyword_reviews 의 RUN_ID 는 모두 이번 실행
-    """
     settings = _settings(write_config, tmp_path, ENV)
 
     outcome = run_collect(

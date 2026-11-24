@@ -1,6 +1,3 @@
-"""`blog write` 흐름 — 가짜 에이전트 · 가짜 그리는 쪽으로 선정 → 리서치 → 작성 → 검사 · 검증 → 재작성 → 조립과
-실패 갈래."""
-
 import contextlib
 import json
 import random
@@ -53,8 +50,6 @@ Response = BaseModel | AgentStepError
 
 @dataclass
 class FakeCaller:
-    """단계마다 정해 둔 응답을 차례로 돌려주고, 받은 단계 · 프롬프트 · 원문 폴더 · 글 ID 를 기록한다."""
-
     responses: dict[str, list[Response]]
     calls: list[tuple[str, str, Path, int | None]] = field(default_factory=list)
 
@@ -88,8 +83,6 @@ class FakeCaller:
 
 @dataclass
 class FakePainter:
-    """크롬 · matplotlib 대신 작은 PNG 표시만 쓰고, 무엇을 그렸는지 기록한다."""
-
     drawn: list[tuple[str, str]] = field(default_factory=list)
     closed: bool = False
 
@@ -113,8 +106,6 @@ class FakePainter:
 
 @dataclass
 class FakeDriver:
-    """전용 크롬 대신 — 저장할 때 그때까지 불린 에이전트 단계 수와 제목을 기록하고, 정한 대로 저장 · 실패한다."""
-
     caller: FakeCaller
     fail: bool = False
     opened: int = 0
@@ -134,9 +125,6 @@ class FakeDriver:
             raise SaveStop(FailureKind.OTHER, "저장 전 대조가 다릅니다", input_started=True)
         before_click(3)
         return DriverResult(declined=False, draft_count_before=3, draft_count_after=4, notes=())
-
-
-# ---------------------------------------------------------------- 응답 재료
 
 
 def _source(source_id: str, url: str) -> Source:
@@ -196,14 +184,11 @@ def _draft(
 
 BANNED_DRAFT = _draft("근로장려금은 일하는 가구를 돕는 제도예요. 직접 신청해 보니 최대 330만 원까지 받을 수 있어요.")
 PASS = FactCheck(findings=[], number_reviews=[], verdict="pass")
-# 한 줄이 가독성 상한(50자)을 넘는 문단
 LONG_LINE = "근로장려금은 일하는 가구를 돕는 제도이고 최대 330만 원까지 받을 수 있으며 정기 신청은 5월에 해요."
-# AI 마무리가 고친 원고 — 첫 문단만 다르다
 FINAL_DRAFT = _draft("근로장려금은 일하는 가구를 돕는 제도예요. 국세청 안내로는 최대 330만 원까지 받을 수 있어요.")
 
 
 def _final(draft: PostDraft, *decisions: tuple[str, str]) -> FinalDraft:
-    """AI 마무리 응답 — decisions 는 (id, verdict) 쌍."""
     made = [{"id": item_id, "verdict": verdict, "note": "메모"} for item_id, verdict in decisions]
     return FinalDraft.model_validate({**draft.model_dump(mode="json"), "decisions": made})
 
@@ -217,9 +202,6 @@ def _select(*ids: str, fmt: str = "policy") -> SelectResult:
     )
 
 
-# ---------------------------------------------------------------- 실행 준비
-
-
 @pytest.fixture
 def settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
     return _settings(write_config, tmp_path)
@@ -227,13 +209,11 @@ def settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def settings_three_rewrites(write_config: WriteConfig, tmp_path: Path) -> Settings:
-    # 운영 설정의 재작성 상한 — 테스트 설정은 1
     return _settings(write_config, tmp_path, {"max_rewrites = 1": "max_rewrites = 3"})
 
 
 @pytest.fixture
 def settings_two_samples(write_config: WriteConfig, tmp_path: Path) -> Settings:
-    # 운영 설정의 검사 회차마다 AI 검증 횟수 — 테스트 설정은 1
     return _settings(write_config, tmp_path, {"factcheck_samples = 1": "factcheck_samples = 2"})
 
 
@@ -262,7 +242,6 @@ def _settings(write_config: WriteConfig, tmp_path: Path, extra: dict[str, str] |
 
 @pytest.fixture(autouse=True)
 def reference_packs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    # 참고 샘플은 git 제외 로컬 파일 — 실제 style_packs/*/samples/ 를 읽지 않게
     packs = tmp_path / "packs"
     monkeypatch.setattr(command, "STYLE_PACKS_DIR", packs)
     return packs
@@ -314,17 +293,7 @@ def _keyword_status(db: sqlite3.Connection, keyword: str) -> tuple[str, str | No
     return row["STATUS"], row["STATUS_REASON"]
 
 
-# ---------------------------------------------------------------- 흐름
-
-
 def test_clean_draft_is_drafted_and_keyword_is_used(settings: Settings, db: sqlite3.Connection) -> None:
-    """검사 · 검증을 한 번에 통과한 글은 DRAFTED, 키워드는 USED, 실행 폴더에 단계별 결과가 남는다.
-
-    Given: 근로장려금을 고르는 선정, 정상 리서치, 깨끗한 초안, 통과 검증
-    When: blog write --pick 1
-    Then: 종료 코드 0, 호출은 선정 → 리서치 → 작성 → 검증, 글 단계 호출은 글 ID 와 글 폴더 raw/,
-          select.json · research.json · draft.json · gate.json
-    """
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
     )
@@ -344,12 +313,6 @@ def test_clean_draft_is_drafted_and_keyword_is_used(settings: Settings, db: sqli
 
 
 def test_banned_phrase_triggers_one_rewrite_with_the_reason(settings: Settings, db: sqlite3.Connection) -> None:
-    """금지 표현(경험 꾸며내기)이 든 초안은 재작성 1회로 가고, 재작성 프롬프트에 사유와 앞 초안이 실린다 (07 완료 기준).
-
-    Given: 첫 초안에 「신청해 보니」, 재작성은 깨끗한 초안, 검증은 두 번 다 통과
-    When: blog write --pick 1
-    Then: 호출은 … 작성 → 검증 → 재작성 → 검증, 재작성 프롬프트에 사유 · 걸린 글자 · 앞 초안, DRAFTED · 재작성 1
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -366,18 +329,12 @@ def test_banned_phrase_triggers_one_rewrite_with_the_reason(settings: Settings, 
     assert caller.steps() == ["SELECT", "RESEARCH", "WRITE", "FACTCHECK", "REWRITE", "FACTCHECK"]
     assert "1인칭 경험을 지어낸 표현" in rewrite_prompt
     assert "「신청해 보니」" in rewrite_prompt
-    assert "직접 신청해 보니" in rewrite_prompt  # 고칠 앞 초안
+    assert "직접 신청해 보니" in rewrite_prompt
     assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 1)
     assert (outcome.posts[0].post_dir / "draft-rewrite-1.json").is_file()
 
 
 def test_sentence_copied_from_reference_sample_triggers_rewrite(settings: Settings, reference_packs: Path) -> None:
-    """참고 샘플(남의 글)의 문장을 그대로 옮긴 초안은 재작성으로 간다 — 사유에 샘플 이름과 겹친 조각.
-
-    Given: 참고 샘플 「ref1/1」에 첫 초안의 첫 문장이 있음, 재작성은 다른 문장
-    When: blog write --pick 1
-    Then: 재작성 프롬프트에 「ref1/1」과 겹친 조각, DRAFTED · 재작성 1
-    """
     directory = samples_dir(reference_packs, "ref1")
     directory.mkdir(parents=True)
     line = SampleLine(text="근로장려금은 일하는 가구를 돕는 제도예요.", align="center", visual_lines=1)
@@ -414,12 +371,6 @@ def test_sentence_copied_from_reference_sample_triggers_rewrite(settings: Settin
 
 
 def test_long_line_is_a_note_not_a_rewrite(settings: Settings) -> None:
-    """문단 한 줄이 상한(예시 설정 50자)을 넘으면 알림만 붙고 재작성으로 가지 않는다.
-
-    Given: 첫 문단이 한 줄 60자 넘는 초안, 검증 통과
-    When: blog write --pick 1
-    Then: 재작성 없이 DRAFTED, 알림에 「[가독성] 도입부」(첫 소제목 앞 문단)
-    """
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft(LONG_LINE)], "FACTCHECK": [PASS]}
     )
@@ -431,12 +382,6 @@ def test_long_line_is_a_note_not_a_rewrite(settings: Settings) -> None:
 
 
 def test_must_fix_from_factcheck_triggers_rewrite(settings: Settings) -> None:
-    """AI 검증의 must_fix 는 재작성 사유가 된다 — 기계 검사를 통과한 글이어도.
-
-    Given: 깨끗한 초안, 첫 검증에 must_fix 1건, 재작성 뒤 통과
-    When: blog write --pick 1
-    Then: 재작성 프롬프트에 「[검증 · overclaim]」과 고칠 방향
-    """
     finding = Finding(
         block_index=0, quote="최대 330만 원", kind="overclaim", severity="must_fix", reason="r", fix="기준 밝히기"
     )
@@ -464,13 +409,6 @@ def _review_finding(quote: str = "최대 330만 원") -> FactCheck:
 
 
 def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -> None:
-    """검토 항목(should_fix)은 재작성 사유가 된다 — 가독성 알림도 함께 넘긴다.
-
-    Given: 검사는 통과하지만 첫 검증에 검토 항목 1건, 첫 문단 한 줄이 상한을 넘는 초안, 재작성 뒤 검증 통과
-    When: blog write --pick 1
-    Then: 재작성 1번 — 프롬프트에 「[검증 · misleading] 블록 0」(재작성 AI 용 꼴)과 「[가독성]」,
-          DRAFTED, 재작성에 넘긴 검토 1건, 깨끗해져 AI 마무리 없음
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -493,16 +431,6 @@ def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -
 
 
 def test_review_items_left_after_the_last_rewrite_are_finalized_by_ai(settings: Settings) -> None:
-    """재작성 상한 뒤에도 남은 검토 항목은 사람에게 가지 않고 AI 마무리가 id 별로 판정해 최종본을 쓴다.
-
-    「끝내라」 지시는 마지막 재작성이 아니라 마무리에만 붙는다.
-
-    Given: 재작성 상한 1, 첫 검증 · 재작성 뒤 검증 모두 검토 항목 1건, 마무리는 고친 원고와 f1 fixed
-    When: blog write --pick 1
-    Then: 재작성 1번(「마무리」 지시 없음) 뒤 마무리 1번 — 그 프롬프트에 「마무리」 지시와
-          「[f1 · 검토 항목 · misleading]」, DRAFTED, 글 패키지는 마무리 원고, 고친 지적 1건,
-          gate.json 에 넘긴 지적과 판정
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -532,12 +460,6 @@ def test_review_items_left_after_the_last_rewrite_are_finalized_by_ai(settings: 
 def test_must_fix_left_after_the_last_rewrite_is_fixed_by_ai_finalize(
     settings: Settings, db: sqlite3.Connection
 ) -> None:
-    """재작성 상한 뒤에도 남은 반드시 고칠 것은 실패가 아니라 AI 마무리가 다듬어 고친다.
-
-    Given: 재작성 상한 1, 첫 검증 · 재작성 뒤 검증 모두 must_fix 1건, 마무리는 고친 원고
-    When: blog write --pick 1
-    Then: 마무리 프롬프트에 「[f1 · 반드시 고칠 것 · overclaim]」, DRAFTED, 키워드 USED
-    """
     must = FactCheck(
         findings=[
             Finding(block_index=0, quote="최대 330만 원", kind="overclaim", severity="must_fix", reason="r", fix="f")
@@ -564,13 +486,6 @@ def test_must_fix_left_after_the_last_rewrite_is_fixed_by_ai_finalize(
 
 
 def test_finalized_draft_failing_checks_is_fixed_again_only_for_those_reasons(settings: Settings) -> None:
-    """마무리 원고는 AI 검증 없이 자동 검사만 다시 보고, 걸리면 그 사유만 넘겨 다시 마무리한다.
-
-    Given: 남은 검토 1건, 첫 마무리는 금지 표현이 든 원고, 둘째 마무리는 깨끗한 원고
-    When: blog write --pick 1
-    Then: 마무리 2번 — 둘째 프롬프트에는 금지 표현 사유만(지적 id 없음), DRAFTED, 검증은 처음 두 회차뿐,
-          gate.json 마무리 기록 2회차(첫째에 자동 검사 사유), 고친 지적 수는 첫 마무리의 판정
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -596,13 +511,6 @@ def test_finalized_draft_failing_checks_is_fixed_again_only_for_those_reasons(se
 
 @pytest.mark.parametrize(("passed", "status"), [(True, "DRAFTED"), (False, "SKIPPED")], ids=["passing", "failing"])
 def test_finalize_call_failure_keeps_a_passing_draft(settings: Settings, passed: bool, status: str) -> None:
-    """마무리 호출이 실패하면(한도 · 인증이 아닌 이유) 검사를 통과한 원고는 버리지 않고 그대로 저장한다 —
-    반드시 고칠 것이 남은 원고는 다른 단계의 호출 실패와 같이 SKIPPED.
-
-    Given: 남은 지적이 검토 항목(passing) 또는 반드시 고칠 것(failing), 마무리는 other 로 재시도까지 모두 실패
-    When: blog write --pick 1
-    Then: passing 이면 DRAFTED · 패키지는 마무리 전 원고 · 알림에 「AI 마무리 호출 실패」, failing 이면 SKIPPED
-    """
     severity = "should_fix" if passed else "must_fix"
     finding = Finding(block_index=0, quote="최대 330만 원", kind="misleading", severity=severity, reason="r", fix="f")
     left = FactCheck(findings=[finding], number_reviews=[], verdict="pass" if passed else "fail")
@@ -628,12 +536,6 @@ def test_finalize_call_failure_keeps_a_passing_draft(settings: Settings, passed:
 
 
 def test_number_dismissed_before_finalize_stays_dismissed(settings: Settings) -> None:
-    """마무리 뒤에는 AI 숫자 판정을 다시 받지 않는다 — 앞 검증이 관용 표현으로 넘긴 숫자는 같은 문맥이면 이어받는다.
-
-    Given: 「24시간」(리서치에 없음 · 검증은 idiom)이 든 원고와 검토 항목 1건, 마무리는 그 문단을 그대로 둔 원고
-    When: blog write --pick 1
-    Then: 마무리 1번으로 DRAFTED — 「24」가 자동 검사 사유로 되살아나지 않는다
-    """
     draft = _draft("근로장려금은 24시간 언제든 신청할 수 있어요. 최대 330만 원까지 받을 수 있어요.")
     finding = Finding(block_index=0, quote="언제든", kind="misleading", severity="should_fix", reason="r", fix="f")
     idiom = NumberReview.model_validate({"id": "n1", "verdict": "idiom", "note": "메모"})
@@ -657,13 +559,6 @@ def test_number_dismissed_before_finalize_stays_dismissed(settings: Settings) ->
 
 
 def test_review_rewrite_that_fails_checks_goes_back_to_the_earlier_draft_and_finalizes(settings: Settings) -> None:
-    """검토 항목을 고친 재작성이 자동 검사에 걸리면 통과했던 앞 원고로 돌아가 그 원고를 마무리한다 — 멀쩡한 글을
-    버리지 않게. 사람에게 알리지 않고 gate.json 에만 남긴다.
-
-    Given: 첫 원고는 검사 통과 · 검토 항목 1건, 재작성은 금지 표현이 든 원고, 마무리는 고친 원고
-    When: blog write --pick 1
-    Then: DRAFTED, 마무리에 넘긴 원고는 첫 원고(금지 표현 없음), gate.json 에 앞 원고로 돌아감, 알림 없음
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -687,12 +582,6 @@ def test_review_rewrite_that_fails_checks_goes_back_to_the_earlier_draft_and_fin
 
 
 def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> None:
-    """첫 원고가 자동 검사에 걸려 재작성할 때 검토 항목도 함께 넘긴다 — 재작성은 그 한 번뿐이다.
-
-    Given: 첫 원고에 금지 표현과 검토 항목 1건, 재작성은 깨끗하지만 검토 항목 1건이 또 나옴, 마무리는 f1 을 그대로 둠
-    When: blog write --pick 1
-    Then: 재작성 프롬프트에 금지 표현 사유와 검토 항목, 재작성 1번만, DRAFTED, 그대로 둔 검토 1건
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -722,13 +611,6 @@ def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> N
 def test_reviews_are_rewritten_until_clean_up_to_three_times(
     settings_three_rewrites: Settings, factchecks: int, rewrites: int, finalized: bool
 ) -> None:
-    """검토 항목이 없어질 때까지 재작성한다 — 운영 상한 3번, 그래도 남으면 AI 마무리.
-
-    Given: 재작성 상한 3, 검증이 factchecks 번 연달아 검토 항목 1건을 내고 그다음은 통과
-    When: blog write --pick 1
-    Then: 재작성 rewrites 번(어느 재작성에도 「마무리」 지시 없음), 넘긴 검토는 회차를 합친 수,
-          마무리는 finalized 일 때만
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -751,13 +633,6 @@ def test_reviews_are_rewritten_until_clean_up_to_three_times(
 def test_still_failing_after_the_last_finalize_is_gate_failed_and_keyword_skipped(
     settings: Settings, db: sqlite3.Connection
 ) -> None:
-    """AI 마무리를 상한(테스트 설정 2번)까지 해도 자동 검사에 걸리면 GATE_FAILED, 키워드는 SKIPPED — 금지 표현이 든
-    글을 저장하지 않게. 폭주를 막는 상한이고 정상 흐름에서는 생기지 않는다.
-
-    Given: 첫 초안 · 재작성 · 두 번의 마무리 모두 금지 표현
-    When: blog write --pick 1
-    Then: GATE_FAILED, 실패 갈래 quality, 키워드 SKIPPED(사유 있음), 종료 코드 1, gate.json 에 두 회차 · 마무리 두 번
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -781,12 +656,6 @@ def test_still_failing_after_the_last_finalize_is_gate_failed_and_keyword_skippe
 
 
 def test_two_factchecks_per_round_are_merged(settings_two_samples: Settings) -> None:
-    """검사 회차마다 AI 검증을 설정 횟수만큼 돌려 지적을 합친다 — 한쪽만 찾은 지적도 재작성 사유.
-
-    Given: 검증 2번 설정, 첫 회차는 통과 · must_fix 1건, 재작성 뒤 회차는 둘 다 통과
-    When: blog write --pick 1
-    Then: 검증 4번, 재작성 1번(프롬프트에 「[검증 · overclaim]」), DRAFTED, gate.json 첫 회차에 응답 2개
-    """
     must = FactCheck(
         findings=[
             Finding(block_index=0, quote="최대 330만 원", kind="overclaim", severity="must_fix", reason="r", fix="f")
@@ -815,12 +684,6 @@ def test_two_factchecks_per_round_are_merged(settings_two_samples: Settings) -> 
 
 
 def test_one_failed_factcheck_is_covered_by_the_other(settings_two_samples: Settings) -> None:
-    """검증 한 번이 실패해도(한도 · 인증이 아닌 이유) 나머지 검증으로 판정한다 — 사람에게 경고하지 않고 gate.json 에만.
-
-    Given: 검증 2번 설정, 첫 검증은 other 로 재시도까지 모두 실패, 둘째 검증은 통과
-    When: blog write --pick 1
-    Then: DRAFTED, 알림에 「AI 검증 실패」 없음, gate.json 첫 회차에 실패 1건 · 응답 1개
-    """
     failure = AgentStepError("FACTCHECK", FailureKind.OTHER, "응답이 스키마와 맞지 않습니다")
     caller = FakeCaller(
         {
@@ -841,12 +704,6 @@ def test_one_failed_factcheck_is_covered_by_the_other(settings_two_samples: Sett
 
 
 def test_limit_stops_the_remaining_posts_and_keeps_keyword_new(settings: Settings, db: sqlite3.Connection) -> None:
-    """사용 한도에 닿으면 그 글은 SKIPPED, 남은 글은 시작하지 않고, 키워드는 키워드 탓이 아니라 NEW 그대로다.
-
-    Given: 두 편을 고른 선정, 첫 글 리서치에서 한도 실패
-    When: blog write --pick 2
-    Then: 글 1편(SKIPPED · limit), 시작 못 한 키워드 [자녀장려금], 두 키워드 모두 NEW, 종료 코드 1
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1", "c2")],
@@ -866,12 +723,6 @@ def test_limit_stops_the_remaining_posts_and_keeps_keyword_new(settings: Setting
 def test_written_posts_are_saved_after_writing_even_when_writing_stopped(
     settings: Settings, db: sqlite3.Connection
 ) -> None:
-    """임시저장은 글을 다 쓴 뒤 한 번에 — 쓰기가 한도로 멈춰도 이미 완성된 글은 저장한다.
-
-    Given: 두 편을 고른 선정, 첫 글은 통과, 둘째 글 리서치에서 한도 실패, 저장하는 실행
-    When: blog write --pick 2
-    Then: 브라우저는 모든 에이전트 호출이 끝난 뒤 한 번 열려 첫 글만 저장, posts SAVED, 둘째 글을 못 써 종료 코드 1
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1", "c2")],
@@ -894,12 +745,6 @@ def test_written_posts_are_saved_after_writing_even_when_writing_stopped(
 
 
 def test_save_failure_fails_the_run(settings: Settings, db: sqlite3.Connection) -> None:
-    """글은 썼지만 임시저장에 실패하면 종료 코드 1, 글은 SAVE_FAILED 로 남는다 (blog save 로 다시).
-
-    Given: 통과하는 글 한 편, 대조 불일치로 멈추는 드라이버
-    When: blog write --pick 1
-    Then: 저장 결과 FAILED, posts SAVE_FAILED, 종료 코드 1
-    """
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
     )
@@ -914,12 +759,6 @@ def test_save_failure_fails_the_run(settings: Settings, db: sqlite3.Connection) 
 
 
 def test_no_save_does_not_open_the_browser(settings: Settings) -> None:
-    """--no-save 면 브라우저를 열지 않고 저장 결과도 없다 — 글 패키지만으로 종료 코드 0.
-
-    Given: 통과하는 글 한 편, 저장하지 않는 실행
-    When: blog write --pick 1 --no-save
-    Then: 저장 결과 없음, 종료 코드 0 (브라우저를 열면 가짜가 실패시킴)
-    """
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
     )
@@ -931,12 +770,6 @@ def test_no_save_does_not_open_the_browser(settings: Settings) -> None:
 
 
 def test_other_failure_is_retried_up_to_the_setting(settings: Settings) -> None:
-    """기타 실패(other)는 설정 횟수까지 다시 부른다 — 예산 초과는 다시 불러도 같아 바로 실패.
-
-    Given: 리서치가 other 로 두 번 실패한 뒤 성공 (other_max_retries 2)
-    When: blog write --pick 1
-    Then: 리서치 호출 3번, DRAFTED
-    """
     other = AgentStepError("RESEARCH", FailureKind.OTHER, "응답이 스키마와 맞지 않습니다")
     caller = FakeCaller(
         {
@@ -954,12 +787,6 @@ def test_other_failure_is_retried_up_to_the_setting(settings: Settings) -> None:
 
 
 def test_budget_failure_is_not_retried_and_skips_keyword(settings: Settings, db: sqlite3.Connection) -> None:
-    """예산 초과는 다시 부르지 않고 그 글을 건너뛴다 — 같은 키워드가 또 폭주하지 않게 키워드도 SKIPPED.
-
-    Given: 리서치가 예산 초과
-    When: blog write --pick 1
-    Then: 리서치 호출 1번, SKIPPED · budget, 키워드 SKIPPED
-    """
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [AgentStepError("RESEARCH", FailureKind.BUDGET, "budget")]}
     )
@@ -972,12 +799,6 @@ def test_budget_failure_is_not_retried_and_skips_keyword(settings: Settings, db:
 
 
 def test_research_gate_failure_reruns_research_with_the_reasons(settings: Settings) -> None:
-    """리서치 검사에 걸리면 사유를 넣어 리서치를 다시 한다 — 두 번째가 통과하면 계속 쓴다.
-
-    Given: 첫 리서치는 검색어 1개, 두 번째는 정상
-    When: blog write --pick 1
-    Then: 두 번째 리서치 프롬프트에 「검색어」 사유, DRAFTED
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -996,12 +817,6 @@ def test_research_gate_failure_reruns_research_with_the_reasons(settings: Settin
 
 
 def test_dead_source_is_dropped_before_writing(settings: Settings) -> None:
-    """열리지 않는(404) 출처는 작성에 넘기기 전에 뺀다 — 출처가 모자라지 않으면 그대로 진행.
-
-    Given: 출처 4개 중 s4 가 404
-    When: blog write --pick 1
-    Then: research.json 에 s4 가 없고, 작성 프롬프트에도 s4 의 주소가 없다, gate.json 에 뺀 기록
-    """
     dead_url = "https://www.nts.go.kr/gone"
     caller = FakeCaller(
         {
@@ -1024,15 +839,6 @@ def test_dead_source_is_dropped_before_writing(settings: Settings) -> None:
 
 @pytest.mark.parametrize("verdict", ["idiom", "unsupported"])
 def test_flagged_number_goes_to_factcheck_and_only_idiom_passes(settings: Settings, verdict: str) -> None:
-    """리서치에 없는 숫자는 검증 AI 에 id 와 함께 넘어가고, 관용 표현 판정이면 넘어가며 근거 없음이면 재작성 ·
-    AI 마무리의 고칠 사유다 — 마무리는 판정 없이 고친다.
-
-    Given: 첫 문단에 「24시간」(리서치에 없음)이 든 초안 — 재작성도 같은 초안, 검증은 n1 을 두 번 같은 판정,
-           마무리는 그 숫자를 뺀 원고
-    When: blog write --pick 1
-    Then: 검증 프롬프트에 n1 · 「24」, idiom 이면 마무리 없이 DRAFTED(넘긴 숫자 기록),
-          unsupported 면 마무리 프롬프트에 「24」 사유 · DRAFTED
-    """
     draft = _draft("근로장려금은 24시간 언제든 신청할 수 있어요. 최대 330만 원까지 받을 수 있어요.")
     review = FactCheck(
         findings=[],
@@ -1063,12 +869,6 @@ def test_flagged_number_goes_to_factcheck_and_only_idiom_passes(settings: Settin
 
 
 def test_manual_keyword_new_to_db_is_added_with_the_fixed_format(settings: Settings, db: sqlite3.Connection) -> None:
-    """DB 에 없는 --keyword 는 선정이 고른 뒤 정한 형식으로 keywords 에 넣고, 글이 되면 USED.
-
-    Given: --keyword 청년도약계좌 --format finance, 선정이 c1 을 economy 로 돌려줌, 고지문이 있는 초안
-    When: blog write
-    Then: 선정 프롬프트에 형식 고정 지시, 키워드는 FINANCE · USED, 글 형식 FINANCE
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1", fmt="economy")],
@@ -1088,12 +888,6 @@ def test_manual_keyword_new_to_db_is_added_with_the_fixed_format(settings: Setti
 
 
 def test_manual_keyword_rejected_by_select_is_reported(settings: Settings, db: sqlite3.Connection) -> None:
-    """선정이 --keyword 를 주제 정책으로 고르지 않으면 글을 쓰지 않고 그 사유를 알린다 — DB 에도 넣지 않는다.
-
-    Given: --keyword 삼성전자주가, 선정이 policy 사유로 제외
-    When: blog write
-    Then: 글 없음, 오류에 사유 코드와 메모, 종료 코드 1, keywords 에 없음
-    """
     rejected = SelectResult.model_validate(
         {"selected": [], "rejected": [{"id": "c1", "reason": "policy", "note": "개별 종목"}]}
     )
@@ -1108,12 +902,6 @@ def test_manual_keyword_rejected_by_select_is_reported(settings: Settings, db: s
 
 
 def test_no_candidates_tells_to_collect_first(settings: Settings, db: sqlite3.Connection) -> None:
-    """경계: 볼 일수 안에 NEW 후보가 없으면 선정을 부르지 않고 수집하라고 알린다.
-
-    Given: 모든 키워드를 USED 로 바꾼 DB
-    When: blog write --pick 1
-    Then: 호출 없음, 오류에 「blog collect」
-    """
     db.execute("UPDATE keywords SET STATUS = 'USED'")
     caller = FakeCaller({})
 
@@ -1124,12 +912,6 @@ def test_no_candidates_tells_to_collect_first(settings: Settings, db: sqlite3.Co
 
 
 def test_run_row_and_log_are_finished(settings: Settings, db: sqlite3.Connection) -> None:
-    """실행은 runs 에 WRITE 로 남고 끝 시각 · 종료 코드 · 요약이 채워진다 — 끝이 없으면 중단된 실행.
-
-    Given: 정상 흐름
-    When: blog write --pick 1
-    Then: runs 의 COMMAND WRITE · EXIT_CODE 0 · 요약에 글 1편, run.jsonl 에 finish
-    """
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
     )
@@ -1144,9 +926,6 @@ def test_run_row_and_log_are_finished(settings: Settings, db: sqlite3.Connection
     assert json.loads(log_lines[-1])["event"] == "finish"
 
 
-# ---------------------------------------------------------------- 조립
-
-
 GOOD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540"><rect width="10" height="10"/></svg>'
 BAD_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 
@@ -1156,7 +935,6 @@ def _with_image(kind: str, spec: str) -> PostDraft:
     image = ImageBlock.model_validate(
         {"type": "image", "kind": kind, "spec": spec, "alt": "작성 쪽 설명", "caption": None}
     )
-    # 왼쪽 정렬 문단 바로 뒤 (블록 0 뒤 = 블록 1)
     return draft.model_copy(update={"blocks": [draft.blocks[0], image, *draft.blocks[1:]]})
 
 
@@ -1165,14 +943,6 @@ def _package(outcome: WriteOutcome) -> PostPackage:
 
 
 def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
-    """검사를 통과한 글은 post.json · 제목 카드가 생기고, 패키지에는 블록이 가리킨 출처만 담긴다.
-    미리보기는 만들지 않는다 — 사람은 에디터에서 본다.
-
-    Given: s1 · s2 만 가리키는 초안 (리서치 출처는 s1 · s2 · s3)
-    When: blog write --pick 1
-    Then: 패키지 출처 s1 · s2, 이미지에 title_card, 구성 변주 · 형식 · 검색 의도 · 썸네일 문구, 제목 카드에
-          썸네일 문구 · 카테고리 이름 꼬리표 · 「2026년 11월 기준」, preview.html 없음, 그리는 쪽은 닫힘
-    """
     painter = FakePainter()
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
@@ -1195,12 +965,6 @@ def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
 
 
 def test_emphasis_is_kept_in_package_and_dropped_ones_are_recorded(settings: Settings) -> None:
-    """맞는 강조 조각은 글 패키지에 남고, 맞지 않는 조각은 재작성 없이 빼고 gate.json 에 남긴다.
-
-    Given: 첫 문단에 본문에 있는 굵게 조각, 셋째 문단에 본문에 없는 강조색 조각
-    When: blog write --pick 1
-    Then: 재작성 없이 DRAFTED, 패키지 첫 문단에 굵게가 남고 셋째 문단은 비고, gate.json 의 emphasis_dropped 1개
-    """
     draft = _draft()
     blocks = list(draft.blocks)
     blocks[0] = blocks[0].model_copy(update={"emphasis": [Emphasis(text="330만 원", style="bold")]})
@@ -1227,12 +991,6 @@ def test_emphasis_is_kept_in_package_and_dropped_ones_are_recorded(settings: Set
 
 
 def test_illustration_is_drawn_with_its_own_alt(settings: Settings) -> None:
-    """일러스트 블록은 일러스트 단계가 그린 SVG 를 검사해 PNG 로 넣고, 대체 텍스트는 그림 쪽 설명으로 바꾼다.
-
-    Given: 블록 1 이 일러스트인 초안, 일러스트 단계는 정상 SVG 와 설명 「신청 3단계 그림」
-    When: blog write --pick 1
-    Then: 일러스트 호출 1번, 이미지 1 → block-1-illustration.png, 블록 1 의 대체 텍스트가 바뀜, SVG 원문이 남음
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -1264,12 +1022,6 @@ def test_illustration_is_drawn_with_its_own_alt(settings: Settings) -> None:
 def test_failed_illustration_block_is_omitted_and_reported(
     settings: Settings, responses: list[Response], reason: str
 ) -> None:
-    """일러스트는 선택이라 검사에 걸리거나 호출이 끝내 실패하면 그 블록만 빼고 조립한다 — 사람에게 알린다.
-
-    Given: 블록 1 이 일러스트인 초안, 일러스트 단계가 위험한 SVG 를 주거나 other 로 세 번 실패 (재시도 2)
-    When: blog write --pick 1
-    Then: DRAFTED, 패키지 블록은 하나 적고 이미지 블록이 없음, gate.json 에 사유
-    """
     caller = FakeCaller(
         {
             "SELECT": [_select("c1")],
@@ -1292,12 +1044,6 @@ def test_failed_illustration_block_is_omitted_and_reported(
 
 
 def test_chart_uses_collected_series(settings: Settings, db: sqlite3.Connection) -> None:
-    """차트는 수집한 ECOS 지표만 — 작성 프롬프트에 그 목록이 실리고, 고른 series_id 로 그린다.
-
-    Given: base_rate 지표 3개가 쌓인 DB, 블록 1 이 base_rate 차트인 초안
-    When: blog write --pick 1
-    Then: 작성 프롬프트에 base_rate, 그리는 쪽이 chart:base_rate, 이미지 1 → block-1-chart.png
-    """
     upsert_points(
         db, "base_rate", [("202608", 3.0, "연%"), ("202609", 3.0, "연%"), ("202610", 3.0, "연%")], NOW.isoformat()
     )
@@ -1319,12 +1065,6 @@ def test_chart_uses_collected_series(settings: Settings, db: sqlite3.Connection)
 
 
 def test_gate_failed_post_has_no_package(settings: Settings) -> None:
-    """검사에 끝내 걸린 글은 패키지를 만들지 않는다 — 임시저장 입력이 생기지 않게.
-
-    Given: 첫 초안 · 재작성 · 두 번의 마무리 모두 금지 표현
-    When: blog write --pick 1
-    Then: GATE_FAILED, post.json 없음, 그린 것 없음
-    """
     painter = FakePainter()
     caller = FakeCaller(
         {
@@ -1343,9 +1083,6 @@ def test_gate_failed_post_has_no_package(settings: Settings) -> None:
     assert outcome.posts[0].status == "GATE_FAILED"
     assert not (post_dir / "post.json").exists()
     assert painter.drawn == []
-
-
-# ---------------------------------------------------------------- 다시 쓰기 (blog rewrite)
 
 
 def _first_post(settings: Settings) -> Path:
@@ -1373,13 +1110,6 @@ def _rewrite(
 
 
 def test_rewrite_replays_select_and_research_and_leaves_out_the_original(settings: Settings) -> None:
-    """다시 쓰기는 선정 · 리서치를 부르지 않고 저장된 값으로 작성부터 한다 — 원래 글은 최근 글 대조에서 빠진다.
-
-    Given: 먼저 쓴 글(DRAFTED)의 글 폴더, 그 글과 똑같은 초안을 내는 작성 · 통과 검증
-    When: 그 글 폴더로 다시 쓰면
-    Then: 호출은 작성 → 검증뿐, 새 글은 재작성 없이 DRAFTED(원래 글과 같아도 유사도에 걸리지 않음),
-          키워드 · 검색 의도는 원래 글의 것
-    """
     source = load_rewrite_source(_first_post(settings), settings.paths.runs_dir)
     caller = FakeCaller({"WRITE": [_draft()], "FACTCHECK": [PASS]})
 
@@ -1392,12 +1122,6 @@ def test_rewrite_replays_select_and_research_and_leaves_out_the_original(setting
 
 
 def test_keep_draft_starts_from_the_saved_draft(settings: Settings) -> None:
-    """--keep-draft 는 저장된 원고에서 출발한다 — 선정 · 리서치 · 작성을 부르지 않고 검증부터.
-
-    Given: 먼저 쓴 글의 글 폴더, 검증 통과
-    When: 그 글 폴더로 원고를 둔 채 다시 쓰면
-    Then: 호출은 검증 하나뿐, 새 글 패키지의 블록 글자가 원래 글과 같다
-    """
     first = _first_post(settings)
     source = load_rewrite_source(first, settings.paths.runs_dir)
     caller = FakeCaller({"FACTCHECK": [PASS]})
@@ -1412,12 +1136,6 @@ def test_keep_draft_starts_from_the_saved_draft(settings: Settings) -> None:
 
 
 def test_rewrite_needs_the_saved_research(settings: Settings) -> None:
-    """경계: 리서치가 남지 않은 글 폴더는 다시 쓸 수 없다 — 무엇이 없는지 알린다.
-
-    Given: research.json 을 지운 글 폴더
-    When: 다시 쓸 글로 읽으면
-    Then: RewriteSourceError 에 research.json
-    """
     post_dir = _first_post(settings)
     (post_dir / "research.json").unlink()
 
@@ -1429,7 +1147,6 @@ LIMIT_ERROR = AgentStepError("FACTCHECK", FailureKind.LIMIT, "You've hit your se
 
 
 def _stopped_post(settings: Settings, responses: dict[str, list[Response]]) -> Path:
-    """선정 · 리서치 뒤 한도로 멈춘 글 — 조립 전이라 post.json 이 없다."""
     outcome = _run(settings, FakeCaller({"SELECT": [_select("c1")], "RESEARCH": [_research()], **responses}))
     post = outcome.posts[0]
     assert (post.status, post.failure) == ("SKIPPED", FailureKind.LIMIT)
@@ -1438,12 +1155,6 @@ def _stopped_post(settings: Settings, responses: dict[str, list[Response]]) -> P
 
 
 def test_rewrite_of_a_post_stopped_before_assembly_takes_the_topic_from_the_run_selection(settings: Settings) -> None:
-    """조립 전에 멈춘 글도 남은 리서치로 다시 쓴다 — 키워드 · 형식 · 검색 의도는 그 실행의 select.json 에서.
-
-    Given: 작성 뒤 첫 검증이 한도로 멈춘 글 폴더(post.json 없음)
-    When: 그 글 폴더로 다시 쓰면
-    Then: 호출은 작성 → 검증뿐, 새 글은 DRAFTED, 키워드 · 검색 의도는 원래 선정의 것
-    """
     source = load_rewrite_source(
         _stopped_post(settings, {"WRITE": [_draft()], "FACTCHECK": [LIMIT_ERROR]}), settings.paths.runs_dir
     )
@@ -1458,12 +1169,6 @@ def test_rewrite_of_a_post_stopped_before_assembly_takes_the_topic_from_the_run_
 
 
 def test_keep_draft_of_a_stopped_post_starts_from_its_last_draft(settings: Settings) -> None:
-    """조립 전에 멈춘 글의 --keep-draft 는 흐름이 남긴 마지막 원고에서 출발한다 — 첫 원고가 아니라 재작성본.
-
-    Given: 금지 표현 원고 → 재작성 1번 → 그 재작성본의 검증이 한도로 멈춘 글 폴더 (draft.json · draft-rewrite-1.json)
-    When: 그 글 폴더로 원고를 둔 채 다시 쓰면
-    Then: 호출은 검증 하나뿐, 새 글 패키지의 블록 글자가 재작성본과 같다
-    """
     post_dir = _stopped_post(
         settings, {"WRITE": [BANNED_DRAFT], "FACTCHECK": [PASS, LIMIT_ERROR], "REWRITE": [_draft()]}
     )
@@ -1479,12 +1184,6 @@ def test_keep_draft_of_a_stopped_post_starts_from_its_last_draft(settings: Setti
 
 
 def test_rewrite_of_a_stopped_post_refuses_a_folder_that_does_not_match_the_selection(settings: Settings) -> None:
-    """경계: 글 폴더 이름의 키워드 ID 가 그 번호의 선정과 다르면 다른 글의 선정을 쓰지 않고 거부한다.
-
-    Given: 조립 전에 멈춘 글 폴더의 이름을 다른 키워드 ID(k999)로 바꿈
-    When: 다시 쓸 글로 읽으면
-    Then: RewriteSourceError 에 select.json
-    """
     post_dir = _stopped_post(settings, {"WRITE": [_draft()], "FACTCHECK": [LIMIT_ERROR]})
     renamed = post_dir.rename(post_dir.with_name("post-01-k999"))
 
@@ -1493,12 +1192,6 @@ def test_rewrite_of_a_stopped_post_refuses_a_folder_that_does_not_match_the_sele
 
 
 def test_keep_draft_needs_a_draft(settings: Settings) -> None:
-    """경계: 작성 전에 멈춘 글은 원고가 없어 --keep-draft 로 다시 쓸 수 없다 — 실행 기록을 만들기 전에 거부한다.
-
-    Given: 리서치 뒤 작성이 한도로 멈춘 글 폴더 (research.json 만)
-    When: 원고를 둔 채 다시 쓰면
-    Then: RewriteSourceError 에 「원고」, 부른 단계 없음
-    """
     source = load_rewrite_source(
         _stopped_post(settings, {"WRITE": [AgentStepError("WRITE", FailureKind.LIMIT, "limit")]}),
         settings.paths.runs_dir,
@@ -1518,12 +1211,6 @@ def test_keep_draft_needs_a_draft(settings: Settings) -> None:
 def test_stopped_post_tells_what_is_left_to_resume_from(
     settings: Settings, stop_step: str, expected: str | None
 ) -> None:
-    """한도로 멈춘 글은 이어 쓸 자리를 알린다 — 검사를 통과한 리서치가 남았는지, 그 위에 원고까지 남았는지.
-
-    Given: 리서치 · 작성 · 검증 중 한 단계에서 한도로 멈추는 호출
-    When: 글을 쓰면
-    Then: 리서치에서 멈추면 None, 작성에서 멈추면 research, 검증에서 멈추면 draft
-    """
     responses: dict[str, list[Response]] = {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()]}
     responses[stop_step] = [AgentStepError(stop_step, FailureKind.LIMIT, "You've hit your session limit")]
 

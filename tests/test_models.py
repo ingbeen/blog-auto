@@ -1,5 +1,3 @@
-"""글 작성 모델 — CLI 가 받는 스키마 · 블록 유니온 · 독자가 읽는 글자."""
-
 from typing import Any
 
 import pytest
@@ -23,7 +21,6 @@ from blog_auto.models import (
     TableBlock,
 )
 
-# --json-schema 로 넘기는 응답 모델 (단계마다 하나)
 RESPONSE_MODELS: tuple[type[BaseModel], ...] = (SelectResult, Research, PostDraft, FactCheck, Illustration)
 
 
@@ -36,24 +33,12 @@ def _keys(value: Any) -> set[str]:
 
 
 def test_response_schemas_have_no_discriminator_keyword() -> None:
-    """응답 스키마 어디에도 discriminator 키워드가 없다 — CLI 가 strict mode 로 거부한다.
-
-    Given: 단계마다 --json-schema 로 넘기는 모델
-    When: JSON 스키마를 만들면
-    Then: 어느 깊이에도 "discriminator" 키가 없다
-    """
     offenders = [model.__name__ for model in RESPONSE_MODELS if "discriminator" in _keys(model.model_json_schema())]
 
     assert offenders == []
 
 
 def test_blocks_validate_into_their_own_type() -> None:
-    """블록은 type 값으로 한 갈래에만 맞는다 — 9종 모두.
-
-    Given: 9종 블록이 든 작성 응답 JSON
-    When: PostDraft 로 검증하면
-    Then: 블록마다 type 에 맞는 클래스
-    """
     blocks: list[dict[str, Any]] = [
         {"type": "paragraph", "text": "문단", "align": "left", "source_ids": [], "emphasis": []},
         {"type": "heading", "text": "소제목"},
@@ -117,12 +102,6 @@ PACKAGE: dict[str, Any] = {
 def test_newer_fields_are_required_and_old_shapes_are_refused(
     model: type[BaseModel], value: dict[str, Any], missing: str
 ) -> None:
-    """문단의 강조 · 인용구의 모양 · 패키지의 썸네일 문구는 스키마에서 필수이고, 그 칸이 없는 옛 모양은 읽지 않는다.
-
-    Given: 칸을 모두 갖춘 값(경계 — 읽힘)과 그 칸 하나를 뺀 값
-    When: 스키마의 필수 칸을 보고 각각 읽으면
-    Then: 필수 칸에 있고, 갖춘 값은 읽히고, 뺀 값은 ValidationError
-    """
     without = {key: item for key, item in value.items() if key != missing}
 
     assert missing in model.model_json_schema()["required"]
@@ -132,23 +111,11 @@ def test_newer_fields_are_required_and_old_shapes_are_refused(
 
 
 def test_draft_has_no_sources_but_package_does() -> None:
-    """작성 응답은 출처 목록을 옮겨 적지 않는다 — 블록은 리서치 출처 id 를 가리키고, 목록은 패키지에서 코드가 채운다.
-
-    Given: 작성 응답 모델 · 글 패키지 모델
-    When: 스키마의 속성을 보면
-    Then: PostDraft 에는 sources 가 없고 PostPackage 에는 있다
-    """
     assert "sources" not in PostDraft.model_json_schema()["properties"]
     assert "sources" in PostPackage.model_json_schema()["properties"]
 
 
 def test_old_package_table_with_render_still_loads() -> None:
-    """경계: 이미지 표를 지우기 전의 글 패키지 표에는 render 칸이 있다 — 그래도 읽혀 다시 저장할 수 있다.
-
-    Given: render = "native" 가 든 표 블록
-    When: 블록을 읽으면
-    Then: 표 블록이 되고 글자는 그대로
-    """
     table = TableBlock.model_validate(
         {"type": "table", "headers": ["a"], "rows": [["1"]], "caption": None, "render": "native", "source_ids": []}
     )
@@ -157,12 +124,6 @@ def test_old_package_table_with_render_still_loads() -> None:
 
 
 def test_text_lines_are_what_a_reader_sees() -> None:
-    """독자가 읽는 글자 — 줄마다 공백을 하나로, 빈 줄은 버림, 표는 머리행 · 칸 · 캡션, 이미지는 캡션만, 구분선은 없음.
-
-    Given: 빈 줄과 겹친 공백이 든 문단, 캡션 있는 표 · 이미지, 구분선
-    When: text_lines 를 보면
-    Then: 정리된 줄들
-    """
     paragraph = ParagraphBlock(type="paragraph", text="첫 줄\n\n  둘째   줄 ", align="left", source_ids=[], emphasis=[])
     table = TableBlock(type="table", headers=["항목", "값"], rows=[["금리", "3%"]], caption="기준", source_ids=[])
     image = ImageBlock(type="image", kind="illustration", spec="그릴 내용", alt="대체", caption=None)

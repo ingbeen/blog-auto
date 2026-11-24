@@ -1,5 +1,3 @@
-"""실행 폴더 — 폴더 이름은 ASCII, 단계 로그 · 호출 원문은 비밀값을 가린다."""
-
 import gzip
 import json
 from datetime import datetime
@@ -17,12 +15,6 @@ def _run_log(tmp_path: Path) -> RunLog:
 
 
 def test_run_key_is_ascii_timestamp_and_token() -> None:
-    """실행 폴더 이름은 `YYYYMMDD-HHMM-<토큰>` ASCII 다.
-
-    Given: 2026-11-18 00:05 KST, 토큰 a1b2
-    When: 실행 키를 만들면
-    Then: 20261118-0005-a1b2
-    """
     run_key = new_run_key(MOMENT, "a1b2")
 
     assert run_key == "20261118-0005-a1b2"
@@ -30,12 +22,6 @@ def test_run_key_is_ascii_timestamp_and_token() -> None:
 
 
 def test_event_line_is_json_with_secret_masked(tmp_path: Path) -> None:
-    """단계 로그는 한 줄 JSON 이고 비밀값은 가려진다.
-
-    Given: 비밀값이 든 메시지
-    When: event 를 남기면
-    Then: run.jsonl 한 줄, 비밀값 대신 ***
-    """
     run_log = _run_log(tmp_path)
 
     run_log.event("collect", "warning", message=f"key={SECRET}")
@@ -47,12 +33,6 @@ def test_event_line_is_json_with_secret_masked(tmp_path: Path) -> None:
 
 
 def test_raw_api_record_is_gzip_json_with_secret_masked(tmp_path: Path) -> None:
-    """호출 원문은 실행 폴더의 raw/api 아래 순번 붙은 gzip JSON 이고 비밀값은 가려진다.
-
-    Given: 본문에 비밀값이 든 기록 두 개
-    When: 차례로 저장하면
-    Then: 0001 · 0002 경로, 압축을 풀면 원래 구조이고 비밀값만 ***
-    """
     run_log = _run_log(tmp_path)
 
     first = run_log.save_raw_api("SEARCH", {"response": {"body": f"echo {SECRET}"}})

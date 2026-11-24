@@ -1,5 +1,3 @@
-"""선정 — 후보 풀은 주제마다 점수 상위, 응답은 id 로 다시 검사."""
-
 import sqlite3
 from collections.abc import Iterator
 from datetime import date
@@ -35,12 +33,6 @@ def _add(connection: sqlite3.Connection, keyword: str, topic: str, score: float,
 
 
 def test_pool_takes_top_per_topic_not_global_top(connection: sqlite3.Connection) -> None:
-    """후보 풀은 주제마다 점수 상위다 — 전체 점수순이면 환율 계열이 풀을 독차지한다.
-
-    Given: 경제 3개(점수 90 · 80 · 70), 정책 2개(점수 5 · 4), 재테크 1개(점수 3)
-    When: 주제마다 2개씩 풀을 만들면
-    Then: 경제 2 · 정책 2 · 재테크 1, id 는 c1 부터 차례로, 경제 70 은 빠짐
-    """
     for keyword, topic, score in [
         ("엔화환율", "ECONOMY", 90),
         ("환율계산기", "ECONOMY", 80),
@@ -64,12 +56,6 @@ def test_pool_takes_top_per_topic_not_global_top(connection: sqlite3.Connection)
 
 
 def test_pool_ignores_collections_older_than_the_window(connection: sqlite3.Connection) -> None:
-    """경계: 볼 일수 밖의 수집은 후보가 아니다 — 오늘 포함 7일이면 7일 전 것은 빠짐.
-
-    Given: 6일 전 수집 키워드와 7일 전 수집 키워드
-    When: 7일로 풀을 만들면
-    Then: 6일 전 것만
-    """
     _add(connection, "근로장려금", "POLICY", 5, day="2026-11-12")
     _add(connection, "연말정산", "POLICY", 9, day="2026-11-11")
 
@@ -102,12 +88,6 @@ def _accept(*selected: SelectedTopic, rejected: list[str] | None = None, **optio
 
 
 def test_unknown_and_duplicate_ids_are_dropped() -> None:
-    """입력에 없는 id 와 같은 후보를 두 번 고른 것은 버린다.
-
-    Given: c9(없는 id) · c3 · c3
-    When: 받아들이면
-    Then: c3 하나, 문제 2개
-    """
     picks, problems = _accept(_selected("c9"), _selected("c3"), _selected("c3"))
 
     assert picks == ["c3"]
@@ -115,12 +95,6 @@ def test_unknown_and_duplicate_ids_are_dropped() -> None:
 
 
 def test_id_in_both_lists_is_not_written() -> None:
-    """선정 · 제외에 같이 있으면 쓰지 않는 쪽이다 (주제 정책 「애매하면 쓰지 않는 쪽」).
-
-    Given: c3 를 고르면서 제외에도 넣은 응답
-    When: 받아들이면
-    Then: 고른 것 없음
-    """
     picks, problems = _accept(_selected("c3"), rejected=["c3"])
 
     assert picks == []
@@ -128,12 +102,6 @@ def test_id_in_both_lists_is_not_written() -> None:
 
 
 def test_similar_keyword_is_dropped_after_the_first() -> None:
-    """띄어쓰기를 빼고 한쪽이 다른 쪽을 품는 키워드(엔화환율 · 환율)는 하나만 쓴다 — 같은 지표 글 두 편 방지.
-
-    Given: c1 엔화환율 · c2 환율 · c3 주휴수당계산기
-    When: 받아들이면
-    Then: c1 · c3
-    """
     picks, problems = _accept(_selected("c1"), _selected("c2"), _selected("c3"))
 
     assert picks == ["c1", "c3"]
@@ -141,12 +109,6 @@ def test_similar_keyword_is_dropped_after_the_first() -> None:
 
 
 def test_extra_picks_beyond_count_are_dropped() -> None:
-    """경계: 고를 수를 넘는 것은 앞에서부터 개수만큼만.
-
-    Given: count 2 인데 c1 · c3 · c4 를 고른 응답
-    When: 받아들이면
-    Then: c1 · c3
-    """
     picks, problems = _accept(_selected("c1"), _selected("c3"), _selected("c4"), count=2)
 
     assert picks == ["c1", "c3"]
@@ -154,12 +116,6 @@ def test_extra_picks_beyond_count_are_dropped() -> None:
 
 
 def test_fixed_format_overrides_and_intent_is_trimmed() -> None:
-    """--format 으로 정한 형식이 응답과 다르면 정한 형식으로 바꾸고 알린다. 검색 의도의 앞뒤 공백은 뗀다.
-
-    Given: finance 로 고정했는데 c4 를 economy 로 고른 응답
-    When: 받아들이면
-    Then: 형식 finance, 검색 의도 「c4 의도」, 문제 1개
-    """
     result = SelectResult(selected=[_selected("c4", "economy")], rejected=[])
 
     picks, problems = accept_selection(result, CANDIDATES, count=1, fixed_format="finance")
@@ -169,10 +125,4 @@ def test_fixed_format_overrides_and_intent_is_trimmed() -> None:
 
 
 def test_reason_table_matches_the_response_codes() -> None:
-    """프롬프트의 사유 표와 응답 모델의 사유 코드가 같다 — 한쪽만 늘리면 모델이 모르는 코드를 낸다.
-
-    Given: 사유 표 · 응답 모델의 Literal
-    When: 비교하면
-    Then: 같은 집합
-    """
     assert set(SELECT_REJECT_REASONS) == set(get_args(SelectRejectReason))
