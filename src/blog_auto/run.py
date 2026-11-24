@@ -1,10 +1,3 @@
-"""`blog run` 한 번 — 사전 점검 · 잠금 · 주 1회 백업 · 수집 · 선정 · 글마다 작성 · 다 쓴 뒤 임시저장 · 요약 알림
-(DESIGN §7.9 · §9).
-
-수집 · 작성은 `blog collect` · `blog write` 와 같은 본문을 실행 기록(runs) 하나 · 실행 폴더 하나 안에서 부른다.
-수집이 실패해도 이전에 수집한 후보로 이어서 쓴다 — API 하나가 흔들린 날에도 그날 글을 지킨다 (D112).
-"""
-
 import random
 import sqlite3
 import time
@@ -51,15 +44,13 @@ SenderFactory = Callable[[Settings], Sender | None]
 
 @dataclass(frozen=True)
 class RunRequest:
-    count: int | None  # None 이면 설정의 daily_drafts
+    count: int | None
     save: bool
     trigger: Trigger
 
 
 @dataclass(frozen=True)
 class RunDeps:
-    """바깥과 닿는 것 — 테스트는 가짜로 바꾼다. 기본값이 실제 호출."""
-
     now: Callable[[], datetime] = now_kst
     sender_factory: SenderFactory = telegram_sender
     collect_transport: httpx.BaseTransport | None = None
@@ -77,7 +68,7 @@ class RunDeps:
 @dataclass
 class RunOutcome:
     exit_code: int
-    refused: str | None = None  # 시작하지 않은 까닭 — 실행 기록도 없다
+    refused: str | None = None
     run_key: str | None = None
     run_dir: Path | None = None
     collect: CollectReport | None = None
@@ -94,7 +85,6 @@ def run_pipeline(
     try:
         sender = used.sender_factory(settings)
     except NotifyError as exc:
-        # 알림을 켰는데 값이 없음 — 거부를 알릴 길도 없어 화면 · launchd 로그에만 남는다
         return RunOutcome(exit_code=1, refused=str(exc))
     count = settings.run.daily_drafts if request.count is None else request.count
     refusal = _preflight(settings, request, environ, count)
@@ -134,7 +124,6 @@ def _preflight(settings: Settings, request: RunRequest, environ: Mapping[str, st
 def _refuse(
     settings: Settings, request: RunRequest, sender: Sender | None, reason: str, now: Callable[[], datetime]
 ) -> RunOutcome:
-    # 예약 실행은 화면을 보는 사람이 없어 알린다. 수동 실행은 화면에 나온다
     notify_error = None
     if request.trigger == "SCHEDULE":
         notify_error = _notify(sender, settings, lambda: refusal_message(request.trigger, now(), reason), now)
@@ -172,7 +161,6 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                 transport=deps.link_transport,
                 now=now,
                 rng=deps.rng,
-                # 밤에는 사람이 창을 쓰지 않는다고 보고 켜 둔 전용 크롬을 끔 — 낮의 수동 실행은 멈춤 (D119)
                 chrome_quitter=deps.chrome_quitter if request.trigger == "SCHEDULE" else None,
             )
             outcome.write = write
@@ -222,7 +210,6 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
 def _weekly_backup(
     settings: Settings, connection: sqlite3.Connection, moment: datetime, run_log: RunLog, warnings: list[str]
 ) -> Path | None:
-    """설정한 요일의 첫 실행에서만 — 그날 백업 파일이 이미 있으면(수동 `blog db backup` 포함) 건너뛴다."""
     data_dir = settings.paths.data_dir
     if moment.isoweekday() != settings.run.backup_weekday or has_backup_on(data_dir, moment.date()):
         return None
@@ -258,12 +245,10 @@ def _collect(
         run_log.event("run", "collect_refused", error=str(exc))
         return CollectReport(stored=None, warnings=(), error=str(exc), urgent=True)
     except Exception as exc:
-        # 수집이 무엇으로 멈춰도 이전 후보로 쓴다 (D112) — 까닭은 알림 · 실행 로그에
         error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
         run_log.event("run", "collect_crashed", error=error)
         return CollectReport(stored=None, warnings=(), error=error, urgent=False)
     if summary is None:
-        # 돌려주는 오류는 API 인증 실패뿐이다 (collect_in_run)
         return CollectReport(stored=None, warnings=(), error=error, urgent=True)
     stored = sum(topic.stored for topic in summary.topics.values())
     return CollectReport(stored=stored, warnings=tuple(summary.warnings), error=error, urgent=error is not None)
@@ -272,10 +257,6 @@ def _collect(
 def _notify(
     sender: Sender | None, settings: Settings, build: Callable[[], str], now: Callable[[], datetime]
 ) -> str | None:
-    """보내지 못해도 실행 결과는 바꾸지 않는다 — 까닭을 돌려주면 실행 기록 · 화면에 남긴다.
-
-    문구도 여기서 만든다 — 실행을 닫는 finally 안이라, 문구를 만들다 죽으면 끝 기록이 남지 않는다.
-    """
     if sender is None:
         return None
     try:

@@ -1,11 +1,3 @@
-"""임시저장 — 글 패키지를 에디터에 쓰고 대조한 뒤 「저장」을 누르고 확인한다 (DESIGN §7.6 · §9, D100 ~ D105).
-
-브라우저에서 무엇이든 실패하면 남은 글을 멈춘다 — 실패한 탭을 두고 다음 글로 넘어가는 흐름은 실제 브라우저에서
-시험하지 않았고, 실패가 글 하나 탓인지 전체 탓인지 아직 모른다. 잃는 것은 하루 1편, 알림이 `blog save` 를 준다 (D109).
-「저장」을 누르기 직전에 누른 시각을 커밋해 하루 상한에 센다 (D103).
-확인은 글 수 +1 · 목록 항목 · 스크린샷까지 — 저장한 글을 불러와 다시 대조하지 않는다 (D104).
-"""
-
 import random
 import re
 import sqlite3
@@ -67,27 +59,26 @@ STICKERS_FILE = "stickers.json"
 SAVE_LABEL = "저장"
 RESUME_CANCEL = "취소"
 RESUME_CANCEL_SETTLE_SECONDS = 2
-LIST_CLOSE = "팝업닫기"  # 임시저장 목록 창의 닫기 — 스티커 패널(「팝업 닫기」)과 띄어쓰기가 다르다 (P7)
+LIST_CLOSE = "팝업닫기"
 SAVE_TIMEOUT_SECONDS = 20
 LIST_TIMEOUT_SECONDS = 10
 POLL_SECONDS = 0.5
 ENTRY_TIME_FORMAT = "%Y.%m.%d %H:%M"
 
 Result = Literal["SAVED", "FAILED", "DECLINED", "NOT_STARTED"]
-# 누르기 직전 사람 확인 (D105) — 요약을 받아 누를지 돌려준다
 Confirm = Callable[[str], bool]
 
 
 class TargetError(Exception):
-    """글 패키지를 저장할 수 없음 — 브라우저를 띄우기 전에 걸린다. 메시지를 사용자에게 그대로 보여 준다."""
+    pass
 
 
 @dataclass(frozen=True)
 class SaveTarget:
     post_dir: Path
     package: PostPackage
-    post_id: int | None  # posts 행 — DB 에 없는 패키지(손으로 만든 시험 패키지 등)면 None
-    stored_dir: str  # saves.POST_DIR — runs/ 안이면 runs/ 기준, 밖이면 절대 경로
+    post_id: int | None
+    stored_dir: str
     already_saved: bool
 
 
@@ -100,17 +91,14 @@ class SaveOutcome:
     reason: str | None = None
     shots_dir: Path | None = None
     notes: tuple[str, ...] = ()
-    # 「취소」 뒤에도 이어쓰기 팝업이 남음 — 사람이 정리하기 전에는 다음 실행도 멈춤 (알림의 「조치 필요」)
     blocks_next_run: bool = False
-    # 글 수 +1 을 본 뒤 확인하다 멈춤 — 다시 저장하면 임시저장 글이 둘이 될 수 있음
     maybe_saved: bool = False
 
 
 @dataclass
 class SaveReport:
     outcomes: list[SaveOutcome] = field(default_factory=list)
-    error: str | None = None  # 크롬을 띄우거나 닫지 못한 것처럼 글 하나에 속하지 않는 실패
-    # 사람이 켜 둔 전용 크롬을 끄고 저장함 (D119) — 그 창의 저장 안 한 수정은 사라졌을 수 있음
+    error: str | None = None
     closed_chrome: bool = False
 
     @property
@@ -119,8 +107,6 @@ class SaveReport:
 
 
 class SaveStop(Exception):
-    """이 글을 저장하지 못함 — 남은 글도 멈춘다. input_started 면 에디터에 저장 안 된 글이 남았다."""
-
     def __init__(
         self,
         kind: FailureKind,
@@ -146,8 +132,6 @@ class DriverResult:
 
 
 class PostDriver(Protocol):
-    """브라우저 쪽 — 실제는 전용 크롬, 테스트는 가짜."""
-
     def save(
         self,
         target: SaveTarget,
@@ -160,15 +144,10 @@ class PostDriver(Protocol):
 
 
 DriverFactory = Callable[[Settings], AbstractContextManager[PostDriver]]
-# 켜져 있는 전용 크롬을 끄고 그 프로세스 번호를 돌려줌 — 실제는 chrome.quit_running, 테스트는 가짜
 ChromeQuitter = Callable[[BrowserConfig], int]
 
 
-# ---------------------------------------------------------------- 브라우저 전 검사
-
-
 def load_target(post_dir: Path, *, runs_dir: Path, connection: sqlite3.Connection) -> SaveTarget:
-    """post.json · 이미지 파일 · 에디터에 넣을 수 있는 모양인지 — 하나라도 걸리면 TargetError."""
     post_file = post_dir / "post.json"
     try:
         package = PostPackage.model_validate_json(post_file.read_text(encoding="utf-8"))
@@ -213,9 +192,6 @@ def _missing_images(package: PostPackage, post_dir: Path) -> list[str]:
     return problems
 
 
-# ---------------------------------------------------------------- 여러 편 — 기록 · 상한 · 멈춤
-
-
 def save_posts(
     settings: Settings,
     connection: sqlite3.Connection,
@@ -228,7 +204,6 @@ def save_posts(
     now: Callable[[], datetime] = now_kst,
     chrome_quitter: ChromeQuitter | None = None,
 ) -> SaveReport:
-    """chrome_quitter — 사람이 켜 둔 전용 크롬을 끌 함수. 예약 실행만 넘기고, None 이면 켜져 있을 때 멈춘다 (D119)."""
     report = SaveReport()
     if not targets:
         return report
@@ -250,7 +225,6 @@ def save_posts(
                 if outcome.result != "SAVED":
                     break
     except (chrome.ChromeError, PlaywrightError) as exc:
-        # 크롬을 띄우거나 붙거나 닫지 못함 — 글 하나에 속하지 않는 실패
         report.error = str(exc)
         run_log.event("save", "browser_error", error=report.error)
     attempted = len(report.outcomes)
@@ -349,13 +323,11 @@ def _save_one(
             shots_dir=shots_dir,
             before_click=before_click,
             confirm=confirm,
-            # 지금 시도는 빼고 — 사람이 크롬을 닫은 직후 같은 분에 시작했을 수 있다
             own_resume=lambda moment: attempt_covers(connection, moment, exclude=save_id),
         )
     except SaveStop as stop:
         return fail(stop.kind, str(stop), stop.input_started, stop.blocks_next_run, stop.maybe_saved)
     except Exception as exc:
-        # 모르는 실패 — 에디터에 글이 남았는지 몰라 남았다고 본다 (사람이 확인하게)
         return fail(FailureKind.OTHER, f"{type(exc).__name__}: {exc}", True)
     except BaseException:
         finish_save(
@@ -405,12 +377,8 @@ def _relative(shots_dir: Path, target: SaveTarget) -> str:
     return shots_dir.relative_to(target.post_dir).as_posix()
 
 
-# ---------------------------------------------------------------- 전용 크롬
-
-
 @contextmanager
 def chrome_driver(settings: Settings) -> Iterator[PostDriver]:
-    """전용 크롬은 저장하는 동안만 띄운다 — 디버깅 포트가 열린 시간을 줄인다 (D102, DESIGN §7.6)."""
     with sync_playwright() as playwright, chrome.chrome_session(playwright, settings.browser) as browser:
         yield ChromeDriver(browser.contexts[0], settings, random.Random())
 
@@ -433,18 +401,15 @@ class ChromeDriver:
         package = target.package
         rules = self._settings.publisher
         blog = self._settings.blog
-        # 카테고리는 글쓰기 주소의 번호로 정하고 발행 창에서 이름으로 대조한다 (P19 · D137)
         category_no, category = blog.category_numbers[package.format], blog.categories[package.format]
         dialogs: list[str] = []
         page: Page | None = None
         input_started = False
         counted = False
         try:
-            # 매핑 파일 문제는 에디터를 열기 전에 — 아무것도 입력하지 않은 실패로 남게
             chosen, notes = self._choose_stickers(package)
         except ValueError as exc:
             raise SaveStop(FailureKind.OTHER, str(exc), input_started=False) from exc
-        # 무작위로 고른 스티커 — 넣다 멈추면 어느 팩이었는지 가릴 근거 ([실측] 2026-11-19 기록이 없어 못 가림)
         write_json(
             shots_dir / STICKERS_FILE,
             {str(block): {"pack": choice.pack, "item": choice.item} for block, choice in chosen.items()},
@@ -474,7 +439,6 @@ class ChromeDriver:
                 raise SaveStop(
                     FailureKind.OTHER, "저장 전 대조가 다릅니다 — " + " / ".join(differences), input_started=True
                 )
-            # 태그는 발행 창에만 칸이 있다 — 창을 여는 것만 허용, 창 안은 누르지 않음 (D137)
             layer = editor.fill_publish_layer(category, package.tags)
             write_json(
                 shots_dir / "compare.json",
@@ -482,7 +446,6 @@ class ChromeDriver:
             )
             if confirm is not None and not confirm(_summary(package.title, shots_dir, notes)):
                 return DriverResult(declined=True, draft_count_before=None, draft_count_after=None, notes=tuple(notes))
-            # 누르기 직전 — 로그인 · 주소 · 대조를 다시 본다 (사람이 확인하는 동안 바뀌었을 수 있음)
             if not logged_in(self._context) or not page.url.startswith(editor_url(self._settings.blog.blog_id)):
                 raise SaveStop(
                     FailureKind.AUTH, "누르기 직전 로그인이 풀렸거나 글쓰기 화면이 아닙니다", input_started=True
@@ -522,7 +485,6 @@ class ChromeDriver:
                     input_started=True,
                     maybe_saved=True,
                 )
-            # 임시저장한 직후라 닫아도 이어쓰기 보관이 남지 않는다 (P7)
             page.close(run_before_unload=False)
             return DriverResult(declined=False, draft_count_before=before, draft_count_after=after, notes=tuple(notes))
         except PublishGuardError as exc:
@@ -548,25 +510,17 @@ class ChromeDriver:
         notes: list[str],
         category_no: int | None,
     ) -> tuple[Page, Entry]:
-        """이어쓰기 팝업은 누구의 보관이든 「취소」하고 새 탭으로 다시 들어간다 (D118).
-
-        보관은 계정에 남아 사람이 어느 브라우저에서 글을 열었다 닫아도 뜬다 — 멈추면 그날 저장을 잃는다.
-        사람의 보관이면 저장하지 않은 수정이 사라졌을 수 있다고 알린다.
-        """
         text = read_resume_text(page)
         moment = None if text is None else parse_resume_time(text, now_kst())
         ours = moment is not None and own_resume(moment)
         self._pause()
         safe_click(page, RESUME_CANCEL, self._settings.publisher)
-        # 누르자마자 탭을 닫으면 「취소」가 반영되지 않아 새 탭에 팝업이 또 떴다 ([실측] 2026-11-19)
-        # — P7 처럼 팝업이 사라진 뒤 2초 기다린다
         popup = page.get_by_text(RESUME_POPUP).filter(visible=True)
         deadline = time.monotonic() + LIST_TIMEOUT_SECONDS
         while popup.count() > 0 and time.monotonic() < deadline:
             time.sleep(POLL_SECONDS)
         time.sleep(RESUME_CANCEL_SETTLE_SECONDS)
         notes.append(resume_note(moment, ours=ours))
-        # 아무것도 입력하지 않은 탭 — 닫아도 보관 내용이 생기지 않는다
         page.close(run_before_unload=False)
         return self._open(dialogs, category_no)
 
@@ -579,7 +533,6 @@ class ChromeDriver:
                 continue
             options = stickers.choices.get(block.emotion, ())
             if not options:
-                # 매핑 없는 감정은 그 스티커만 뺀다
                 notes.append(f"블록 {index}: 감정 「{block.emotion}」의 스티커 매핑이 없어 뺐습니다")
                 continue
             chosen[index] = self._rng.choice(options)
@@ -600,7 +553,6 @@ class ChromeDriver:
 
 
 def resume_note(moment: datetime | None, *, ours: bool) -> str:
-    """「취소」한 이어쓰기 보관의 알림 — 이 프로그램의 앞선 시도인지 사람의 것인지 가른다 (D107 · D118)."""
     when = "시각을 읽지 못함" if moment is None else f"{moment:%m-%d %H:%M}"
     if ours:
         return f"앞선 저장 시도({when})가 남긴 이어쓰기 보관을 「취소」했습니다"
@@ -632,7 +584,6 @@ def _check_entry(entry: Entry, page: Page) -> None:
 
 
 def _check_still_writing(page: Page, blog_id: str) -> None:
-    """「저장」 뒤에도 글쓰기 화면인지 — 아니면 발행됐을 수 있다 (D137). 되돌리는 것은 사람이다."""
     if not page.url.startswith(editor_url(blog_id)):
         raise SaveStop(
             FailureKind.AUTH,
@@ -658,14 +609,12 @@ def _wait_for_count(page: Page, before: int) -> int:
 
 
 def _entries(page: Page, title: str) -> list[str]:
-    # 목록 항목 이름표 「<제목> <YYYY.MM.DD HH:MM>」 — 접근성 트리의 따옴표 · 역슬래시는 이스케이프되어 나온다 (P7)
     quoted = title.replace("\\", "\\\\").replace('"', '\\"')
     pattern = re.compile(r'button "(' + re.escape(quoted) + r' \d{4}\.\d{2}\.\d{2} \d{2}:\d{2})"')
     return pattern.findall(page.locator("body").aria_snapshot())
 
 
 def _entry_near(entries: Sequence[str], title: str, clicked_at: datetime) -> bool:
-    """누른 그 분이나 다음 분에 저장된 항목이 있는지 — 같은 제목의 예전 글과 가른다."""
     minutes = {clicked_at.replace(second=0, microsecond=0, tzinfo=None) + timedelta(minutes=step) for step in (0, 1)}
     for entry in entries:
         stamp = entry.removeprefix(title).strip()
@@ -684,22 +633,19 @@ def _summary(title: str, shots_dir: Path, notes: Sequence[str]) -> str:
 
 
 def _dismiss(dialog: Dialog, dialogs: list[str]) -> None:
-    # 무엇을 묻는지 모른 채 수락하지 않는다 — 문구만 남기고 닫는다
     dialogs.append(f"{dialog.type}: {dialog.message}")
     dialog.dismiss()
 
 
 def _keep_last_state(page: Page, shots_dir: Path, notes: Sequence[str]) -> None:
-    """끝난 그 순간의 화면 · 에디터 HTML · 알림 — 실패 원인을 가릴 근거 ([실측] 2026-11-19 화면만으로 못 가림)."""
     try:
         write_bytes_atomic(shots_dir / "last-screen.png", page.screenshot())
         article = page.locator("article.se-components-wrap")
         if article.count() == 1:
             write_text_atomic(shots_dir / "last-article.html", article.evaluate("el => el.outerHTML"))
-        # 팩 탭 줄의 넘긴 위치 · 꺼진 화살표 · 고른 탭 — 스티커 패널이 열려 있을 때만
         tabs = page.locator(PACK_TAB_STRIP)
         if tabs.count() == 1:
             write_text_atomic(shots_dir / "last-sticker-tabs.html", tabs.evaluate("el => el.outerHTML"))
         write_json(shots_dir / "last-notes.json", list(notes))
     except PlaywrightError:
-        pass  # 남기는 것은 덤 — 원래 실패를 가리지 않게
+        pass

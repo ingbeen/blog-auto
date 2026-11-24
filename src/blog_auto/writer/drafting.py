@@ -1,5 +1,3 @@
-"""작성 · 재작성 — 스타일 팩 · 구성 변주 · 차트 데이터 목록 · 프롬프트 변수 (DESIGN §7.2, D34)."""
-
 import json
 import random
 import sqlite3
@@ -25,7 +23,7 @@ class Style:
     tone: str
     tone_md: str
     format_pack: str
-    sticker_emotions: tuple[str, ...]  # 매핑이 있는 감정만 — 없으면 스티커를 쓰지 않음
+    sticker_emotions: tuple[str, ...]
 
     def format_md(self, fmt: Topic) -> str:
         return read_pack_file(STYLE_PACKS_DIR / self.format_pack / "formats" / f"{fmt}.md")
@@ -46,7 +44,6 @@ def load_style(*, tone: str, format_pack: str) -> Style:
 
 
 def pick_variation(path: Path, rng: random.Random) -> dict[str, str]:
-    """축마다 선택지 하나를 무작위로 (D34). 고른 값은 글 패키지에 남고 재작성도 같은 변주를 쓴다."""
     try:
         axes = tomllib.loads(read_pack_file(path)).get("axes")
     except tomllib.TOMLDecodeError as exc:
@@ -68,8 +65,6 @@ def variation_md(variation: dict[str, str]) -> str:
 
 @dataclass(frozen=True)
 class ChartSeriesInfo:
-    """작성 단계에 보이는 차트 데이터 — 값은 넘기지 않는다 (차트 수치를 본문에 옮겨 쓰지 않게)."""
-
     series_id: str
     title: str
     unit: str | None

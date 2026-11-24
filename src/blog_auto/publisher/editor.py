@@ -1,9 +1,3 @@
-"""에디터 실행기 — 동작 계획(`publisher.plan`)을 브라우저에서 수행하고, 저장 전 대조할 화면을 읽는다 (DESIGN §7.6).
-
-모든 클릭은 가드(`publisher.guard`)를 지난다. 크롬 창을 앞으로 가져오지 않는다 — 사람이 다른 앱에 치던 글자가
-에디터로 들어간다 (P6). 입력 방식 · 이름표 · 셀렉터의 근거는 docs/EDITOR_NOTES.md.
-"""
-
 import base64
 import json
 import re
@@ -71,7 +65,6 @@ MAX_SHOTS = 40
 IMAGE_COMPONENTS = "article.se-components-wrap > .se-component.se-image"
 STICKER_COMPONENTS = "article.se-components-wrap > .se-component.se-sticker"
 QUOTE_COMPONENTS = "article.se-components-wrap > .se-component.se-quotation"
-# 발행 창 (D137 · P19) — 카테고리 버튼의 글자가 지금 카테고리, 붙은 태그는 「#태그」 글자로 이어져 보인다
 CATEGORY_BUTTON = "카테고리 목록 버튼"
 LAYER_TAGS_JS = """([sel, category]) => {
   const tag = document.querySelector(sel);
@@ -83,27 +76,20 @@ LAYER_TAGS_JS = """([sel, category]) => {
   return (box.innerText || '').split('\\n').map(line => line.trim()).filter(line => line.startsWith('#'))
     .flatMap(line => line.split('#')).map(part => part.trim()).filter(Boolean);
 }"""
-# 그림을 고르면 뜨는 도구 막대의 정렬 — 고른 동안 정확히 1개 (P12)
 ALIGN_CENTER = "가운데 정렬"
 SECTION = ".se-section"
 ALIGN_PREFIX = "se-section-align-"
-# 올라간 그림 — 업로드가 끝나면 이 주소가 된다 (P6)
 UPLOADED_IMAGE = 'img.se-image-resource[src^="https://blogfiles.pstatic.net/"]'
 CAPTION_PLACEHOLDER = "사진 설명을 입력하세요."
 STICKER_OPEN = "스티커 추가"
-# 스티커 패널 · 라이브러리 사이드바의 닫기 — 둘이 같은 이름표다 (P12)
 SIDEBAR_CLOSE = "팝업 닫기"
-# 팩 탭 줄 — 패널 폭보다 탭이 많아 「이전」 · 「다음」으로 넘기는 줄. 줄 밖으로 밀린 탭은 다른 요소에 가려
-# 눌리지 않는다 ([실측] 2026-11-19, docs/POC.md P13)
 PACK_TAB_STRIP = ".se-panel-tab-sticker"
 PACK_TAB_PREV = "이전"
 PACK_TAB_NEXT = "다음"
 PACK_TAB_MAX_MOVES = 10
 PACK_TAB_SETTLE_SECONDS = 0.5
 PACK_TAB_STILL_SECONDS = 0.2
-# 화살표 · 탭이 눌릴 수 있게 되기를 기다리는 시간 — 넘어가 꺼진 화살표에서 Playwright 기본 30초를 기다리지 않게
 PACK_TAB_CLICK_TIMEOUT_MS = 2000
-# 탭 · 화살표는 이름표(숨은 글자)로 찾는다 — 셋의 위치와 화살표가 꺼졌는지를 같은 순간에
 PACK_GEOMETRY_JS = """(strip, [pack, prevLabel, nextLabel]) => {
   const find = (name) => [...strip.querySelectorAll('button')].filter((b) => b.textContent.trim() === name);
   const [tabs, prevs, nexts] = [find(pack), find(prevLabel), find(nextLabel)];
@@ -119,13 +105,11 @@ PACK_GEOMETRY_JS = """(strip, [pack, prevLabel, nextLabel]) => {
 }"""
 HEADING_MENU = "문단 서식 변경"
 HEADING_ITEM = "소제목"
-# 에디터 도움말 「스마트에디터 단축키」의 왼쪽 정렬 (P6)
 LEFT_ALIGN = "Control+Alt+KeyL"
 DRAFT_COUNT = re.compile(r"^임시저장된 글 보기, (\d+)개$")
 SELECTED = "se-is-selected"
 TEXT_COMPONENTS = ("se-text", "se-sectionTitle", "se-quotation", "se-table")
 
-# 에디터는 숨은 입력 iframe 으로 입력을 받는다 → 그 문서에 붙여넣기 이벤트를 보낸다. 시스템 클립보드는 쓰지 않는다 (P6)
 PASTE_JS = """([html, text]) => {
   const frame = document.activeElement;
   if (!frame || frame.tagName !== 'IFRAME' || !frame.id.startsWith('input_buffer')) {
@@ -154,9 +138,6 @@ PASTE_FILE_JS = """([b64, name]) => {
   return {defaultPrevented: !target.dispatchEvent(event)};
 }"""
 
-# 컴포넌트마다 종류 · 글자 · 빈 문단 · 이미지 상태. AI 켜짐은 토글 버튼의 클래스 — 묶음 div 의 것은 선택된 컴포넌트에도
-# 붙는다. 빈 사진 설명 칸은 자리표시 글자가 DOM 에 있어 se-is-empty 로 가른다 (P12). 인용구의 빈 출처 칸도
-# 같다 — 말풍선이면 칸이 켜져 innerText 에 자리표시 글자가 들어감 (P20)
 SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap > .se-component')].map(c => {
   const kind = [...c.classList].find(n => n.startsWith('se-') && n !== 'se-component' && !n.startsWith('se-l-')) || '';
   const paragraphs = kind === 'se-text' ? [...c.querySelectorAll('p.se-text-paragraph')].map(p => p.innerText) : [];
@@ -180,7 +161,6 @@ SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap
   return {kind, text, paragraphs, image, align, layout};
 })"""
 
-# 글은 페이지가 아니라 안쪽 상자에서 스크롤된다 — full_page 스크린샷에 다 안 담긴다 (P7)
 SCROLLER_JS = """(step) => {
   let el = document.querySelector('article.se-components-wrap');
   while (el && !(el.scrollHeight > el.clientHeight + 10 && getComputedStyle(el).overflowY !== 'visible')) {
@@ -194,7 +174,7 @@ SCROLLER_JS = """(step) => {
 
 
 class EditorError(Exception):
-    """에디터가 기대와 다르게 움직임 — 저장하지 않고 멈춘다 (other)."""
+    pass
 
 
 class Editor:
@@ -204,17 +184,12 @@ class Editor:
         self._pause = pause
 
     def check_stickers(self, choices: Mapping[int, StickerChoice]) -> set[int]:
-        """글을 쓰기 전에 스티커 패널을 열어 이름표가 정확히 하나인지만 센다 — 못 찾은 블록 번호 (P12).
-
-        패널을 닫으면 포커스가 빠지지만 제목을 누르기 전이라 상관없다.
-        """
         if not choices:
             return set()
         missing: set[int] = set()
         self._click(STICKER_OPEN)
         for pack in dict.fromkeys(choice.pack for choice in choices.values()):
             blocks = [block for block, choice in choices.items() if choice.pack == pack]
-            # 패널을 연 직후에는 팩 탭이 아직 없다 — 바로 세면 있는 팩도 0개 ([실측] 2026-11-19, P12 는 1초 기다림)
             if not self._appears(lambda pack=pack: self._buttons(pack) == 1, STEP_TIMEOUT_SECONDS):
                 missing.update(blocks)
                 continue
@@ -252,10 +227,6 @@ class Editor:
                 raise RuntimeError(f"내부 불변조건 위반: 처리하지 않은 동작 {action!r}")
 
     def fill_publish_layer(self, category: str, tags: Sequence[str]) -> "PublishLayerResult":
-        """발행 창을 열어 카테고리를 확인하고 태그마다 글자 + Enter, Escape 로 닫는다 — 창 안은 누르지 않는다 (D137).
-
-        카테고리가 다르거나 · 이미 태그가 있거나 · 붙은 태그가 넣은 태그와 다르거나 · 창이 닫히지 않으면 EditorError.
-        """
         self._pause()
         safe_open_publish_layer(self._page, self._rules)
         found = self._layer_category()
@@ -303,10 +274,7 @@ class Editor:
         if not self._appears(lambda: publish_layer_closed(self._page), STEP_TIMEOUT_SECONDS):
             raise EditorError("발행 창이 Escape 로 닫히지 않아 저장하지 않습니다")
 
-    # ------------------------------------------------------------ 동작
-
     def _bubble_quote(self, action: BubbleQuote) -> None:
-        """따옴표 인용구를 눌러 커서를 두고 모양 도구막대의 말풍선으로 바꾼다 (P19) — 컴포넌트 수 · 글자는 그대로."""
         component = self._page.locator(QUOTE_COMPONENTS).nth(action.ordinal)
         _scroll_to_center(component)
         self._pause()
@@ -365,7 +333,6 @@ class Editor:
 
     def _insert_sticker(self, choice: StickerChoice) -> None:
         before = self._count(STICKER)
-        # 패널이 열렸는지는 팩 탭으로 본다 — 「팝업 닫기」는 라이브러리 사이드바에도 있다 (P12)
         if self._buttons(choice.pack) == 0:
             self._click(STICKER_OPEN)
             self._wait(lambda: self._buttons(choice.pack) == 1, STEP_TIMEOUT_SECONDS, "스티커 패널")
@@ -373,14 +340,12 @@ class Editor:
         self._wait(lambda: self._buttons(choice.item) == 1, STEP_TIMEOUT_SECONDS, f"스티커 {choice.item}")
         self._click(choice.item)
         self._wait(lambda: self._count(STICKER) == before + 1, STEP_TIMEOUT_SECONDS, f"스티커 {choice.item} 넣기")
-        # P12 는 넣은 뒤 2초 쉬고 다음 문단을 붙였다 — 시험한 그 간격 그대로
         time.sleep(STICKER_SETTLE_SECONDS)
 
     def _fill_caption(self, action: FillCaption) -> None:
         image = self._image(action.image)
         _scroll_to_center(image)
         self._pause()
-        # 빈 사진 설명 칸은 그림을 선택해야 나타난다 (D101)
         safe_select_image(image)
         placeholder = image.get_by_text(CAPTION_PLACEHOLDER, exact=True)
         self._wait(lambda: placeholder.is_visible(), STEP_TIMEOUT_SECONDS, f"이미지 {action.image} 의 사진 설명 칸")
@@ -393,10 +358,7 @@ class Editor:
         toggle = image.locator(AI_MARK_TOGGLE)
         if _selected(toggle):
             return
-        # Playwright 는 숨은 요소로 스크롤하지 않는다 — 먼저 화면 가운데로
         _scroll_to_center(image)
-        # 본문에 커서가 있는 동안은 가운데로 와도 숨어 있었다 — 마우스를 올리면(누르기 아님) 보인다고 본다
-        # ([실측] 2026-11-19 시험 패키지 4회째, P12 시제품도 안 보이면 마우스를 올렸다)
         if not toggle.is_visible():
             image.hover()
         self._wait(lambda: toggle.is_visible(), STEP_TIMEOUT_SECONDS, f"이미지 {action.image} 의 「AI 활용 설정」 토글")
@@ -420,11 +382,6 @@ class Editor:
         self._wait(lambda: _align(component) == PICTURE_ALIGN, STEP_TIMEOUT_SECONDS, f"{what} 가운데 정렬")
 
     def click_pack(self, pack: str) -> None:
-        """팩 탭이 줄 밖(화살표 뒤)에 있으면 「이전」 · 「다음」으로 넘겨 보이게 한 뒤 누른다.
-
-        줄은 스스로도 넘어간다 — 쉬고 난 뒤 다시 읽어 판정이 같을 때만 누르고, 누르는 사이 넘어가 눌리지 않으면
-        기다리지 않고 다시 읽는다 ([실측] 2026-11-19 첫 blog run, docs/POC.md P15).
-        """
         strip = self._page.locator(PACK_TAB_STRIP)
         if strip.count() != 1:
             raise EditorError(f"스티커 팩 탭 줄이 {strip.count()}개라 팩 「{pack}」을 고르지 못했습니다")
@@ -443,11 +400,6 @@ class Editor:
         raise EditorError(f"스티커 팩 탭 「{pack}」을 {PACK_TAB_MAX_MOVES}번 넘겨도 누르지 못했습니다")
 
     def _pack_side(self, strip: Locator, pack: str) -> str | None:
-        """탭 가운데(누르는 자리)가 두 화살표 사이면 None, 아니면 눌러야 할 화살표의 이름표.
-
-        세 위치는 한 번에, 패널이 밀려 들어오거나 줄이 넘어가는 동안이 아닐 때 읽는다 — 따로 읽은 위치가 섞여
-        다 보이는 탭에서 「다음」을 고른 적이 있다 ([실측] 2026-11-19 P14).
-        """
         geometry = self._still(lambda: strip.evaluate(PACK_GEOMETRY_JS, [pack, PACK_TAB_PREV, PACK_TAB_NEXT]))
         if geometry is None:
             raise EditorError(f"스티커 팩 탭 「{pack}」 · 「이전」 · 「다음」이 줄에 하나씩 있지 않습니다")
@@ -464,7 +416,6 @@ class Editor:
         return side
 
     def _still(self, read: Callable[[], Any]) -> Any:
-        """두 번 연달아 같은 값을 읽을 때까지 — 움직이는 동안의 위치로 판정하지 않게."""
         deadline = time.monotonic() + STEP_TIMEOUT_SECONDS
         last = read()
         while time.monotonic() < deadline:
@@ -474,8 +425,6 @@ class Editor:
                 return current
             last = current
         raise EditorError(f"스티커 패널이 {STEP_TIMEOUT_SECONDS:g}초 안에 멈추지 않았습니다")
-
-    # ------------------------------------------------------------ 기본 동작
 
     def _click(self, label: str) -> None:
         self._pause()
@@ -496,7 +445,6 @@ class Editor:
         self._page.keyboard.type(text, delay=TYPE_DELAY_MS)
 
     def _ensure_typing_target(self) -> None:
-        # 버튼에 포커스가 남은 채 Enter · Space 를 누르면 그 버튼이 눌린다 (P6)
         on_control = self._page.evaluate(
             f"() => document.activeElement?.closest({json.dumps(INTERACTIVE_SELECTOR)}) != null"
         )
@@ -506,7 +454,6 @@ class Editor:
     def _check_paste(self, result: dict[str, Any], what: str) -> None:
         if "error" in result:
             raise EditorError(f"{what}: 붙여넣을 입력 칸을 찾지 못했습니다 — {result}")
-        # 에디터가 받으면 기본 동작을 취소한다 — 무시하게 되면 여기서 멈춘다 (D63)
         if not result.get("defaultPrevented"):
             raise EditorError(f"{what}: 에디터가 붙여넣기를 받지 않았습니다")
 
@@ -542,14 +489,11 @@ class Editor:
 
 
 def _scroll_to_center(image: Locator) -> None:
-    # 화면 밖 이미지의 토글은 visibility:hidden — 가장자리까지만 오는 scroll_into_view_if_needed 로는 계속 숨어 있었고
-    # 화면 가운데로 오면 보였다 ([실측] 2026-11-19 진단)
     image.evaluate("el => el.scrollIntoView({block: 'center'})")
     time.sleep(SCROLL_SETTLE_SECONDS)
 
 
 def publish_layer_closed(page: Page) -> bool:
-    """발행 창이 닫혔는지 — 태그 칸이 안 보이고 보이는 「발행」은 머리줄 하나 (P19)."""
     tag_input = page.locator(TAG_INPUT).filter(visible=True).count()
     return tag_input == 0 and page.get_by_role("button", name=PUBLISH_LABEL, exact=True).count() == 1
 
@@ -572,9 +516,6 @@ def _align(component: Locator) -> str | None:
     return next((name.removeprefix(ALIGN_PREFIX) for name in classes if name.startswith(ALIGN_PREFIX)), None)
 
 
-# ---------------------------------------------------------------- 저장 전 대조
-
-
 @dataclass(frozen=True)
 class ImageState:
     caption: str
@@ -589,8 +530,8 @@ class Snapshot:
     components: Mapping[str, int]
     blanks: int
     images: tuple[ImageState, ...]
-    picture_aligns: tuple[tuple[str, str | None], ...]  # 이미지 · 스티커마다 (종류, 정렬) — 화면 순서
-    quote_layouts: tuple[str | None, ...] = ()  # 인용구마다 모양 se-l-<값> — 화면 순서
+    picture_aligns: tuple[tuple[str, str | None], ...]
+    quote_layouts: tuple[str | None, ...] = ()
 
 
 def read_snapshot(page: Page) -> Snapshot:
@@ -598,10 +539,6 @@ def read_snapshot(page: Page) -> Snapshot:
 
 
 def wait_for_match(page: Page, expected: Expected, *, timeout: float = MATCH_TIMEOUT_SECONDS) -> list[str]:
-    """대조가 맞을 때까지 다시 읽는다 — 마지막 붙여넣기가 늦게 그려진다 ([실측] 2026-11-19 첫 저장의 마지막 줄).
-
-    그때까지도 다르면 그 다른 점을 돌려준다 (대조 기준은 그대로).
-    """
     deadline = time.monotonic() + timeout
     differences = compare(expected, read_snapshot(page))
     while differences and time.monotonic() < deadline:
@@ -644,7 +581,6 @@ def snapshot_from_components(components: Sequence[Mapping[str, Any]]) -> Snapsho
 
 
 def compare(expected: Expected, snapshot: Snapshot) -> list[str]:
-    """다른 점 — 비면 같다. 다르면 누르지 않는다 (DESIGN §7.6 클릭 가드)."""
     problems: list[str] = []
     title = _normalize(expected.title)
     if snapshot.title != title:
@@ -673,7 +609,7 @@ def compare(expected: Expected, snapshot: Snapshot) -> list[str]:
         if align != PICTURE_ALIGN
     ]
     if misaligned:
-        problems.append(f"가운데 정렬이 아닌 이미지 · 스티커가 있습니다 (D57) — {misaligned}")
+        problems.append(f"가운데 정렬이 아닌 이미지 · 스티커가 있습니다 — {misaligned}")
     if expected.quote_layouts and snapshot.quote_layouts != expected.quote_layouts:
         problems.append(
             f"인용구 모양이 다릅니다 — 넣으려던 {list(expected.quote_layouts)}, 에디터 {list(snapshot.quote_layouts)}"
@@ -683,7 +619,7 @@ def compare(expected: Expected, snapshot: Snapshot) -> list[str]:
 
 def _image_problems(expected: Expected, snapshot: Snapshot) -> list[str]:
     if len(snapshot.images) != len(expected.images):
-        return []  # 수가 다른 것은 se-image 수에서 이미 걸림
+        return []
     problems = []
     for ordinal, (wanted, found) in enumerate(zip(expected.images, snapshot.images, strict=True)):
         if _normalize(wanted.caption) != found.caption:
@@ -692,7 +628,7 @@ def _image_problems(expected: Expected, snapshot: Snapshot) -> list[str]:
             )
         if wanted.ai != found.ai:
             state = "켜져" if found.ai else "꺼져"
-            problems.append(f"이미지 {ordinal} 「AI 활용 설정」이 {state} 있습니다 — 일러스트만 켭니다 (D41)")
+            problems.append(f"이미지 {ordinal} 「AI 활용 설정」이 {state} 있습니다 — 일러스트만 켭니다")
     representatives = [ordinal for ordinal, found in enumerate(snapshot.images) if found.representative]
     if snapshot.images and representatives != [0]:
         problems.append(f"대표 이미지가 제목 카드(0)가 아닙니다 — 대표 {representatives}")
@@ -701,9 +637,6 @@ def _image_problems(expected: Expected, snapshot: Snapshot) -> list[str]:
 
 def _normalize(text: object) -> str:
     return one_line(str(text))
-
-
-# ---------------------------------------------------------------- 저장 버튼 주변
 
 
 def draft_count(page: Page) -> int:
@@ -717,7 +650,6 @@ def draft_count(page: Page) -> int:
 
 
 def capture_editor(page: Page, out_dir: Path) -> list[Path]:
-    """에디터 상자를 위에서부터 나눠 찍고 맨 아래로 되돌린다 — 커서 · 내용은 건드리지 않는다."""
     paths: list[Path] = []
     step = 0
     while True:

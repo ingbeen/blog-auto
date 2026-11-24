@@ -1,5 +1,3 @@
-"""`blog collect` 한 번 — 실행 기록 · 실행 폴더 · 클라이언트를 엮어 수집 흐름을 돌린다 (DESIGN §7.9, D78)."""
-
 import os
 import sqlite3
 import time
@@ -30,7 +28,6 @@ from blog_auto.masking import mask_secrets
 from blog_auto.runlog import RunLog, new_run_key
 
 COMMAND_COLLECT = "COLLECT"
-# ECOS 키는 지표(차트용)에만 쓰여 없으면 건너뜀 — 나머지는 후보를 만들 수 없음
 REQUIRED_ENV_KEYS = (
     "naver_client_id",
     "naver_client_secret",
@@ -38,7 +35,6 @@ REQUIRED_ENV_KEYS = (
     "naver_ad_api_key",
     "naver_ad_secret_key",
 )
-# (연결, 실행 ID, 실행 폴더) → AI 단계. None 을 돌려주면 AI 없이 기계적으로만
 AgentFactory = Callable[[sqlite3.Connection, int, RunLog], KeywordAgent | None]
 
 
@@ -173,7 +169,6 @@ def collect_in_run(
     phrase_source: Callable[[], PhraseSource] = PhraseExtractor,
     agent_factory: AgentFactory | None = None,
 ) -> tuple[CollectSummary | None, str | None]:
-    """열린 실행 기록 안에서 수집한다 — `blog run` 도 이것을 부른다. 돌려주는 오류는 API 인증 실패뿐이다."""
     agent = (agent_factory or claude_agent_factory(settings))(connection, run_id, run_log)
     config = settings.collector
     secrets = settings.secret_values()

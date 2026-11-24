@@ -1,9 +1,3 @@
-"""`blog write` 한 번 — 실행 기록 · 선정 · 글마다 흐름을 엮는다 (DESIGN §7.2 · §7.9).
-
-`--keyword` 도 선정 단계를 그 키워드 하나로 돌려 형식 · 검색 의도를 정한다 — 주제 정책도 그때 본다
-(사용자 결정 2026-11-18).
-"""
-
 import os
 import random
 import sqlite3
@@ -59,21 +53,18 @@ from blog_auto.writer.select import (
 )
 
 COMMAND_WRITE = "WRITE"
-# 출처 확인 요청에 붙이는 이름 — 개인 정보 없이
 LINK_CHECK_AGENT = "blog-auto-linkcheck/0.1"
-# (연결, 실행 ID, 실행 폴더) → 단계 호출. 테스트는 가짜를 넘긴다
 CallerFactory = Callable[[sqlite3.Connection, int, RunLog], StepCaller]
-# (설정, 연결) → 이미지를 그리는 쪽. 테스트는 가짜를 넘긴다
 PainterFactory = Callable[[Settings, sqlite3.Connection], Painter]
 
 
 @dataclass(frozen=True)
 class WriteRequest:
-    keyword: str | None  # 있으면 그 키워드 하나, 없으면 수집된 후보에서 pick 편
+    keyword: str | None
     pick: int
     fmt: Topic | None
     tone: str | None
-    save: bool  # 다 쓴 뒤 DRAFTED 글을 임시저장 (D102)
+    save: bool
 
 
 @dataclass
@@ -83,11 +74,11 @@ class WriteOutcome:
     exit_code: int = 1
     posts: list[PostOutcome] = field(default_factory=list)
     select_problems: list[str] = field(default_factory=list)
-    not_started: list[str] = field(default_factory=list)  # 한도 · 인증으로 멈춰 쓰지 못한 키워드
+    not_started: list[str] = field(default_factory=list)
     usage: list[AgentCallUsage] = field(default_factory=list)
-    saves: SaveReport | None = None  # 저장하지 않았으면 None (--no-save)
+    saves: SaveReport | None = None
     error: str | None = None
-    stop_kind: FailureKind | None = None  # 선정 실패 · 한도 · 인증으로 멈췄으면 그 갈래 — 알림의 긴급 판정
+    stop_kind: FailureKind | None = None
 
 
 def run_write(
@@ -103,7 +94,6 @@ def run_write(
     rng: random.Random | None = None,
     exclude_recent: Collection[str] = (),
 ) -> WriteOutcome:
-    """exclude_recent — 최근 글 대조(유사도 · 피할 제목)에서 뺄 글 폴더(runs/ 기준). 다시 쓰기의 원래 글."""
     if request.keyword is None and request.pick < 1:
         raise ValueError(f"--pick 은 1 이상이어야 합니다 (받은 값: {request.pick})")
     secrets = settings.secret_values()
@@ -169,10 +159,6 @@ def write_in_run(
     chrome_quitter: ChromeQuitter | None = None,
     exclude_recent: Collection[str] = (),
 ) -> None:
-    """열린 실행 기록 안에서 선정 · 글마다 작성 · 다 쓴 뒤 임시저장 — 결과는 outcome 에 채운다. `blog run` 도 부른다.
-
-    chrome_quitter — 사람이 켜 둔 전용 크롬을 끌 함수. 예약 실행만 넘긴다 (D119).
-    """
     make_caller = caller_factory or claude_caller(settings)
     try:
         painter = (painter_factory or ChromePainter)(settings, connection)
@@ -194,7 +180,6 @@ def write_in_run(
         finally:
             painter.close()
         if request.save:
-            # 쓰기가 한도 · 인증으로 멈췄어도 이미 완성된 글은 저장한다 (D102)
             outcome.saves = _save_drafted(
                 settings, connection, run_id, run_log, outcome.posts, driver_factory, now, chrome_quitter
             )
@@ -204,7 +189,6 @@ def write_in_run(
 
 
 def write_exit_code(outcome: WriteOutcome, *, save: bool) -> int:
-    """0 은 모든 글이 SAVED(저장하지 않는 실행이면 DRAFTED)일 때만."""
     drafted = sum(post.status == STATUS_DRAFTED for post in outcome.posts)
     saved = not save or (outcome.saves is not None and outcome.saves.all_saved)
     written = outcome.error is None and drafted == len(outcome.posts) > 0
@@ -212,7 +196,6 @@ def write_exit_code(outcome: WriteOutcome, *, save: bool) -> int:
 
 
 def write_summary(outcome: WriteOutcome, runs_dir: Path) -> dict[str, Any]:
-    """`runs.SUMMARY_JSON` 에 남길 글 · 저장 결과."""
     return {
         "posts": [_post_summary(post, runs_dir) for post in outcome.posts],
         "select_problems": outcome.select_problems,
@@ -238,13 +221,11 @@ def _write(
     rng: random.Random | None,
     exclude_recent: Collection[str],
 ) -> None:
-    """결과는 outcome 에 채운다 — 한도 · 인증으로 멈추면 남은 글을 시작하지 않고 돌아온다."""
     caller = make_caller(connection, run_id, run_log)
     try:
         style = load_style(tone=request.tone or settings.style.tone, format_pack=settings.style.format_pack)
         rules = load_banned_rules()
     except ValueError as exc:
-        # 스타일 팩 · 금지 표현 파일 문제 — 무엇이 잘못됐는지 그대로 보여 줌
         outcome.error = str(exc)
         return
     policy = topic_policy()
@@ -380,7 +361,6 @@ def _save_drafted(
         try:
             targets.append(load_target(post.post_dir, runs_dir=settings.paths.runs_dir, connection=connection))
         except TargetError as exc:
-            # 검사를 통과한 글이라 생기면 안 되지만, 그 글만 빼고 나머지는 저장한다 (브라우저 전)
             refused.append(
                 SaveOutcome(
                     post.post_dir, post.title or post.keyword, "FAILED", failure=FailureKind.QUALITY, reason=str(exc)

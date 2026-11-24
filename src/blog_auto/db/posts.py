@@ -1,5 +1,3 @@
-"""글 한 편(`posts`) — 상태 기록과 최근 내 글 조회 (DESIGN §6.1)."""
-
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -11,7 +9,6 @@ STATUS_GATE_FAILED = "GATE_FAILED"
 STATUS_SKIPPED = "SKIPPED"
 STATUS_SAVED = "SAVED"
 STATUS_SAVE_FAILED = "SAVE_FAILED"
-# 사람이 읽을 글이 된 상태 — 선정 · 유사도 · 구성 변주가 「최근 내 글」로 본다. 저장만 실패한 글도 패키지는 있다
 WRITTEN_STATUSES = (STATUS_DRAFTED, STATUS_SAVED, STATUS_SAVE_FAILED)
 
 
@@ -38,7 +35,6 @@ def insert_post(
 def update_post(
     connection: sqlite3.Connection, post_id: int, *, status: str, reason: str | None = None, title: str | None = None
 ) -> None:
-    # 제목은 정해진 뒤에만 넘김 — None 이면 그대로 둠
     connection.execute(
         "UPDATE posts SET STATUS = ?, STATUS_REASON = ?, TITLE = COALESCE(?, TITLE) WHERE ID = ?",
         (status, reason, title, post_id),
@@ -53,7 +49,6 @@ def mark_post_saved(connection: sqlite3.Connection, post_id: int, *, saved_at: s
 
 
 def mark_post_save_failed(connection: sqlite3.Connection, post_id: int, *, reason: str) -> None:
-    # 이미 임시저장된 글을 다시 저장하다 실패해도 SAVED 는 그대로 — 목록에 있는 글을 실패로 덮지 않게 (실패는 saves 에)
     connection.execute(
         "UPDATE posts SET STATUS = ?, STATUS_REASON = ? WHERE ID = ? AND STATUS != ?",
         (STATUS_SAVE_FAILED, reason, post_id, STATUS_SAVED),
@@ -67,7 +62,6 @@ class PostRow:
 
 
 def find_post_by_dir(connection: sqlite3.Connection, post_dir: str) -> PostRow | None:
-    """글 폴더(`runs/` 기준)로 찾는다."""
     row = connection.execute("SELECT ID, STATUS FROM posts WHERE POST_DIR = ?", (post_dir,)).fetchone()
     return None if row is None else PostRow(post_id=row["ID"], status=row["STATUS"])
 
@@ -76,17 +70,16 @@ def find_post_by_dir(connection: sqlite3.Connection, post_dir: str) -> PostRow |
 class RecentPost:
     post_id: int
     keyword: str
-    format: str  # policy · economy · finance
+    format: str
     search_intent: str
     title: str | None
-    post_dir: str  # runs/ 기준
+    post_dir: str
     created_at: str
 
 
 def recent_posts(
     connection: sqlite3.Connection, *, since: str, statuses: Sequence[str] = WRITTEN_STATUSES
 ) -> list[RecentPost]:
-    """`since`(ISO 시각) 이후 만든 글 — 새 글부터."""
     marks = ", ".join("?" for _ in statuses)
     rows = connection.execute(
         "SELECT p.ID, k.KEYWORD, p.FORMAT, p.SEARCH_INTENT, p.TITLE, p.POST_DIR, p.CREATED_AT"

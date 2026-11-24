@@ -1,4 +1,4 @@
-"""`blog collect` 한 번 — 호출마다 원문 · 기록이 남고, 실행 기록이 닫히고, 비밀값은 어디에도 없다 (D76 · D78).
+"""`blog collect` 한 번 — 호출마다 원문 · 기록이 남고, 실행 기록이 닫히고, 비밀값은 어디에도 없다.
 
 예시 설정 그대로(주제 3 · 시드 키워드 22 · 뉴스 질의 6 · 지표 3)를 녹화 응답을 돌려주는 MockTransport 로 돌린다.
 """
@@ -132,7 +132,7 @@ def test_missing_naver_keys_stop_before_any_call(write_config: WriteConfig, tmp_
 
 
 def test_ai_review_verdicts_are_linked_to_the_run(write_config: WriteConfig, tmp_path: Path) -> None:
-    """AI 단계를 엮으면 검토 방식이 AI 이고, 판정 이력이 그 실행의 ID 로 남는다 (D95).
+    """AI 단계를 엮으면 검토 방식이 AI 이고, 판정 이력이 그 실행의 ID 로 남는다.
 
     Given: 검토를 모두 통과시키는 AI
     When: 수집을 한 번 돌리면

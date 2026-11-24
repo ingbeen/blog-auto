@@ -1,4 +1,4 @@
-"""글 작성 모델 — CLI 가 받는 스키마 · 블록 유니온 · 독자가 읽는 글자 (DESIGN §8)."""
+"""글 작성 모델 — CLI 가 받는 스키마 · 블록 유니온 · 독자가 읽는 글자."""
 
 from typing import Any
 
@@ -36,7 +36,7 @@ def _keys(value: Any) -> set[str]:
 
 
 def test_response_schemas_have_no_discriminator_keyword() -> None:
-    """응답 스키마 어디에도 discriminator 키워드가 없다 — CLI 가 strict mode 로 거부한다 ([실측] 2026-11-18 P11).
+    """응답 스키마 어디에도 discriminator 키워드가 없다 — CLI 가 strict mode 로 거부한다.
 
     Given: 단계마다 --json-schema 로 넘기는 모델
     When: JSON 스키마를 만들면
@@ -143,7 +143,7 @@ def test_draft_has_no_sources_but_package_does() -> None:
 
 
 def test_old_package_table_with_render_still_loads() -> None:
-    """경계: 이미지 표를 지우기 전(D128)의 글 패키지 표에는 render 칸이 있다 — 그래도 읽혀 다시 저장할 수 있다.
+    """경계: 이미지 표를 지우기 전의 글 패키지 표에는 render 칸이 있다 — 그래도 읽혀 다시 저장할 수 있다.
 
     Given: render = "native" 가 든 표 블록
     When: 블록을 읽으면

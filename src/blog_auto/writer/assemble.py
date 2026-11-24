@@ -1,9 +1,3 @@
-"""조립 — 일러스트 · 이미지 → 글 패키지(`post.json`) (DESIGN §7.4 · §7.5).
-
-`post.json` 은 임시저장 단계의 유일한 입력이다. 그리지 못한 일러스트 블록은 빼고 조립한다 — 이미지 블록은 왼쪽 정렬
-문단 바로 뒤에만 오므로 빼도 블록 순서 규칙이 깨지지 않는다.
-"""
-
 import sqlite3
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
@@ -37,8 +31,7 @@ from blog_auto.models import (
 )
 
 STEP_ILLUSTRATION = "ILLUSTRATION"
-TITLE_CARD_SIZE = 1080  # 정사각형, 글자는 가운데 16:9 띠 안 (D47)
-# 썸네일 문구는 카드 폭의 16% 에서 시작해 가운데 16:9 띠에 들 때까지 줄인다 (D47 · D127)
+TITLE_CARD_SIZE = 1080
 TITLE_LINE_START_RATIO = 0.16
 TITLE_SHRINK_RATIO = 0.94
 TITLE_SHRINK_TRIES = 10
@@ -46,8 +39,6 @@ TITLE_FIT_SELECTOR = "#band"
 
 
 class Painter(Protocol):
-    """이미지를 그리는 쪽 — 실제는 크롬 · matplotlib, 테스트는 가짜."""
-
     def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None: ...
 
     def chart(self, series_id: str, out: Path) -> None: ...
@@ -58,8 +49,6 @@ class Painter(Protocol):
 
 
 class ChromePainter:
-    """헤드리스 시스템 크롬은 처음 그릴 때만 띄우고 실행이 끝나면 닫는다 — 이미지가 없는 실행은 크롬을 띄우지 않는다."""
-
     def __init__(self, settings: Settings, connection: sqlite3.Connection) -> None:
         self._settings = settings
         self._connection = connection
@@ -68,7 +57,6 @@ class ChromePainter:
 
     def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None:
         size = round(TITLE_CARD_SIZE * TITLE_LINE_START_RATIO)
-        # 끝내 넘치면 멈춤 — 잘린 대표 이미지로 저장하지 않게
         for _ in range(TITLE_SHRINK_TRIES):
             rendered = self._chrome().render_template(
                 "title_card.html",
@@ -124,7 +112,7 @@ def illustration_variables(description: str, settings: Settings) -> dict[str, An
 @dataclass(frozen=True)
 class Assembled:
     package: PostPackage
-    omitted: tuple[str, ...]  # 빼고 조립한 블록과 사유
+    omitted: tuple[str, ...]
 
 
 def assemble(
@@ -144,8 +132,6 @@ def assemble(
     today: date,
     created_at: str,
 ) -> Assembled:
-    """category: 블로그 카테고리 이름 — 대표 이미지의 꼬리표. svgs: 그릴 일러스트(블록 번호 → 검사한 SVG).
-    omitted: 빼고 조립할 블록(번호 → 사유)."""
     blocks = [block for index, block in enumerate(draft.blocks) if index not in omitted]
     images_dir = post_dir / "images"
     painter.title_card(
@@ -194,7 +180,6 @@ def write_package(assembled: Assembled, post_dir: Path) -> None:
 
 
 def _cited_sources(blocks: Sequence[Block], sources: Sequence[Source]) -> list[Source]:
-    # 블록이 가리킨 리서치 출처만, 리서치 순서대로 — 검사 · 사람 검토용 (본문에는 보이지 않음, D35)
     cited = {
         source_id
         for block in blocks

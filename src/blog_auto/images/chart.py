@@ -1,5 +1,3 @@
-"""차트 — matplotlib + 번들 폰트 → PNG (DESIGN §7.4). 데이터는 수집한 ECOS 지표만 쓰고 출처를 밝힌다 (약관 제7조②)."""
-
 import io
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
@@ -19,7 +17,7 @@ from blog_auto.images.render import Rendered, font_paths, palette_roles, png_siz
 
 ECOS_NOTE = "출처: 한국은행 경제통계시스템(ECOS)"
 DPI = 100
-MARKER_MAX_POINTS = 40  # 점이 많으면 표시 없이 선만
+MARKER_MAX_POINTS = 40
 
 
 @dataclass(frozen=True)
@@ -29,11 +27,10 @@ class ChartData:
     dates: tuple[date, ...]
     values: tuple[float, ...]
     note: str
-    style: Literal["line", "step"]  # step — 정해진 날에만 바뀌는 값(기준금리)
+    style: Literal["line", "step"]
 
 
 def period_date(period: str, cycle: EcosCycle) -> date:
-    """ECOS TIME → 날짜. 연 2026 · 분기 2026Q3 · 월 202610 · 일 20261118."""
     try:
         if cycle == "A":
             return date(int(period), 1, 1)
@@ -66,7 +63,6 @@ _registered: set[Path] = set()
 def render_chart(images: ImagesConfig, data: ChartData, out: Path) -> Rendered:
     figure = chart_figure(images, data)
     buffer = io.BytesIO()
-    # 눈금 글자는 저장할 때 그려져 저장도 같은 설정 안에서
     with _chart_rc(images):
         figure.savefig(buffer, format="png")
     payload = buffer.getvalue()
@@ -83,7 +79,6 @@ def chart_figure(images: ImagesConfig, data: ChartData) -> Figure:
         figure = Figure(figsize=(images.width / DPI, images.height / DPI), dpi=DPI)
         axes = figure.add_subplot()
         marker = "o" if len(data.values) <= MARKER_MAX_POINTS else None
-        # 계단은 값이 바뀐 날부터 다음 변경 전까지 그대로 — 사선이면 사이에도 값이 움직인 것처럼 보임
         drawstyle = "steps-post" if data.style == "step" else "default"
         axes.plot(
             mdates.date2num(list(data.dates)),
@@ -111,7 +106,6 @@ def chart_figure(images: ImagesConfig, data: ChartData) -> Figure:
 
 def _chart_rc(images: ImagesConfig) -> AbstractContextManager[None]:
     _register_fonts(images)
-    # 한글 글꼴에 유니코드 빼기 기호가 없어 음수 눈금이 깨짐 → 하이픈으로
     return matplotlib.rc_context({"font.family": images.font_family, "axes.unicode_minus": False})
 
 

@@ -1,12 +1,9 @@
-"""AI 검토 판정 이력(`keyword_reviews`) — 유효 기간 안의 마지막 판정은 다시 묻지 않고 쓴다 (D95)."""
-
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 VERDICT_KEEP = "KEEP"
 VERDICT_REJECT = "REJECT"
-# SQLite 한 문장의 바인딩 변수 수를 넉넉히 밑돌게
 _IN_CHUNK = 500
 
 
@@ -34,7 +31,6 @@ def record_reviews(connection: sqlite3.Connection, run_id: int | None, records: 
 def latest_reviews(
     connection: sqlite3.Connection, keywords: Sequence[str], since: str
 ) -> dict[str, KeywordReviewRecord]:
-    """`since` 이후 판정 중 키워드마다 가장 최근 것."""
     found: dict[str, KeywordReviewRecord] = {}
     for start in range(0, len(keywords), _IN_CHUNK):
         chunk = list(keywords[start : start + _IN_CHUNK])
@@ -44,7 +40,6 @@ def latest_reviews(
             f" WHERE REVIEWED_AT >= ? AND KEYWORD IN ({marks}) ORDER BY REVIEWED_AT, ID",
             (since, *chunk),
         ).fetchall()
-        # 오래된 것부터 덮어써 마지막 판정이 남음
         for row in rows:
             found[row["KEYWORD"]] = KeywordReviewRecord(
                 keyword=row["KEYWORD"],

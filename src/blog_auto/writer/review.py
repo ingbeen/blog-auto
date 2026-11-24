@@ -1,10 +1,3 @@
-"""검사 — 기계 검사(DESIGN §7.3)와 AI 검증(D36)의 결과를 합쳐 재작성 · AI 마무리(D136)의 사유를 만든다.
-
-숫자 대조가 걸러 낸 숫자는 AI 검증이 판정한다 — 스크립트는 관용 표현 · 글 구성 판정만 통과로 받고, 판정이 없거나
-모르는 판정이면 실패로 둔다. LLM 검증이 「0원」을 놓친 적이 있어(P11) AI 가 넘길 수 있는 문을 좁게 둔다
-(사용자 결정 2026-11-18).
-"""
-
 import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -26,7 +19,6 @@ STEP_FACTCHECK = "FACTCHECK"
 DISMISSIBLE_VERDICTS = frozenset({"idiom", "structure"})
 TITLE_AREA = "제목 · 썸네일 문구 · 요약 · 태그"
 SEVERITY_LABELS: Mapping[str, str] = {"must_fix": "반드시 고칠 것", "should_fix": "검토 항목"}
-# 검토 항목(should_fix)에 붙이는 종류 이름 — 사람이 읽는 말 (D116). 재작성 사유는 영어 코드 그대로
 KIND_LABELS: Mapping[str, str] = {
     "misleading": "오해 소지",
     "overclaim": "과장 · 단정",
@@ -39,8 +31,6 @@ KIND_LABELS: Mapping[str, str] = {
 
 @dataclass(frozen=True)
 class DraftLimits:
-    """글 모양 검사의 기준 — 설정 값."""
-
     illustration_max: int
     length_min: int
     length_max: int
@@ -51,7 +41,6 @@ class DraftLimits:
 
 
 def published_text(draft: PostDraft) -> str:
-    # 금지 표현을 볼 글자 — 제목 · 썸네일 문구 · 본문 · 태그 (알림용 요약 · 사람이 고르는 제목 후보는 빼고)
     lines = (line for block in draft.blocks for line in block.text_lines())
     return "\n".join([draft.title, *draft.thumbnail_lines, *lines, *draft.tags])
 
@@ -73,7 +62,6 @@ def mechanical_failures(
     recent_bodies: Sequence[tuple[str, str]],
     references: Sequence[tuple[str, str]],
 ) -> list[str]:
-    """숫자 대조를 뺀 기계 검사 — 숫자는 AI 판정을 거친 뒤 합친다."""
     reasons = check_structure(
         draft,
         fmt=fmt,
@@ -113,7 +101,6 @@ def factcheck_variables(
     topic_policy: str,
     flagged: Sequence[FlaggedNumber],
 ) -> dict[str, Any]:
-    # 모델이 블록 번호를 직접 세다 틀리지 않게 번호를 붙여 넘김
     numbered = draft.model_dump(mode="json")
     numbered["blocks"] = [{"index": index, **block} for index, block in enumerate(numbered["blocks"])]
     return {
@@ -136,11 +123,6 @@ def factcheck_variables(
 
 
 def merge_factchecks(checks: Sequence[FactCheck]) -> FactCheck:
-    """여러 번 돌린 검증을 하나로 (D135).
-
-    지적은 합집합(같은 블록 · 같은 인용은 하나, 엄격도는 반드시 쪽), 숫자 판정은 이어 붙인다(`apply_number_reviews` 가
-    판정이 갈리면 근거 없음으로 둔다), verdict 는 지적에서 다시 센다.
-    """
     if not checks:
         raise ValueError("합칠 검증 응답이 없습니다")
     merged: dict[tuple[int, str], Finding] = {}
@@ -160,13 +142,12 @@ def merge_factchecks(checks: Sequence[FactCheck]) -> FactCheck:
 
 @dataclass(frozen=True)
 class NumberOutcome:
-    remaining: tuple[FlaggedNumber, ...]  # 실패로 남는 숫자
-    dismissed: tuple[tuple[FlaggedNumber, NumberReview], ...]  # AI 가 넘긴 숫자 — 사람에게 보인다
-    problems: tuple[str, ...]  # 응답 문제 (모르는 id · 판정 누락 …)
+    remaining: tuple[FlaggedNumber, ...]
+    dismissed: tuple[tuple[FlaggedNumber, NumberReview], ...]
+    problems: tuple[str, ...]
 
 
 def apply_number_reviews(flagged: Sequence[FlaggedNumber], reviews: Sequence[NumberReview] | None) -> NumberOutcome:
-    """reviews 가 None 이면(검증 실패) 걸린 숫자를 모두 실패로 둔다."""
     if reviews is None:
         return NumberOutcome(tuple(flagged), (), ())
     known = {item.id for item in flagged}
@@ -187,21 +168,18 @@ def apply_number_reviews(flagged: Sequence[FlaggedNumber], reviews: Sequence[Num
         elif all(review.verdict in DISMISSIBLE_VERDICTS for review in verdicts):
             dismissed.append((item, verdicts[0]))
         else:
-            # 판정이 갈리면 쓰지 않는 쪽 — 근거 없음
             remaining.append(item)
     return NumberOutcome(tuple(remaining), tuple(dismissed), tuple(problems))
 
 
 @dataclass(frozen=True)
 class Review:
-    """검사 한 회차 — 원본만 두고, 재작성 · gate.json 에 넘길 글자는 속성이 만든다."""
-
-    checks: tuple[str, ...]  # 자동 검사 사유 — 기계 검사 · 근거 없는 숫자 (AI 마무리에도 넘김)
+    checks: tuple[str, ...]
     findings: tuple[Finding, ...]
-    dismissed: tuple[tuple[NumberFlag, NumberReview], ...]  # AI 가 관용 · 구성으로 넘긴 숫자
-    notes: tuple[str, ...]  # 응답 문제 · 검증 실패 경고 · 가독성
-    blocks: tuple[Block, ...]  # 지적한 원고 — 검토 항목의 위치(소제목)를 찾는다
-    readability: tuple[str, ...] = ()  # 재작성할 때 함께 넘길 가독성 알림 (D120)
+    dismissed: tuple[tuple[NumberFlag, NumberReview], ...]
+    notes: tuple[str, ...]
+    blocks: tuple[Block, ...]
+    readability: tuple[str, ...] = ()
 
     @property
     def passed(self) -> bool:
@@ -209,17 +187,14 @@ class Review:
 
     @property
     def failures(self) -> tuple[str, ...]:
-        """재작성 사유 — 비면 통과."""
         return (*self.checks, *(finding_text(finding) for finding in self._findings("must_fix")))
 
     @property
     def should_fix(self) -> tuple[str, ...]:
-        """검토 항목 — gate.json 에 남는 꼴(소제목 위치 · 우리말). 사람에게는 가지 않는다 (D131)."""
         return tuple(review_text(finding, self.blocks) for finding in self._findings("should_fix"))
 
     @property
     def revisions(self) -> tuple[str, ...]:
-        """재작성할 때 함께 넘길 것 — 검토 항목(블록 번호 · 영어 종류) · 가독성 (D120)."""
         return (*(finding_text(finding) for finding in self._findings("should_fix")), *self.readability)
 
     @property
@@ -267,7 +242,6 @@ def finding_text(finding: Finding) -> str:
 
 
 def finalize_items(findings: Sequence[Finding]) -> dict[str, Finding]:
-    """AI 마무리에 넘길 지적 — id(f1, f2 …)로 판정을 받는다 (D136)."""
     return {f"f{number}": finding for number, finding in enumerate(findings, start=1)}
 
 
@@ -281,8 +255,6 @@ def _finding_body(finding: Finding) -> str:
 
 
 def carried_number_failures(flags: Sequence[NumberFlag], dismissed: Sequence[NumberFlag]) -> list[str]:
-    """AI 마무리 원고의 숫자 대조 — 다시 AI 판정을 받지 않으므로, 앞 검증이 관용 · 구성으로 넘긴 숫자만
-    같은 숫자 · 같은 문맥일 때 넘기고 나머지는 근거 없음 (D136)."""
     kept = {(flag.text, flag.context) for flag in dismissed}
     return [flag.reason() for flag in flags if (flag.text, flag.context) not in kept]
 

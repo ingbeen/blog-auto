@@ -1,10 +1,3 @@
-"""launchd 예약 실행 — plist 생성 · 등록 · 상태 · 해제 (DESIGN §7.9).
-
-해제는 bootout 과 disable 둘 다 — 하나만 하면 재부팅 뒤 되살아나거나 반쯤 꺼진 상태가 된다.
-상태도 print(지금 로드됨)와 print-disabled(재부팅 뒤)를 따로 본다.
-토큰은 plist 에 넣지 않는다 — 실행할 때 키 파일에서 읽는다.
-"""
-
 import os
 import plistlib
 import re
@@ -31,7 +24,6 @@ PLUTIL = "/usr/bin/plutil"
 COMMAND_TIMEOUT_SECONDS = 30
 BOOTOUT_WAIT_SECONDS = 10
 POLL_SECONDS = 0.5
-# launchctl print 의 첫 단계 칸(탭 하나) — 안쪽 칸(탭 둘)의 같은 이름은 다른 것
 _PRINT_FIELD = re.compile(r"^\t(state|runs|last exit code) = (.*)$", re.MULTILINE)
 _DISABLED_FIELD = re.compile(r'"' + re.escape(LABEL) + r'" => (\w+)')
 
@@ -39,7 +31,7 @@ Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
 class ScheduleError(Exception):
-    """등록 · 해제를 못 함 — 메시지를 사용자에게 그대로 보여 준다."""
+    pass
 
 
 def run_command(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
@@ -63,7 +55,6 @@ class SchedulePaths:
 
 
 def schedule_paths(settings: Settings, *, agents_dir: Path, environ: Mapping[str, str]) -> SchedulePaths:
-    """plist 에 넣을 경로 — 지금 셸에서 찾은 claude 설치 폴더를 쓴다 (launchd 의 PATH 는 시스템 경로뿐)."""
     blog_bin = REPO_ROOT / ".venv" / "bin" / "blog"
     if not os.access(blog_bin, os.X_OK):
         raise ScheduleError(f"실행 파일이 없습니다: {blog_bin} → 저장소에서 uv sync 를 먼저 하세요")
@@ -72,7 +63,6 @@ def schedule_paths(settings: Settings, *, agents_dir: Path, environ: Mapping[str
         raise ScheduleError(
             f"'{settings.agent.claude_bin}' 를 PATH 에서 찾지 못했습니다 → claude 가 설치된 셸에서 다시 실행하세요"
         )
-    # 링크를 따라가지 않는다 — claude 는 버전 폴더를 가리키는 링크라 업데이트 뒤에도 같은 자리에 있다
     return SchedulePaths(
         plist=agents_dir / PLIST_FILE_NAME,
         blog_bin=blog_bin,
@@ -82,7 +72,6 @@ def schedule_paths(settings: Settings, *, agents_dir: Path, environ: Mapping[str
 
 
 def build_plist(schedule_time: clock_time, paths: SchedulePaths) -> bytes:
-    """매일 그 시각에 `caffeinate -i blog run --trigger schedule` — 실행 중에만 잠들지 않게 (D82)."""
     content = {
         "Label": LABEL,
         "ProgramArguments": [CAFFEINATE, "-i", str(paths.blog_bin), "run", "--trigger", "schedule"],
@@ -100,8 +89,6 @@ def build_plist(schedule_time: clock_time, paths: SchedulePaths) -> bytes:
 
 
 def install(content: bytes, paths: SchedulePaths, *, runner: Runner, domain: str) -> None:
-    """plist 를 쓰고 검사한 뒤 (이미 로드돼 있으면 내리고) 켜서 등록한다. 등록만으로는 실행하지 않는다."""
-    # launchd 는 로그 폴더를 만들지 않는다 — 없으면 작업이 시작되지 않는다
     paths.log_dir.mkdir(parents=True, exist_ok=True)
     write_bytes_atomic(paths.plist, content)
     _check(runner([PLUTIL, "-lint", str(paths.plist)]), "plist 검사")
@@ -113,7 +100,6 @@ def install(content: bytes, paths: SchedulePaths, *, runner: Runner, domain: str
 
 
 def remove(plist: Path, *, runner: Runner, domain: str) -> None:
-    """내리고(bootout) 끄고(disable) plist 를 지운다 — 다시 설치하면 install 이 enable 부터 한다."""
     service = f"{domain}/{LABEL}"
     if _loaded(runner, service):
         _bootout(runner, service)
@@ -124,10 +110,10 @@ def remove(plist: Path, *, runner: Runner, domain: str) -> None:
 @dataclass(frozen=True)
 class ScheduleStatus:
     plist: Path
-    plist_time: clock_time | None  # plist 가 없거나 읽지 못하면 None
+    plist_time: clock_time | None
     loaded: bool
-    fields: dict[str, str]  # launchctl print 의 state · runs · last exit code
-    disabled: str | None  # print-disabled 의 enabled · disabled, 기록이 없으면 None
+    fields: dict[str, str]
+    disabled: str | None
     problems: list[str] = field(default_factory=list)
 
 
@@ -169,7 +155,6 @@ def _loaded(runner: Runner, service: str) -> bool:
 
 def _bootout(runner: Runner, service: str) -> None:
     _check(runner([LAUNCHCTL, "bootout", service]), "내리기(bootout)")
-    # 내리는 중에 다시 등록하면 「Bootstrap failed: 5」가 날 수 있어 서비스가 사라질 때까지 기다린다
     deadline = time.monotonic() + BOOTOUT_WAIT_SECONDS
     while _loaded(runner, service):
         if time.monotonic() >= deadline:

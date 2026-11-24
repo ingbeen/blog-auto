@@ -1,4 +1,4 @@
-"""SVG 검사 — 스크립트 · 외부 참조 · 엔티티 · 깨진 XML 을 거른다 (DESIGN §7.3, D41 · D46, docs/POC.md P10)."""
+"""SVG 검사 — 스크립트 · 외부 참조 · 엔티티 · 깨진 XML 을 거른다."""
 
 import pytest
 
@@ -53,7 +53,7 @@ def test_plain_flat_illustration_passes() -> None:
     ],
 )
 def test_unsafe_or_broken_svg_is_refused(svg: str) -> None:
-    """렌더하면 안 되는 SVG 12종은 모두 거부된다 (P10 점검과 같은 목록).
+    """렌더하면 안 되는 SVG 12종은 모두 거부된다.
 
     Given: 위험하거나 깨진 SVG 하나
     When: 검사하면

@@ -1,5 +1,3 @@
-"""`blog save` 한 번 — 글 패키지 하나를 다시 임시저장한다. 실행 기록 · 실행 폴더를 엮는다 (DESIGN §7.9)."""
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -30,7 +28,7 @@ class SaveCommandOutcome:
     target: SaveTarget | None
     report: SaveReport | None
     run_dir: Path | None
-    error: str | None  # 브라우저를 띄우기 전에 걸린 까닭
+    error: str | None
 
 
 def run_save(

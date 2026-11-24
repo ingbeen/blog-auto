@@ -1,5 +1,3 @@
-"""`blog style` 명령 한 번 — 브라우저를 쓰는 extract · stickers 는 실행 기록 · 실행 폴더를 엮는다 (DESIGN §7.7)."""
-
 import json
 import random
 import time
@@ -34,18 +32,18 @@ from blog_auto.style_packs import load_sticker_map
 
 COMMAND_STYLE_EXTRACT = "STYLE_EXTRACT"
 COMMAND_STYLE_STICKERS = "STYLE_STICKERS"
-PROFILE_NAME = "profile.json"  # 커밋된다 — 숫자 · 식별자만
-CONTEXTS_NAME = "sticker_contexts.json"  # 원문 — samples/ 안(git 제외)
+PROFILE_NAME = "profile.json"
+CONTEXTS_NAME = "sticker_contexts.json"
 
 ReaderFactory = Callable[[Settings], AbstractContextManager[PostReader]]
 
 
 @dataclass(frozen=True)
 class ExtractRequest:
-    name: str  # 팩 이름 — style_packs/<name>/samples/
-    blog_id: str | None  # RSS 의 최근 count 편
+    name: str
+    blog_id: str | None
     count: int
-    urls_file: Path | None  # 또는 주소 파일의 글
+    urls_file: Path | None
 
 
 @dataclass(frozen=True)
@@ -54,7 +52,7 @@ class ExtractOutcome:
     report: ExtractReport | None
     samples_dir: Path | None
     run_dir: Path | None
-    error: str | None  # 브라우저를 띄우기 전에 걸린 까닭 · 도중 오류
+    error: str | None
 
 
 def run_extract(
@@ -113,7 +111,6 @@ def run_extract(
         except ExtractStop as exc:
             report.stopped = str(exc)
         except Exception as exc:
-            # 브라우저 오류 · 시간 초과 — 남은 글을 읽지 않는다. 이미 쓴 샘플은 남고 다시 돌리면 건너뛴다
             error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
             run_log.event("extract", "crashed", error=error)
         exit_code = 0 if report.stopped is None and error is None else 1
@@ -163,7 +160,6 @@ def run_analyze(
     morphology: Morphology | None = None,
     now: Callable[[], datetime] = now_kst,
 ) -> AnalyzeOutcome:
-    """samples/ 의 샘플 → <팩>/profile.json(숫자만) · samples/sticker_contexts.json(원문). 샘플이 없으면 ValueError."""
     directory = samples_dir(packs_dir, name)
     samples = load_samples(directory) if directory.is_dir() else []
     profile = analyze(samples, morphology or KiwiMorphology(), pack=name, generated_at=iso(now()))
@@ -177,7 +173,7 @@ def run_analyze(
 @dataclass(frozen=True)
 class StickerCheckOutcome:
     exit_code: int
-    mapped: tuple[str, ...]  # sticker_map.json 의 스티커 (중복 없이)
+    mapped: tuple[str, ...]
     report: PanelReport | None
     run_dir: Path | None
     error: str | None
@@ -192,7 +188,6 @@ def run_sticker_check(
     panel_factory: PanelFactory = chrome_panel,
     now: Callable[[], datetime] = now_kst,
 ) -> StickerCheckOutcome:
-    """매핑한 스티커가 내 패널에 있는지 · 내 팩 목록. 하나라도 없거나 글쓰기 화면이 아니면 종료 코드 1."""
     try:
         pack_dir(packs_dir, name)
         sticker_map = load_sticker_map(name)
@@ -219,7 +214,6 @@ def run_sticker_check(
             with panel_factory(settings) as panel:
                 report = panel.inspect(choices, run_log.run_dir)
         except Exception as exc:
-            # 브라우저 오류 · 가드 — 무엇을 눌렀는지는 run.jsonl · 화면으로 본다
             error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
             run_log.event("stickers", "crashed", error=error)
         ok = error is None and report is not None and report.entry == "ready" and not report.missing

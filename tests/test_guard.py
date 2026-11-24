@@ -84,7 +84,7 @@ def test_publish_buttons_are_blocked(page: Page, rules: PublisherConfig, label: 
 
 
 def test_delete_button_is_blocked(page: Page, rules: PublisherConfig) -> None:
-    """삭제는 되돌릴 수 없어 누르지 않는다 — 기존 글이 있는 블로그다 (D07).
+    """삭제는 되돌릴 수 없어 누르지 않는다 — 기존 글이 있는 블로그다.
 
     Given: 「삭제」 버튼
     When: safe_click 하면
@@ -277,7 +277,7 @@ def test_forbidden_text_area_is_blocked(page: Page, rules: PublisherConfig) -> N
 def _image_component(
     data_id: str, label: str = "AI 활용 설정", *, toggle_attrs: str = "", inside_mark: str = "", picture: str = ""
 ) -> str:
-    """에디터 이미지 컴포넌트를 본뜬 것 (docs/POC.md P12) — 그림 · 「사진 삭제」 · 「AI 활용 설정」(글자는 숨김)."""
+    """에디터 이미지 컴포넌트를 본뜬 것 — 그림 · 「사진 삭제」 · 「AI 활용 설정」(글자는 숨김)."""
     click = 'onclick="window.clicked.push(this.dataset.id)"'
     image = f'<img class="se-image-resource" src="data:," width="200" height="100" data-id="{data_id}-img" {click}>'
     return (
@@ -294,7 +294,7 @@ IMAGES = "div.se-image"
 
 
 def test_ai_mark_toggles_only_the_target_image(page: Page, rules: PublisherConfig) -> None:
-    """「AI 활용 설정」은 겨냥한 이미지 컴포넌트의 토글만 누른다 — 화면에 숨은 글자도 DOM 으로 읽는다 (D41 · P12).
+    """「AI 활용 설정」은 겨냥한 이미지 컴포넌트의 토글만 누른다 — 화면에 숨은 글자도 DOM 으로 읽는다.
 
     Given: 이미지 컴포넌트 2개 (글자는 display:none)
     When: 두 번째 컴포넌트로 safe_toggle_ai_mark 하면
@@ -352,7 +352,7 @@ def test_ai_mark_needs_exactly_one_image(page: Page, rules: PublisherConfig) -> 
 
 
 def test_select_image_clicks_only_the_picture(page: Page) -> None:
-    """사진 설명 칸을 띄우려고 그 컴포넌트의 그림만 누른다 (D101 · P12).
+    """사진 설명 칸을 띄우려고 그 컴포넌트의 그림만 누른다.
 
     Given: 이미지 컴포넌트 2개
     When: 첫 번째로 safe_select_image 하면
@@ -393,7 +393,7 @@ def _sticker_component(data_id: str, picture: str | None = None) -> str:
 
 
 def test_select_sticker_clicks_only_that_picture(page: Page) -> None:
-    """스티커 고르기는 그 컴포넌트의 그림 하나만 누른다 — 정렬 도구 막대를 띄우려고 (D57).
+    """스티커 고르기는 그 컴포넌트의 그림 하나만 누른다 — 정렬 도구 막대를 띄우려고.
 
     Given: 스티커 컴포넌트 2개
     When: 두 번째로 safe_select_sticker 하면
@@ -407,7 +407,7 @@ def test_select_sticker_clicks_only_that_picture(page: Page) -> None:
 
 
 def test_sticker_picture_inside_link_is_blocked(page: Page) -> None:
-    """스티커 그림이 링크 안이면 누르지 않는다 — 글 화면처럼 링크로 감싼 모양이면 (P13).
+    """스티커 그림이 링크 안이면 누르지 않는다 — 글 화면처럼 링크로 감싼 모양이면.
 
     Given: 링크로 감싼 스티커 그림
     When: safe_select_sticker 하면
@@ -437,8 +437,8 @@ def test_duplicate_text_is_blocked(page: Page, rules: PublisherConfig) -> None:
     assert _clicked(page) == []
 
 
-# ---------------------------------------------------------------- 발행 창 열기 (D137) — P19 의 형제 구조를 흉내
-# 머리줄 「발행」과 발행 창은 같은 상자의 형제, 최종 「발행」은 창 안 (docs/POC.md P19)
+# ---------------------------------------------------------------- 발행 창 열기 — 에디터의 형제 구조를 흉내
+# 머리줄 「발행」과 발행 창은 같은 상자의 형제, 최종 「발행」은 창 안
 OPEN_SCRIPT = "document.getElementById('layer').style.display = 'block'"
 HIDDEN_TAG_INPUT = '<input id="tag-input" style="display:none">'
 # 눌린 뒤에 숨긴다 — mousedown 에 바로 숨기면 click 이 그 버튼에 닿지 않는다
@@ -464,7 +464,7 @@ def _publish_header(
 
 
 def test_publish_layer_opens_only_from_the_header_button(page: Page, rules: PublisherConfig) -> None:
-    """태그를 넣으려고 머리줄 「발행」으로 발행 창을 «여는» 것만 허용한다 (D137).
+    """태그를 넣으려고 머리줄 「발행」으로 발행 창을 «여는» 것만 허용한다.
 
     Given: 발행 창이 닫혀 있고 보이는 「발행」은 머리줄 버튼 하나
     When: safe_open_publish_layer 하면
@@ -491,7 +491,7 @@ def test_publish_layer_opens_only_from_the_header_button(page: Page, rules: Publ
 def test_publish_layer_is_not_opened_unless_it_is_exactly_the_header_button(
     page: Page, rules: PublisherConfig, markup: str, message: str
 ) -> None:
-    """창이 이미 열렸거나, 보이는 「발행」이 창 안의 최종 버튼뿐이거나, 1개가 아니면 아무것도 누르지 않는다 (D137).
+    """창이 이미 열렸거나, 보이는 「발행」이 창 안의 최종 버튼뿐이거나, 1개가 아니면 아무것도 누르지 않는다.
 
     창이 열린 동안 다시 「발행」을 누르면 최종 발행이 될 수 있다 — 네이버가 머리줄 버튼을 숨기는 경우까지 막는다.
 
@@ -527,7 +527,7 @@ def test_header_click_that_shows_no_layer_stops(page: Page, rules: PublisherConf
 
 
 def test_final_publish_button_is_still_blocked_by_safe_click(page: Page, rules: PublisherConfig) -> None:
-    """발행 창을 연 뒤에도 일반 safe_click 으로는 「발행」을 누르지 못한다 — 예외는 여는 함수 하나뿐 (D137).
+    """발행 창을 연 뒤에도 일반 safe_click 으로는 「발행」을 누르지 못한다 — 예외는 여는 함수 하나뿐.
 
     Given: 발행 창이 열려 「발행」이 2개 보임
     When: safe_click(「발행」) 하면
@@ -541,13 +541,13 @@ def test_final_publish_button_is_still_blocked_by_safe_click(page: Page, rules: 
     assert _clicked(page) == []
 
 
-# ---------------------------------------------------------------- 말풍선 인용구 (D126 · P19)
+# ---------------------------------------------------------------- 말풍선 인용구
 def _bubble_button(data_id: str, group: str = "propertyToolbar", value: str = "quotation_bubble") -> str:
     return _button(data_id, "인용구 3", f'data-group="{group}" data-value="{value}"')
 
 
 def test_bubble_switch_clicks_only_the_property_toolbar_bubble(page: Page, rules: PublisherConfig) -> None:
-    """인용구 안에 커서가 있을 때 보이는 모양 도구막대의 「인용구 3」(말풍선)만 누른다 (P19).
+    """인용구 안에 커서가 있을 때 보이는 모양 도구막대의 「인용구 3」(말풍선)만 누른다.
 
     Given: data-group=propertyToolbar · data-value=quotation_bubble 인 「인용구 3」 하나
     When: safe_set_quote_bubble 하면
@@ -570,7 +570,7 @@ def test_bubble_switch_clicks_only_the_property_toolbar_bubble(page: Page, rules
     ids=["document_toolbar", "other_style", "document_list_open"],
 )
 def test_bubble_switch_refuses_anything_else(page: Page, rules: PublisherConfig, markup: str, message: str) -> None:
-    """문서 도구막대의 「인용구 3」(새 인용구 넣기) · 다른 모양 · 2개면 누르지 않는다 (P19).
+    """문서 도구막대의 「인용구 3」(새 인용구 넣기) · 다른 모양 · 2개면 누르지 않는다.
 
     Given: 문서 도구막대 쪽 · 말풍선이 아닌 모양 · 문서 목록을 열어 둘 다 보임
     When: safe_set_quote_bubble 하면
@@ -593,7 +593,7 @@ def _quote_component(data_id: str, *, inner: str = "") -> str:
 
 
 def test_select_quote_clicks_its_text(page: Page) -> None:
-    """인용구 컴포넌트 하나의 글자를 눌러 커서를 둔다 — 모양 도구막대는 그래야 나타난다 (P19).
+    """인용구 컴포넌트 하나의 글자를 눌러 커서를 둔다 — 모양 도구막대는 그래야 나타난다.
 
     Given: 인용구 컴포넌트 하나
     When: safe_select_quote 하면
@@ -622,7 +622,7 @@ def test_quote_text_inside_link_is_blocked(page: Page) -> None:
     assert _clicked(page) == []
 
 
-# ---------------------------------------------------------------- 발행 창에 태그 넣기 (D137)
+# ---------------------------------------------------------------- 발행 창에 태그 넣기
 # 가짜 칸: Enter 로 태그가 붙고 Escape 로 창이 닫힌다 — data-drop 의 태그는 붙지 않는다
 TAG_ENTER = (
     "if (event.key === 'Enter') { const v = this.value.trim();"
@@ -648,7 +648,7 @@ def _editor(page: Page, rules: PublisherConfig) -> Editor:
 
 
 def test_tags_are_typed_into_the_publish_layer_and_it_closes(page: Page, rules: PublisherConfig) -> None:
-    """발행 창을 열어 카테고리를 확인하고 태그마다 글자 + Enter, Escape 로 닫는다 — 창 안은 누르지 않는다 (D137 · P19).
+    """발행 창을 열어 카테고리를 확인하고 태그마다 글자 + Enter, Escape 로 닫는다 — 창 안은 누르지 않는다.
 
     Given: 닫힌 발행 창, 카테고리 「정책 · 지원금 · 세금」
     When: 그 카테고리 · 태그 둘로 fill_publish_layer 하면

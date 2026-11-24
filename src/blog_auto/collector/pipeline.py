@@ -1,13 +1,3 @@
-"""수집 흐름 (DESIGN §7.1, D79 · D95).
-
-후보 모으기(시드 키워드 → 연관 키워드, 뉴스 제목 → kiwi → AI 가 뉴스 키워드 고름) → 제외 키워드(1차 거름)
-→ AI 검토 → 데이터랩 검색량 증가율 → 블로그 문서 수 → 점수 → 저장, 그리고 ECOS 지표.
-
-API · AI 호출은 트랜잭션 밖에서만 한다 — 호출 기록이 저장 실패와 함께 되돌려지면 호출 상한을 덜 센다.
-한 API 가 상한에 닿으면 그 API 만 멈추고 나머지는 계속한다. API 인증 실패는 전체를 멈춘다.
-AI 단계가 실패하면 기계적 결과로 진행하고 경고를 남긴다.
-"""
-
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, field
@@ -43,10 +33,9 @@ from blog_auto.text import compact
 
 ORIGIN_SEED = "SEED"
 ORIGIN_NEWS = "NEWS"
-# 어제 데이터가 아직 없을 때를 대비해 앞으로 더 받는 날 — 창은 응답의 마지막 날짜에 맞춘다
 DATALAB_EXTRA_DAYS = 3
-REVIEW_AI = "AI"  # 이번 실행에 AI 가 검토함 (또는 모두 유효한 이전 판정)
-REVIEW_MECHANICAL = "MECHANICAL"  # AI 없이 제외 키워드만 — AI 꺼짐 · 실패
+REVIEW_AI = "AI"
+REVIEW_MECHANICAL = "MECHANICAL"
 
 
 class KeywordStatsSource(Protocol):
@@ -86,9 +75,9 @@ class Sources:
     searchad: KeywordStatsSource
     search: SearchSource
     datalab: TrendSource
-    ecos: IndicatorSource | None  # None = ECOS 키 없음
+    ecos: IndicatorSource | None
     phrases: PhraseSource
-    agent: KeywordAgent | None  # None = AI 단계 없이 기계적으로만
+    agent: KeywordAgent | None
 
 
 @dataclass
@@ -181,7 +170,6 @@ class Collector:
         self._now = now
         self._run_id = run_id
         self._summary = CollectSummary(topics={topic: TopicSummary() for topic in config.topics})
-        # None = 제한 없음 (기계적 거름만). 집합이면 AI 가 통과시킨 키워드만 호출 자리를 쓴다
         self._allowed: set[str] | None = None
         self._written: set[int] = set()
 
@@ -197,9 +185,7 @@ class Collector:
         self._log.event("collect", "summary", **self._summary.as_dict())
         return self._summary
 
-    # ------------------------------------------------------------ 후보 모으기
     def _gather(self) -> dict[str, Candidate]:
-        # 키는 대문자 — 검색광고가 영문을 대문자로 돌려줌 (ISA · IRP)
         candidates: dict[str, Candidate] = {}
         news_inputs: list[NewsTopicInput] = []
         for topic in self._config.topics:
@@ -222,11 +208,9 @@ class Collector:
         for topic, keywords in self._pick_news_keywords(news_inputs).items():
             summary = self._summary.topics[topic]
             summary.news_picked = len(keywords)
-            # 검색광고 힌트는 띄어쓰기 · 문장부호를 뺀 꼴이어도 받음
             hints = _dedupe(form for form in (compact(keyword) for keyword in keywords) if form)
             for batch in _chunks(hints, MAX_HINTS_PER_REQUEST):
                 stats = self._guard(Api.SEARCHAD, partial(self._sources.searchad.keyword_stats, batch)) or []
-                # 그 키워드 자신의 행만 — 연관 키워드까지 넣으면 뉴스 후보가 수천 개로 늘어남
                 by_keyword = {stat.keyword.upper(): stat for stat in stats}
                 for hint in batch:
                     stat = by_keyword.get(hint.upper())
@@ -238,7 +222,6 @@ class Collector:
 
     def _pick_news_keywords(self, inputs: Sequence[NewsTopicInput]) -> dict[Topic, list[str]]:
         per_topic = self._config.news_phrase_top_n
-        # 기계적 결과 — AI 가 없거나 실패하면 kiwi 빈도순 상위
         mechanical: dict[Topic, list[str]] = {item.topic: list(item.frequent_phrases[:per_topic]) for item in inputs}
         agent = self._sources.agent
         if agent is None or not any(item.titles for item in inputs):
@@ -254,9 +237,7 @@ class Collector:
             self._log.event("collect", "news_keywords_problems", problems=problems)
         return accepted
 
-    # ------------------------------------------------------------ AI 검토 (D95)
     def _review(self, candidates: dict[str, Candidate]) -> set[str] | None:
-        """AI 가 통과시킨 키워드 집합. None 이면 AI 없이 제외 키워드만으로 거른 상태."""
         summary = self._summary.review
         pool: list[Candidate] = []
         for topic in self._config.topics:
@@ -289,7 +270,6 @@ class Collector:
             try:
                 review, session_id = agent.review_keywords(items, today=self._today)
             except AgentStepError as exc:
-                # 이전 판정(캐시)의 제외는 그대로 두고, 나머지는 제외 키워드만으로
                 self._warn(f"AI 후보 검토 실패 — 제외 키워드만으로 진행: {exc}")
                 return None
             verdicts, problems = apply_review(items, review)
@@ -311,7 +291,6 @@ class Collector:
                     candidate.topic = candidate.review.topic
             else:
                 summary.rejected += 1
-        # 판정이 빠진 후보는 이번에는 검토 없이 통과 (캐시하지 않아 다음 실행에 다시 물음)
         return {c.keyword.upper() for c in pool if c.review is None or c.review.keep}
 
     def _save_reviews(self, verdicts: dict[str, ReviewVerdict], session_id: str) -> None:
@@ -332,18 +311,14 @@ class Collector:
             record_reviews(self._connection, self._run_id, records)
 
     def _usable(self, candidate: Candidate) -> bool:
-        """호출 자리(데이터랩 · 문서 수)를 쓸 수 있는 후보."""
         if candidate.exclusion is not None or candidate.rejected_by_review or candidate.volume <= 0:
             return False
         return self._allowed is None or candidate.keyword.upper() in self._allowed
 
-    # ------------------------------------------------------------ 데이터랩 검색량 증가율 (D79)
     def _measure_trends(self, candidates: dict[str, Candidate]) -> int:
         config = self._config
         eligible = [c for c in candidates.values() if self._usable(c)]
-        # 뉴스 키워드(가장 새로운 신호) 먼저, 남은 자리는 월간 검색수 순
         chosen = sorted(eligible, key=lambda c: (c.origin != ORIGIN_NEWS, -c.volume, c.keyword))[: config.datalab_top_n]
-        # 한 요청 안에서 가장 큰 값이 100 → 크기가 비슷한 것끼리 묶어야 작은 키워드가 0 근처로 눌리지 않음
         chosen.sort(key=lambda c: (-c.volume, c.keyword))
         days = config.trend_recent_days + config.trend_base_days
         end = self._today - timedelta(days=1)
@@ -362,7 +337,6 @@ class Collector:
                 series = ratios.get(candidate.keyword)
                 if series is None:
                     continue
-                # 응답에 없는 날은 검색이 없던 날로 봄
                 daily = [series.get(day, 0.0) for day in window]
                 candidate.trend = trend_multiple(
                     daily,
@@ -374,7 +348,6 @@ class Collector:
                 measured += 1
         return measured
 
-    # ------------------------------------------------------------ 블로그 문서 수 · 저장
     def _count_and_store(self, candidates: dict[str, Candidate]) -> None:
         for topic in self._config.topics:
             summary = self._summary.topics[topic]
@@ -387,7 +360,6 @@ class Collector:
             excluded: list[Candidate] = []
             for candidate in pool:
                 if candidate.exclusion_reason() is not None:
-                    # 잘린 선 위에서 제외된 것만 남김 — 무엇이 왜 빠졌는지 보이게
                     excluded.append(candidate)
                     continue
                 if not self._usable(candidate):
@@ -413,7 +385,6 @@ class Collector:
                     topic=candidate.topic.upper(),
                     exclusion_reason=candidate.exclusion_reason(),
                     now=now,
-                    # AI 가 주제를 다시 정했으면 처음 주제보다 그 판정을 따름
                     reassign_topic=candidate.review is not None and candidate.review.keep,
                 )
                 self._written.add(keyword_id)
@@ -450,7 +421,6 @@ class Collector:
         return len(rows)
 
     def _prune_day(self) -> int:
-        # 한 행도 못 썼으면(전부 실패) 이전 결과를 지우지 않음
         if not self._written:
             return 0
         with transaction(self._connection):
@@ -459,7 +429,6 @@ class Collector:
             self._log.event("collect", "pruned_same_day", removed=removed)
         return removed
 
-    # ------------------------------------------------------------ ECOS 지표
     def _collect_indicators(self) -> dict[str, int]:
         ecos = self._sources.ecos
         if ecos is None:
@@ -486,10 +455,7 @@ class Collector:
                 stored[series.id] = upsert_points(self._connection, series.id, points, iso(self._now()))
         return stored
 
-    # ------------------------------------------------------------ 실패 처리
     def _guard[T](self, api: Api, action: Callable[[], T]) -> T | None:
-        # 상한에 닿은 API 는 다시 부르지 않음 — 429 를 받고도 계속 부르면 제한이 길어짐
-        # (검색광고 API 공지 2020-12-18)
         if api.value in self._summary.exhausted:
             return None
         try:
@@ -517,7 +483,6 @@ def _add(candidates: dict[str, Candidate], stat: KeywordStat, topic: Topic, orig
     if existing is None:
         candidates[key] = Candidate(stat=stat, topic=topic, origin=origin)
     elif origin == ORIGIN_NEWS:
-        # 시드 키워드에서도 나온 키워드가 뉴스에도 나오면 「지금 뉴스에 있다」가 더 중요한 신호
         existing.origin = ORIGIN_NEWS
 
 

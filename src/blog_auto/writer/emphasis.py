@@ -1,9 +1,3 @@
-"""본문 강조 고르기 — 작성 AI 가 표시한 조각 중 규칙에 맞는 것만 남긴다 (D125).
-
-본문 글자는 바꾸지 않아 검사 · 저장 전 대조에 영향이 없다. 맞지 않는 조각은 재작성하지 않고 버린다 — 강조가 하나
-빠질 뿐이라 재작성 사용량을 쓸 일이 아니다.
-"""
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -21,7 +15,6 @@ class EmphasisLimits:
 
 
 def accept_emphasis(blocks: Sequence[Block], limits: EmphasisLimits) -> tuple[list[Block], list[str]]:
-    """(조각을 고른 블록, 버린 조각과 사유). 상한을 넘으면 글 순서대로 앞의 것을 남긴다."""
     used = {"bold": 0, "accent": 0}
     caps = {"bold": limits.bold_max, "accent": limits.accent_max}
     result: list[Block] = []

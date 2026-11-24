@@ -1,4 +1,4 @@
-"""단계 호출 기록 — 호출마다 agent_calls 한 행 · 원문 파일 · 한도 사용률이 남는다 (DESIGN §4.2 · §4.5)."""
+"""단계 호출 기록 — 호출마다 agent_calls 한 행 · 원문 파일 · 한도 사용률이 남는다."""
 
 import json
 import sqlite3

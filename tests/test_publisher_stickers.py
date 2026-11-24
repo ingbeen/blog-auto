@@ -1,4 +1,4 @@
-"""스티커 팩 탭 넘김 — 줄 밖으로 밀린 팩 탭은 「이전」 · 「다음」으로 넘겨 보이게 한 뒤 누른다 (docs/POC.md P13).
+"""스티커 팩 탭 넘김 — 줄 밖으로 밀린 팩 탭은 「이전」 · 「다음」으로 넘겨 보이게 한 뒤 누른다.
 
 넘김 줄은 실제 DOM 배치(가려짐)에 달려 있어 시스템 크롬을 헤드리스로 띄운 가짜 패널에서 실제 `Editor` 를 돌린다.
 네트워크는 쓰지 않는다.
@@ -49,7 +49,7 @@ aside { position: absolute; left: 400px; top: 0; width: 300px; }
 <script>
 window.clicked = [];
 let shift = 0;
-// 끝에 닿은 쪽 화살표는 꺼진다 — 처음에는 「이전」이 꺼져 있다 (docs/POC.md P14)
+// 끝에 닿은 쪽 화살표는 꺼진다 — 처음에는 「이전」이 꺼져 있다
 function place(value) {
   shift = Math.min(0, Math.max(-264, value));
   document.getElementById("tabs").style.transform = `translateX(${shift}px)`;
@@ -129,7 +129,7 @@ def test_visible_pack_tab_is_clicked_without_moving(page: Page, rules: Publisher
 def test_strip_moving_by_itself_between_reading_and_clicking_is_read_again(page: Page, rules: PublisherConfig) -> None:
     """판정한 뒤 쉬는 동안 줄이 스스로 넘어가면 다시 읽고 판정한다 — 꺼진 화살표를 누르러 가지 않는다.
 
-    [실측] 2026-11-19 첫 blog run: 패널을 다시 연 직후 「다음」을 골랐는데 누를 때는 꺼져 있어 30초 시간 초과.
+    첫 blog run: 패널을 다시 연 직후 「다음」을 골랐는데 누를 때는 꺼져 있어 30초 시간 초과.
     줄이 마지막에 고른 팩(맨 오른쪽) 쪽으로 스스로 넘어간 것으로 본다(추정).
 
     Given: 처음에 줄 오른쪽 밖인 clip_001, 「스티커 추가」를 누르고 0.6초 뒤 줄이 스스로 끝으로 넘어감

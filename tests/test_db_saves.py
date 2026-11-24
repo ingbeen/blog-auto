@@ -1,4 +1,4 @@
-"""임시저장 기록 — saves 테이블(v4) · 하루 상한 셈 · posts 의 SAVED · SAVE_FAILED (DESIGN §6.1, D103)."""
+"""임시저장 기록 — saves 테이블(v4) · 하루 상한 셈 · posts 의 SAVED · SAVE_FAILED."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -85,7 +85,7 @@ def test_v3_db_gains_saves_keeping_posts(tmp_path: Path) -> None:
 
 
 def test_clicks_are_counted_from_the_given_moment(connection: sqlite3.Connection) -> None:
-    """하루 상한은 「저장」을 누른 기록만 센다 — 시작만 한 시도는 세지 않고, 경계 시각은 포함 (D103).
+    """하루 상한은 「저장」을 누른 기록만 센다 — 시작만 한 시도는 세지 않고, 경계 시각은 포함.
 
     Given: 누른 시도 2건(어제 23:59 · 오늘 00:00), 누르기 전에 끝난 시도 1건
     When: 오늘 00:00 부터 세면
@@ -138,7 +138,7 @@ def _attempt(connection: sqlite3.Connection, started: str, finished: str | None)
 def test_attempt_covers_its_span_and_the_close_grace(
     connection: sqlite3.Connection, minute: str, covered: bool
 ) -> None:
-    """앞선 시도의 시작 분부터 끝 + 2분(크롬을 닫는 동안 보관될 수 있음)까지만 우리 것으로 본다 (D107).
+    """앞선 시도의 시작 분부터 끝 + 2분(크롬을 닫는 동안 보관될 수 있음)까지만 우리 것으로 본다.
 
     Given: 10:00:14 에 시작해 10:01:30 에 끝난 시도
     When: 그 분의 보관 시각을 물으면

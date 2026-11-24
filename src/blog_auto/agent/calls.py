@@ -1,8 +1,3 @@
-"""단계 호출 기록 — `invoke` 한 번마다 `agent_calls` 한 행과 원문 파일을 남긴다 (DESIGN §4.2 · §4.5).
-
-수집(06)과 글 작성(07)의 단계가 같은 기록 · 같은 토큰 계산을 쓰게 한 곳에 둔다.
-"""
-
 import sqlite3
 import time
 import uuid
@@ -21,8 +16,6 @@ from blog_auto.db.runs import AgentCallRecord, record_agent_call
 
 
 class StepCaller(Protocol):
-    """`agent.calls.AgentCaller` 의 모양 — 테스트는 가짜로 바꾼다."""
-
     def call[T: BaseModel](
         self,
         step_name: str,
@@ -56,7 +49,6 @@ class AgentCaller:
         runner: Runner = run_subprocess,
         account: str | None = None,
     ) -> None:
-        """account — agent.token_file 이 누구의 토큰인지, agent_calls 에 남길 계정 이름 (None = 모름)."""
         self._agent = agent
         self._connection = connection
         self._run_id = run_id
@@ -66,7 +58,6 @@ class AgentCaller:
         self._now = now
         self._runner = runner
         self._account = account
-        # 마지막 호출이 받은 사용률 — 실패한 호출도 (거부돼도 온다, D129)
         self.last_rate_limit: RateLimit | None = None
 
     def call[T: BaseModel](
@@ -79,9 +70,7 @@ class AgentCaller:
         raw_dir: Path,
         post_id: int | None = None,
     ) -> tuple[T, str]:
-        """응답 모델과 세션 ID. 실패하면 기록을 남긴 뒤 `AgentStepError` 를 올린다."""
         if not raw_dir.is_relative_to(self._runs_dir):
-            # 부른 뒤에 상대 경로를 못 만들면 쓴 양을 기록하지 못함 → 부르기 전에 거부
             raise ValueError(f"원문 폴더가 runs 폴더({self._runs_dir}) 밖입니다: {raw_dir}")
         session_id = uuid.uuid4()
         raw_path = raw_dir / f"{step_name.lower()}-{session_id}.json"
@@ -128,8 +117,6 @@ class AgentCaller:
 def _token_counts(
     model_usage: Mapping[str, Any], usage: Mapping[str, Any]
 ) -> tuple[int | None, int | None, int | None, int | None]:
-    """(입력, 출력, 캐시 생성, 캐시 읽기) 토큰. 기준은 모델별 modelUsage 의 합 — 최상위 usage 는
-    여러 턴의 합계가 아니고 예산 초과 응답에서 0 이라 modelUsage 가 없을 때만 쓴다 (DESIGN §4.2)."""
     models = [entry for entry in model_usage.values() if isinstance(entry, Mapping)]
     if models:
         keys = ("inputTokens", "outputTokens", "cacheCreationInputTokens", "cacheReadInputTokens")

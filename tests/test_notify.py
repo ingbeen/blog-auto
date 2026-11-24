@@ -1,4 +1,4 @@
-"""알림 — 조용한 시간 판정(D81), 상한에 맞춘 나누기, 텔레그램 sendMessage 요청 · 재시도 · 비밀값 가림 (DESIGN §7.8).
+"""알림 — 조용한 시간 판정, 상한에 맞춘 나누기, 텔레그램 sendMessage 요청 · 재시도 · 비밀값 가림.
 
 상한 · 무음 · 재시도 대기는 Bot API 문서의 sendMessage(「1-4096 characters」) · ResponseParameters(retry_after).
 """
@@ -216,7 +216,7 @@ def test_send_posts_chat_text_and_silent_flag() -> None:
 
 
 def test_secrets_are_masked_before_sending() -> None:
-    """알림 글에 섞인 비밀값(설정의 값 · 봇 토큰 꼴)을 가린 뒤 보낸다 (DESIGN §10).
+    """알림 글에 섞인 비밀값(설정의 값 · 봇 토큰 꼴)을 가린 뒤 보낸다.
 
     Given: 사유에 API 키와 봇 토큰이 섞인 글
     When: 보내면
@@ -332,7 +332,7 @@ def test_disabled_notify_has_no_sender(write_config: WriteConfig, tmp_path: Path
 
 
 def test_enabled_notify_without_token_is_refused(write_config: WriteConfig, tmp_path: Path) -> None:
-    """알림을 켰는데 토큰 · chat id 가 없으면 NotifyError — 사전 점검이 시작을 거부한다 (P7).
+    """알림을 켰는데 토큰 · chat id 가 없으면 NotifyError — 사전 점검이 시작을 거부한다.
 
     Given: 켠 알림, chat id 만 있는 .env
     When: 보내는 쪽을 만들면

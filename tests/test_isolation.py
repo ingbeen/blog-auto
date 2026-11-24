@@ -1,4 +1,4 @@
-"""Claude 인증 · 격리 점검 — auth status · 짧은 호출의 init · 응답이 기대와 다르면 문제를 하나씩 알린다 (§4.3)."""
+"""Claude 인증 · 격리 점검 — auth status · 짧은 호출의 init · 응답이 기대와 다르면 문제를 하나씩 알린다."""
 
 import json
 from collections.abc import Callable, Mapping, Sequence
@@ -215,7 +215,7 @@ def test_unusable_key_file_stops_before_running(machine: Machine) -> None:
 
 
 def test_api_key_in_environment_stops_before_running(machine: Machine) -> None:
-    """ANTHROPIC_API_KEY 가 있으면 claude 를 실행하기 전에 거부한다 (D20).
+    """ANTHROPIC_API_KEY 가 있으면 claude 를 실행하기 전에 거부한다.
 
     Given: 빈 ANTHROPIC_API_KEY 가 든 환경
     When: 점검하면

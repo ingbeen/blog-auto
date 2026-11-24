@@ -1,4 +1,4 @@
-"""선정 — 후보 풀은 주제마다 점수 상위, 응답은 id 로 다시 검사 (DESIGN §7.2, D95)."""
+"""선정 — 후보 풀은 주제마다 점수 상위, 응답은 id 로 다시 검사."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -35,7 +35,7 @@ def _add(connection: sqlite3.Connection, keyword: str, topic: str, score: float,
 
 
 def test_pool_takes_top_per_topic_not_global_top(connection: sqlite3.Connection) -> None:
-    """후보 풀은 주제마다 점수 상위다 — 전체 점수순이면 환율 계열이 풀을 독차지한다 ([실측] 2026-11-18).
+    """후보 풀은 주제마다 점수 상위다 — 전체 점수순이면 환율 계열이 풀을 독차지한다.
 
     Given: 경제 3개(점수 90 · 80 · 70), 정책 2개(점수 5 · 4), 재테크 1개(점수 3)
     When: 주제마다 2개씩 풀을 만들면

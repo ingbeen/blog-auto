@@ -1,10 +1,3 @@
-"""글 작성 단계의 공용 모델 (DESIGN §8) — `--json-schema` 에 넘기는 스키마의 원천이다.
-
-블록은 판별 유니온이 아니라 일반 유니온(anyOf)이다 — `Field(discriminator=)` 는 스키마에 discriminator 키워드를 넣어
-CLI 가 「strict mode: unknown keyword」로 거부한다 ([실측] 2026-11-18, docs/POC.md P11). `type` 이 Literal 이라
-검증은 한 갈래로만 맞는다.
-"""
-
 from typing import Literal
 
 from pydantic import BaseModel, HttpUrl
@@ -12,10 +5,6 @@ from pydantic import BaseModel, HttpUrl
 from blog_auto.config import Topic
 from blog_auto.text import reader_lines
 
-# ---------------------------------------------------------------- 리서치
-
-
-# PostPackage.images 에서 제목 카드(대표 이미지)의 열쇠 — 나머지 열쇠는 블록 번호
 TITLE_CARD_KEY = "title_card"
 
 
@@ -24,7 +13,7 @@ class Source(BaseModel):
     url: HttpUrl
     title: str
     publisher: str
-    published_at: str | None  # 글이 말하는 시점과 발행일을 구분해 적는다
+    published_at: str | None
     is_official: bool
 
 
@@ -32,20 +21,17 @@ class Fact(BaseModel):
     claim: str
     value: str | None
     unit: str | None
-    as_of: str | None  # 정보의 기준일
+    as_of: str | None
     source_ids: list[str]
 
 
 class Research(BaseModel):
-    queries: list[str]  # 실제로 쓴 검색어 전부
+    queries: list[str]
     sources: list[Source]
     facts: list[Fact]
     reader_questions: list[str]
     conflicts: list[str]
     unverified: list[str]
-
-
-# ---------------------------------------------------------------- 글 블록
 
 
 class HeadingBlock(BaseModel):
@@ -57,13 +43,13 @@ class HeadingBlock(BaseModel):
 
 
 class Emphasis(BaseModel):
-    text: str  # 그 문단의 한 줄 안에 그대로 있는 조각
-    style: Literal["bold", "accent"]  # accent = 굵게 + 강조색 (D125)
+    text: str
+    style: Literal["bold", "accent"]
 
 
 class ParagraphBlock(BaseModel):
     type: Literal["paragraph"]
-    text: str  # \n 은 새 문단
+    text: str
     align: Literal["left", "center"]
     source_ids: list[str]
     emphasis: list[Emphasis]
@@ -86,7 +72,7 @@ class QuoteBlock(BaseModel):
     type: Literal["quote"]
     text: str
     source_ids: list[str]
-    style: Literal["default", "bubble"]  # bubble = 핵심 문구 말풍선 (D126 · P19)
+    style: Literal["default", "bubble"]
 
     def text_lines(self) -> list[str]:
         return reader_lines(self.text)
@@ -113,7 +99,7 @@ class TableBlock(BaseModel):
 class ImageBlock(BaseModel):
     type: Literal["image"]
     kind: Literal["chart", "illustration"]
-    spec: str  # chart 는 series_id, illustration 은 그릴 내용
+    spec: str
     alt: str
     caption: str | None
 
@@ -123,7 +109,7 @@ class ImageBlock(BaseModel):
 
 class StickerBlock(BaseModel):
     type: Literal["sticker"]
-    emotion: str  # sticker_map 의 키
+    emotion: str
 
     def text_lines(self) -> list[str]:
         return []
@@ -155,14 +141,12 @@ class PostDraft(BaseModel):
     리서치에서 채운다 (옮겨 적기 방지, D23)."""
 
     title: str
-    title_candidates: list[str]  # 3개
-    thumbnail_lines: list[str]  # 대표 이미지에 크게 들어갈 2줄 (D127)
+    title_candidates: list[str]
+    thumbnail_lines: list[str]
     tags: list[str]
-    summary: str  # 텔레그램 요약용 2 ~ 3문장
+    summary: str
     blocks: list[Block]
 
-
-# ---------------------------------------------------------------- 선정 (D95 — 입력 id 로 돌려받는다)
 
 SelectRejectReason = Literal["policy", "recent_duplicate", "similar_to_selected", "hard_to_verify"]
 
@@ -170,7 +154,7 @@ SelectRejectReason = Literal["policy", "recent_duplicate", "similar_to_selected"
 class SelectedTopic(BaseModel):
     id: str
     format: Topic
-    search_intent: str  # 검색 의도 — 독자의 검색 질문 하나 (D33)
+    search_intent: str
     reason: str
 
 
@@ -185,17 +169,14 @@ class SelectResult(BaseModel):
     rejected: list[RejectedCandidate]
 
 
-# ---------------------------------------------------------------- 일러스트 · 검증
-
-
 class Illustration(BaseModel):
     svg: str
     alt: str
 
 
 class Finding(BaseModel):
-    block_index: int  # 제목 · 썸네일 문구 · 요약 · 태그면 -1
-    quote: str  # 글에서 그대로 옮긴 문제 부분
+    block_index: int
+    quote: str
     kind: Literal["unsupported", "mismatch", "overclaim", "wrong_source", "policy", "misleading"]
     severity: Literal["must_fix", "should_fix"]
     reason: str
@@ -230,15 +211,12 @@ class FinalDraft(PostDraft):
     decisions: list[Decision]
 
 
-# ---------------------------------------------------------------- 글 패키지 (임시저장의 유일한 입력, DESIGN §7.5)
-
-
 class PostPackage(PostDraft):
-    sources: list[Source]  # 블록이 가리킨 리서치 출처 — 본문에 보이지 않는다 (D35)
+    sources: list[Source]
     keyword: str
     format: Topic
     search_intent: str
     tone: str
-    variation: dict[str, str]  # 고른 구성 변주 — 축 이름 → 선택 (D34)
-    images: dict[str, str]  # 블록 번호 → PNG 상대 경로 (제목 카드는 "title_card")
+    variation: dict[str, str]
+    images: dict[str, str]
     created_at: str

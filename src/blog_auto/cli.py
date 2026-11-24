@@ -1,5 +1,3 @@
-"""`blog` 명령 (DESIGN §7.9)."""
-
 import json
 import os
 from collections.abc import Iterator
@@ -65,9 +63,8 @@ notify_app = typer.Typer(no_args_is_help=True, help="텔레그램 알림")
 app.add_typer(notify_app, name="notify")
 schedule_app = typer.Typer(no_args_is_help=True, help="launchd 예약 실행 (매일 설정의 run.schedule_time)")
 app.add_typer(schedule_app, name="schedule")
-account_app = typer.Typer(no_args_is_help=True, help="Claude 계정 — 계정마다 토큰을 저장해 두고 바꿔 쓴다 (D130)")
+account_app = typer.Typer(no_args_is_help=True, help="Claude 계정 — 계정마다 토큰을 저장해 두고 바꿔 쓴다")
 app.add_typer(account_app, name="account")
-# rate_limit_event 의 status — 사람에게 보이는 말
 RATE_STATUS = {"allowed": "허용", "allowed_warning": "경고 — 한도에 가까움", "rejected": "막힘 — 지금은 호출이 거부됨"}
 
 TOPICS = get_args(Topic)
@@ -82,7 +79,6 @@ _STATUS_STYLES = {
 }
 
 
-# 명령이 하나뿐이면 typer 가 그 명령을 루트로 삼음 → callback 을 두어 `blog doctor` 꼴 유지
 @app.callback()
 def main() -> None:
     """네이버 블로그 정보성 글 자동화 — 임시저장까지 (발행은 사람이 한다)."""
@@ -90,7 +86,6 @@ def main() -> None:
 
 @contextmanager
 def _exit_on(console: Console, *errors: type[Exception]) -> Iterator[None]:
-    """errors 가 나면 그 메시지만 보이고 종료 코드 1."""
     try:
         yield
     except errors as exc:
@@ -112,7 +107,6 @@ def doctor() -> None:
     )
     table = Table("점검", "결과", "내용")
     for result in results:
-        # 내용의 `[browser]` 같은 대괄호가 rich 마크업으로 읽혀 사라지지 않게 Text 로 넘김
         table.add_row(result.name, Text(result.status, style=_STATUS_STYLES[result.status]), Text(result.detail))
     console = Console()
     console.print(table)
@@ -126,7 +120,7 @@ def doctor() -> None:
 def usage(
     all_accounts: Annotated[bool, typer.Option("--all", help="저장된 계정마다 잰다 (계정마다 짧은 호출 1번)")] = False,
 ) -> None:
-    """지금 계정의 5시간 · 7일 한도 사용률과 다시 차는 시각 — 짧은 실제 호출 1번 (D129)."""
+    """지금 계정의 5시간 · 7일 한도 사용률과 다시 차는 시각 — 짧은 실제 호출 1번."""
     console = Console()
     with _exit_on(console, ConfigError):
         settings = load_settings()
@@ -167,7 +161,6 @@ def account_use(name: Annotated[str, typer.Argument(help="계정 이름 — blog
     console = Console()
     with _exit_on(console, ConfigError, LockError, AccountError):
         settings = load_settings()
-        # 실행 도중에 바뀌면 한 실행이 두 계정을 섞어 쓴다 — 실행과 같은 잠금을 잡는다 (D114)
         with run_lock(lock_path(settings.paths.home_dir)):
             use_account(settings.agent.token_file, name)
     console.print(Text(f"지금 계정: {name}"))
@@ -176,7 +169,6 @@ def account_use(name: Annotated[str, typer.Argument(help="계정 이름 — blog
 
 
 def _print_usage(console: Console, label: str, settings: Settings, token_file: Path) -> bool:
-    """그 토큰으로 사용률을 재서 보여 준다 — 사용률을 받았으면 True (호출이 거부돼도 사용률은 온다)."""
     agent = settings.agent.model_copy(update={"token_file": token_file})
     console.print(Text(label))
     try:
@@ -312,7 +304,7 @@ def rewrite(
         bool,
         typer.Option(
             "--keep-draft",
-            help="저장된 원고에서 출발 — 작성 없이 검증 · 검토 재작성만 (D131). 조립 전에 멈춘 글은 마지막 원고 (D141)",
+            help="저장된 원고에서 출발 — 작성 없이 검증 · 검토 재작성만. 조립 전에 멈춘 글은 마지막 원고",
         ),
     ] = False,
 ) -> None:
@@ -442,7 +434,6 @@ def _ask_in_terminal(summary: str) -> bool:
 
 
 def _percent(value: float | None) -> str:
-    # 사용률은 0 ~ 1 — 사람에게는 %
     return "-" if value is None else f"{value * 100:.0f}%"
 
 
@@ -516,7 +507,6 @@ def schedule_install() -> None:
     console.print(
         Text(f"매일 {settings.run.schedule_time:%H:%M}(KST) 실행 — {paths.plist} 에 쓸 내용:"), soft_wrap=True
     )
-    # 터미널 폭에서 꺾지 않고 그대로 — 보이는 내용이 쓰는 내용과 같아야 한다
     typer.echo(content.decode("utf-8"))
     if paths.plist.exists():
         console.print("[알림] 이미 있는 plist 를 이 내용으로 바꿉니다")
@@ -563,7 +553,6 @@ def _print_schedule(console: Console, result: ScheduleStatus, log_dir: Path) -> 
 
 
 def _confirm(question: str) -> bool:
-    # 입력이 없거나(EOF) y 가 아니면 하지 않는다
     try:
         answer = input(question)
     except EOFError:
@@ -609,7 +598,6 @@ def trends(
     table = Table(
         "주제", "상태", "출처", "월간 PC", "월간 모바일", "경쟁 정도", "블로그 문서 수", "증가율", "점수", "수집일"
     )
-    # 좁은 터미널에서 다른 칸이 줄더라도 키워드는 줄바꿈 · 생략 없이
     table.columns.insert(0, Column("키워드", no_wrap=True, min_width=12))
     for row in rows:
         table.add_row(*(Text(cell) for cell in _trend_cells(row)))
@@ -634,12 +622,10 @@ def _trend_cells(row: TrendRow) -> tuple[str, ...]:
 
 
 def _growth(multiple: float | None) -> str:
-    # 저장 값은 배수(1.24) — 사람에게는 검색량 증가율(+24%)로 보임
     return "-" if multiple is None else f"{(multiple - 1) * 100:+.0f}%"
 
 
 def _count(value: int | None) -> str:
-    # NULL = 검색광고가 '< 10' 으로 준 값 (D77)
     return "< 10" if value is None else f"{value:,}"
 
 
@@ -740,7 +726,6 @@ def db_backup(
     with _exit_on(console, ConfigError, DatabaseError):
         settings = load_settings()
         target = out or backup_path(settings.paths.data_dir, now_kst())
-        # 마이그레이션 없이 — 스키마를 올리기 전의 사본을 뜰 수 있게
         connection = open_existing(settings.paths.db_file)
         try:
             backup_db(connection, target)

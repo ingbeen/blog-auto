@@ -1,8 +1,3 @@
-"""최근 내 글 — 글 패키지(`post.json`)에서 제목 · 소제목 · 첫 문장 · 본문을 읽는다.
-
-작성이 같은 틀을 피하고(D34), 유사도 검사가 비교하는 데 쓴다.
-"""
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +20,6 @@ class RecentText:
 
 
 def load_recent(runs_dir: Path, posts: Sequence[RecentPost]) -> tuple[list[RecentText], list[str]]:
-    """(읽은 글, 읽지 못한 사유). 사람이 고친 post.json 이 깨져 있어도 작성을 멈추지 않는다."""
     texts: list[RecentText] = []
     problems: list[str] = []
     for post in posts:

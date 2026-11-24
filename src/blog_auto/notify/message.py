@@ -1,10 +1,3 @@
-"""알림 문구 — 실행 요약 · 시작 거부 · 예외 종료 (DESIGN §7.8). 값을 받아 글자만 만든다.
-
-요약의 「사람이 볼 것」: [가독성] 은 개수만, 그 밖 경고는 전문 — 알림은 아침에 무엇부터 볼지 고르는 데 쓰고
-전문은 글 폴더의 gate.json 에 있다. AI 검증의 검토 항목은 재작성으로 끝내 사람에게 보내지 않는다 (D110 · D131).
-폰에서 읽으므로 묶음마다 이름 줄을 두고 값은 한 줄에 하나 (D116).
-"""
-
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -33,10 +26,10 @@ MAYBE_SAVED_GUIDE = "저장됐을 수 있음 — 임시저장 목록을 확인�
 
 @dataclass(frozen=True)
 class CollectReport:
-    stored: int | None  # 이번 수집이 저장한 후보 수 — 수집이 끝나지 못했으면 None
+    stored: int | None
     warnings: tuple[str, ...]
     error: str | None
-    urgent: bool  # API 키 인증 실패 · 키 없음 — 사람이 고쳐야 다음 수집이 된다
+    urgent: bool
 
 
 @dataclass(frozen=True)
@@ -52,7 +45,7 @@ class RunReport:
     usage: Sequence[AgentCallUsage]
     backup: Path | None
     warnings: tuple[str, ...]
-    categories: Mapping[Topic, str]  # 형식 → 발행 창의 카테고리 이름 (설정 [blog.categories])
+    categories: Mapping[Topic, str]
 
 
 def summary_message(report: RunReport) -> str:
@@ -172,7 +165,6 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
 
 
 def _post_accounts(post_id: int, usage: Sequence[AgentCallUsage]) -> list[str]:
-    """그 글을 쓴 계정 — 바꾼 차례대로. 사용률만 잰 호출은 쓴 것이 아니라 뺀다."""
     accounts: list[str] = []
     for call in usage:
         if call.post_id != post_id or call.step == STEP_USAGE_CHECK or call.account is None:
@@ -186,7 +178,6 @@ def _save_state(saved: SaveOutcome | None, save: bool) -> str:
     if not save:
         return "글 패키지"
     if saved is None:
-        # 저장 단계에 오지 못함 — 선정 뒤 예외 등. 패키지는 있다
         return "저장 안 함"
     if saved.result == "SAVED":
         return "임시저장"
@@ -196,7 +187,6 @@ def _save_state(saved: SaveOutcome | None, save: bool) -> str:
 
 
 def _first_line(text: str | None) -> str:
-    # 저장 사유는 Playwright 호출 로그가 붙어 여러 줄이 된다 — 알림엔 첫 줄만, 전문은 run.jsonl (D115)
     lines = (text or "").strip().splitlines()
     if not lines:
         return "-"
@@ -225,7 +215,6 @@ def _usage_lines(usage: Sequence[AgentCallUsage]) -> list[str]:
         by_account.setdefault(call.account, []).append(call)
     if set(by_account) <= {None}:
         return lines + _rate_lines(usage, INDENT)
-    # 계정마다 따로 — 계정이 섞인 처음 → 끝은 뜻이 없다 (D140)
     for account, calls in by_account.items():
         lines += [f"{INDENT}{account or '계정 모름'}", *_rate_lines(calls, INDENT * 2)]
     return lines
@@ -238,7 +227,6 @@ def _rate_lines(calls: Sequence[AgentCallUsage], indent: str) -> list[str]:
 
 
 def _first_last(values: Sequence[float | None]) -> str:
-    # 호출 도중에 받은 계정 전체 값이라 한 박자 늦다 — 처음과 끝만 보인다 (DESIGN §4.2)
     known = [value for value in values if value is not None]
     if not known:
         return "-"
@@ -261,12 +249,10 @@ def _saves_by_dir(write: WriteOutcome) -> dict[str, SaveOutcome]:
 
 
 def _key(path: Path) -> str:
-    # 저장 쪽은 resolve 한 경로를 쓴다 — 같은 글끼리 맞추려고 양쪽 다 resolve
     return str(path.resolve())
 
 
 def _display(path: Path) -> str:
-    # 저장소 루트에서 그대로 붙여 넣을 수 있게
     try:
         return path.resolve().relative_to(REPO_ROOT).as_posix()
     except ValueError:

@@ -1,5 +1,3 @@
-"""`claude -p` 호출 계층 (DESIGN §4.1 · §4.2) — 단계 이름을 모르고, 단계별 값은 부르는 쪽이 넘긴다."""
-
 import json
 import shutil
 import subprocess
@@ -20,16 +18,13 @@ from blog_auto.config import AgentConfig, StepConfig
 from blog_auto.fileio import write_text_atomic
 from blog_auto.masking import mask_secrets
 
-# claude 가 부르는 시스템 명령(git 등)만 — 사용자 셸의 PATH 를 물려주지 않음
 SYSTEM_PATH_DIRS = ("/usr/bin", "/bin")
 FIXED_ENV = {
     "TZ": "Asia/Seoul",
     "LANG": "ko_KR.UTF-8",
     "DISABLE_AUTOUPDATER": "1",
-    # 위쪽 폴더의 CLAUDE.md(전역 · 저장소)가 CLAUDE_CONFIG_DIR 격리와 무관하게 실림 — P1 실측
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-    # 저장소의 git 상태 스냅숏이 컨텍스트에 실리지 않게
     "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1",
     "DISABLE_TELEMETRY": "1",
 }
@@ -45,16 +40,11 @@ class AgentRequest:
 
 @dataclass(frozen=True)
 class RateLimit:
-    """호출 도중 마지막으로 받은 계정 전체 한도 사용률 (0 ~ 1).
-
-    호출 도중에 와서 그 호출이 쓴 양은 다음 호출의 값에 드러난다 (P11 실측). None = 값을 읽지 못함.
-    """
-
     five_hour_utilization: float | None
     seven_day_utilization: float | None
-    five_hour_resets_at: datetime | None = None  # 그 창이 다시 차는 시각 (KST)
+    five_hour_resets_at: datetime | None = None
     seven_day_resets_at: datetime | None = None
-    status: str | None = None  # allowed · allowed_warning · rejected — rejected 면 지금 호출이 거부된다
+    status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -65,7 +55,6 @@ class AgentResult[T: BaseModel]:
     detail: str
     total_cost_usd: float | None
     usage: Mapping[str, Any]
-    # 모델별 사용량 — 예산 초과 응답은 usage 가 0 이고 실제 양은 여기에만 있음 (P3 실측)
     model_usage: Mapping[str, Any]
     rate_limit: RateLimit | None
     raw_path: Path
@@ -73,7 +62,7 @@ class AgentResult[T: BaseModel]:
 
 @dataclass(frozen=True)
 class RunOutput:
-    returncode: int | None  # 시간 초과로 끊었으면 None
+    returncode: int | None
     stdout: str
     stderr: str
 
@@ -112,10 +101,8 @@ def build_args(
     args = [
         str(claude_path),
         "-p",
-        # 한도 사용률(rate_limit_event)은 stream-json 에만 옴 — json 출력에는 없음 (P11 실측)
         "--output-format",
         "stream-json",
-        # -p 에서 stream-json 은 --verbose 없이 거부됨 (CLI 오류 실측)
         "--verbose",
         "--json-schema",
         json.dumps(schema, ensure_ascii=False),
@@ -128,7 +115,6 @@ def build_args(
         "--tools",
         tools,
         "--strict-mcp-config",
-        # local 제외 — 개발 세션이 저장소 루트에 만드는 .claude/settings.local.json 을 읽지 않게 (P1 실측)
         "--setting-sources",
         "user,project",
         "--permission-prompts",
@@ -137,12 +123,10 @@ def build_args(
         str(step.budget_usd),
         "--max-turns",
         str(step.max_turns),
-        # 덧붙임 — 바꿔 쓰면 CLI 기본 프롬프트의 도구 안내까지 빠진다
         "--append-system-prompt-file",
         str(agent.system_prompt_file),
     ]
     if step.tools:
-        # 묻지 않고 쓰게 허용 — --permission-prompts none 이라 허용 목록 밖의 도구는 거부됨
         args += ["--allowedTools", tools]
     return args
 
@@ -163,7 +147,6 @@ class LaunchProblem:
 
 def prepare_launch(agent: AgentConfig, environ: Mapping[str, str]) -> Launch | LaunchProblem:
     try:
-        # 호출할 때마다 읽음 — 키 파일만 바꾸면 다음 호출부터 새 토큰
         token = agent.token_file.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError) as exc:
         return LaunchProblem(
@@ -184,7 +167,6 @@ def prepare_launch(agent: AgentConfig, environ: Mapping[str, str]) -> Launch | L
             token=token,
         )
     claude_path = Path(found)
-    # HOME 은 설정의 `~` 를 펼친 값과 같게 — 이 프로세스의 홈
     env = build_env(claude_path=claude_path, home=Path.home(), config_dir=agent.config_dir, token=token)
     return Launch(claude_path=claude_path, token=token, env=env)
 
@@ -235,7 +217,6 @@ def run_subprocess(
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
-        # 시간 초과 때 모인 출력은 text=True 여도 bytes 로 옴 (subprocess 문서)
         return RunOutput(returncode=None, stdout=_decode(exc.stdout), stderr=_decode(exc.stderr))
     return RunOutput(returncode=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
 
@@ -324,7 +305,6 @@ def _attempt[T: BaseModel](
 
 
 def _find_envelope(stdout: str) -> dict[str, Any] | None:
-    # 통째로 → 줄 단위(뒤에서부터) — 경고 줄이 섞이거나 메시지가 줄마다 와도 결과 메시지를 찾게
     for text in (stdout, *reversed(stdout.splitlines())):
         try:
             value = json.loads(text)
@@ -340,7 +320,6 @@ def _find_envelope(stdout: str) -> dict[str, Any] | None:
 
 
 def json_lines(text: str) -> list[dict[str, Any]]:
-    """줄마다 JSON 객체로 읽히는 것만 — 경고 줄 · 깨진 줄은 건너뛴다."""
     messages: list[dict[str, Any]] = []
     for line in text.splitlines():
         try:
@@ -379,7 +358,6 @@ def _utilization(windows: Mapping[str, Any], name: str) -> float | None:
 
 
 def _resets_at(windows: Mapping[str, Any], name: str) -> datetime | None:
-    # resetsAt 은 유닉스 초 ([실측] 2026-11-20 rate_limit_info.unifiedWindows)
     value = _window_number(windows, name, "resetsAt")
     return None if value is None else datetime.fromtimestamp(value, KST)
 
@@ -401,7 +379,6 @@ def _find_payload(envelope: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def _cut_outer_object(text: str) -> dict[str, Any] | None:
-    # 처음 { 부터 마지막 } 까지 — 코드펜스 · 앞뒤 군말을 버림
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end < start:
         return None

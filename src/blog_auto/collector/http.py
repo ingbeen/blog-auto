@@ -1,8 +1,3 @@
-"""외부 API 호출 공통 — 호출 상한 확인, 원문 · 호출 기록, 실패 갈래, 재시도 (D76 · D78, DESIGN §9).
-
-클라이언트(검색광고 · 검색 · 데이터랩 · ECOS)는 URL · 헤더 · 응답 판정만 정하고 호출은 모두 여기를 거친다.
-"""
-
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -17,7 +12,6 @@ from blog_auto.clock import iso
 from blog_auto.masking import mask_secrets
 
 RESULT_OK = "OK"
-# 실패 응답 본문은 메시지에 이만큼만 — 원문 전체는 raw 파일에 있음
 ERROR_BODY_PREVIEW_CHARS = 300
 
 
@@ -59,9 +53,9 @@ class CallLog(Protocol):
 
 @dataclass(frozen=True)
 class ApiResponse:
-    status: int | None  # None = 응답을 받지 못함
+    status: int | None
     text: str
-    error: str | None  # 네트워크 오류 문구 (가린 것)
+    error: str | None
     failure: FailureKind | None
 
 
@@ -99,10 +93,6 @@ class ApiCaller:
         headers: Callable[[], Mapping[str, str]] | None = None,
         retry_waits: Mapping[FailureKind, float] | None = None,
     ) -> ApiResponse:
-        """한 번 보내고, `retry_waits` 에 든 갈래로 실패하면 그만큼 쉬고 1번만 다시 보낸다. 끝내 실패하면 예외.
-
-        `endpoint` 는 기록에 남는 경로라 비밀값을 넣지 않는다 (ECOS 는 키가 URL 경로에 있음).
-        """
         response = self._send(api, method, url, endpoint, classify, params, json_body, headers)
         waits = retry_waits or {}
         if response.failure is not None and response.failure in waits:
@@ -154,7 +144,6 @@ class ApiCaller:
             )
             status, text, error = reply.status_code, reply.text, None
         except httpx.HTTPError as exc:
-            # 오류 문구에 URL(ECOS 는 키 포함)이 들어갈 수 있음
             status, text, error = None, "", mask_secrets(f"{type(exc).__name__}: {exc}", self._secrets)
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         unclassified = ApiResponse(status=status, text=text, error=error, failure=None)
@@ -186,7 +175,6 @@ class ApiCaller:
 
 
 def classify_by_status(response: ApiResponse) -> FailureKind | None:
-    """HTTP 상태만으로 가른다 — 본문에 오류를 싣는 ECOS 는 따로 판정한다."""
     if response.status is None:
         return FailureKind.OTHER
     if response.status == 200:

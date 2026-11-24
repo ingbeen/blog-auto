@@ -1,4 +1,4 @@
-"""스타일 분석 — 블록 · 줄 · 끝말 · 감정 표현 · 스티커 수치, profile.json 에 원문이 없는 것 (DESIGN §7.7, D53).
+"""스타일 분석 — 블록 · 줄 · 끝말 · 감정 표현 · 스티커 수치, profile.json 에 원문이 없는 것.
 
 문장 나누기는 실제 kiwi 를 쓴다(네트워크 없음). 기대값은 아래 합성 샘플을 손으로 센 값이다.
 """
@@ -73,7 +73,7 @@ def profile(morphology: KiwiMorphology) -> dict[str, Any]:
 
 
 def test_blocks_are_split_by_blank_lines(profile: dict[str, Any]) -> None:
-    """블록은 글 블록 안에서 빈 줄 사이의 줄 묶음 — 컴포넌트 경계도 블록을 끊는다 (D100 의 paragraph 블록).
+    """블록은 글 블록 안에서 빈 줄 사이의 줄 묶음 — 컴포넌트 경계도 블록을 끊는다 (우리 글의 paragraph 블록).
 
     Given: 빈 줄로 나뉜 세 묶음 + 다른 글 블록의 한 줄
     When: 분석하면
@@ -143,7 +143,7 @@ def test_sticker_counts_positions_and_identity(profile: dict[str, Any]) -> None:
 
 
 def test_profile_has_no_original_sentences(profile: dict[str, Any]) -> None:
-    """profile.json 은 커밋된다 — 샘플의 원문 줄이 들어가지 않는다 (D53).
+    """profile.json 은 커밋된다 — 샘플의 원문 줄이 들어가지 않는다.
 
     Given: 다섯 줄의 원문
     When: 프로필을 JSON 으로 쓰면

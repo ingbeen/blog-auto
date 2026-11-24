@@ -1,4 +1,4 @@
-"""API 호출 공통 — 호출 전 상한 확인, 시도마다 기록, 정한 갈래만 1번 재시도, 비밀값 가림 (D76 · D78)."""
+"""API 호출 공통 — 호출 전 상한 확인, 시도마다 기록, 정한 갈래만 1번 재시도, 비밀값 가림."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -166,7 +166,7 @@ def test_secret_in_url_is_masked_in_error_and_record() -> None:
 
 
 def test_record_keeps_request_and_raw_body() -> None:
-    """기록에는 요청 파라미터와 응답 본문 원문이 남고, 경로는 넘긴 endpoint 다 (D78).
+    """기록에는 요청 파라미터와 응답 본문 원문이 남고, 경로는 넘긴 endpoint 다.
 
     Given: 파라미터 q=연말정산, 본문 {"total": 3}
     When: 부르면

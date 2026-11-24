@@ -1,5 +1,5 @@
-"""요약 알림 문구 — 저장한 글 · 건너뛴 글(사유) · 사람이 볼 것(D110) · 긴급 · 조치 필요 · 사용량 · 실패 갈래
-(DESIGN §7.8). 폰에서 읽게 묶음마다 이름 줄, 값은 한 줄에 하나 (D116)."""
+"""요약 알림 문구 — 저장한 글 · 건너뛴 글(사유) · 사람이 볼 것 · 긴급 · 조치 필요 · 사용량 · 실패 갈래
+. 폰에서 읽게 묶음마다 이름 줄, 값은 한 줄에 하나."""
 
 from dataclasses import replace
 from datetime import datetime
@@ -71,7 +71,7 @@ def _write(run_dir: Path, posts: list[PostOutcome], saves: list[SaveOutcome] | N
 
 
 def test_headline_is_two_lines_and_each_section_has_a_name_line(tmp_path: Path) -> None:
-    """머리는 두 줄(시각 · 종류 / 결과), 글 · 수집 · 실행 폴더는 빈 줄로 나뉜 묶음이다 (D116).
+    """머리는 두 줄(시각 · 종류 / 결과), 글 · 수집 · 실행 폴더는 빈 줄로 나뉜 묶음이다.
 
     Given: 저장된 글 하나
     When: 요약을 만들면
@@ -90,7 +90,7 @@ def test_headline_is_two_lines_and_each_section_has_a_name_line(tmp_path: Path) 
 
 
 def test_post_block_shows_category_keyword_rewrites_and_state(tmp_path: Path) -> None:
-    """글 묶음은 제목 줄 아래에 카테고리(설정의 이름) · 키워드, 재작성이 있으면 그 횟수, 상태를 한 줄씩 둔다 (D116).
+    """글 묶음은 제목 줄 아래에 카테고리(설정의 이름) · 키워드, 재작성이 있으면 그 횟수, 상태를 한 줄씩 둔다.
 
     Given: 재작성 1번 하고 저장된 finance 글
     When: 요약을 만들면
@@ -112,7 +112,7 @@ def test_post_block_shows_category_keyword_rewrites_and_state(tmp_path: Path) ->
 
 
 def test_saved_post_shows_readability_as_count_and_other_notes_in_full(tmp_path: Path) -> None:
-    """저장한 글: [가독성] 은 개수만, 그 밖 알림은 전문 (D110).
+    """저장한 글: [가독성] 은 개수만, 그 밖 알림은 전문.
 
     Given: 저장된 글 하나 — [가독성] 2건, AI 검증 실패 경고 1건, 스티커를 뺀 저장 알림 1건
     When: 요약을 만들면
@@ -140,7 +140,7 @@ def test_saved_post_shows_readability_as_count_and_other_notes_in_full(tmp_path:
 @pytest.mark.parametrize(("revised", "fixed", "kept"), [(3, 2, 1), (0, 0, 0)], ids=["revised_and_finalized", "none"])
 def test_reviews_are_shown_only_as_the_revised_count(tmp_path: Path, revised: int, fixed: int, kept: int) -> None:
     """검토 항목은 사람에게 가지 않는다 — 알림에는 「재작성에 넘긴 검토」 개수만, AI 마무리가 고치거나 둔 것은
-    보이지 않는다 (D131 · D136).
+    보이지 않는다.
 
     고쳐졌는지는 다음 AI 검증으로만 알 수 있어 「고쳤다」가 아니라 「넘겼다」로 쓴다.
 
@@ -159,7 +159,7 @@ def test_reviews_are_shown_only_as_the_revised_count(tmp_path: Path, revised: in
 
 
 def test_unsaved_post_gets_the_save_command(tmp_path: Path) -> None:
-    """저장하지 못한 글은 사유와 함께 `blog save --post-dir` 한 줄을 준다 (D109).
+    """저장하지 못한 글은 사유와 함께 `blog save --post-dir` 한 줄을 준다.
 
     Given: 첫 글은 저장 실패, 둘째 글은 앞 글에서 멈춰 시작 안 함
     When: 요약을 만들면
@@ -312,7 +312,7 @@ def test_auth_stops_and_blocking_popup_are_flagged_at_the_top(tmp_path: Path) ->
 
 
 def test_closing_a_running_chrome_is_flagged_at_the_top(tmp_path: Path) -> None:
-    """켜져 있던 전용 크롬을 끄고 저장했으면 머리 바로 아래에 경고 — 그 창의 저장 안 한 수정이 사라졌을 수 있다 (D119).
+    """켜져 있던 전용 크롬을 끄고 저장했으면 머리 바로 아래에 경고 — 그 창의 저장 안 한 수정이 사라졌을 수 있다.
 
     Given: 크롬을 끄고 저장한 글 하나
     When: 요약을 만들면
@@ -332,7 +332,7 @@ def test_closing_a_running_chrome_is_flagged_at_the_top(tmp_path: Path) -> None:
 
 
 def test_collect_failure_is_flagged_and_writing_continued(tmp_path: Path) -> None:
-    """수집 실패는 맨 위에 — 키 · 인증 문제는 [긴급], 그 밖은 [수집 실패]. 이전 후보로 썼다고 알린다 (D112).
+    """수집 실패는 맨 위에 — 키 · 인증 문제는 [긴급], 그 밖은 [수집 실패]. 이전 후보로 썼다고 알린다.
 
     Given: API 인증 실패로 끝난 수집, 글 하나는 저장됨
     When: 요약을 만들면
@@ -398,7 +398,7 @@ def _call(post_id: int | None, step: str, account: str, five: float, seven: floa
 
 
 def test_rates_are_shown_per_account_in_the_order_first_used(tmp_path: Path) -> None:
-    """계정을 바꿔 부른 실행은 계정마다 처음 → 끝 — 계정이 섞인 한 줄은 뜻이 없다 (D140).
+    """계정을 바꿔 부른 실행은 계정마다 처음 → 끝 — 계정이 섞인 한 줄은 뜻이 없다.
 
     Given: 수집 · 1편은 dbzoqltm3(5시간 0 → 26% · 7일 27 → 28%), 2편은 dbzoqltm1(0 → 5% · 41 → 42%)
     When: 요약을 만들면
@@ -428,7 +428,7 @@ def test_rates_are_shown_per_account_in_the_order_first_used(tmp_path: Path) -> 
 
 
 def test_post_block_names_the_accounts_that_wrote_it(tmp_path: Path) -> None:
-    """글 묶음에 그 글을 쓴 계정 — 도중에 바꿨으면 차례대로, 재기만 하고 쓰지 않은 계정은 빼고 (D140).
+    """글 묶음에 그 글을 쓴 계정 — 도중에 바꿨으면 차례대로, 재기만 하고 쓰지 않은 계정은 빼고.
 
     Given: 1편이 dbzoqltm3 에서 작성을 거부당한 뒤 dbzoqltm5(여유 없음 — 재기만)를 건너 dbzoqltm1 에서 이어 씀
     When: 요약을 만들면
@@ -511,9 +511,9 @@ PLAYWRIGHT_REASON = (
 
 
 def test_save_reasons_show_only_the_first_line(tmp_path: Path) -> None:
-    """저장 사유 · 브라우저 오류는 첫 줄만 싣고 전문은 run.jsonl 에 있다고 알린다 (D115).
+    """저장 사유 · 브라우저 오류는 첫 줄만 싣고 전문은 run.jsonl 에 있다고 알린다.
 
-    [실측] 2026-11-19 첫 blog run 알림에 Playwright 호출 로그 18줄 · 704자가 그대로 실렸다.
+    첫 blog run 알림에 Playwright 호출 로그 18줄 · 704자가 그대로 실렸다.
 
     Given: 여러 줄 사유로 실패한 저장 하나, 여러 줄 브라우저 오류, 한 줄 사유로 시작 안 한 저장 하나
     When: 요약을 만들면

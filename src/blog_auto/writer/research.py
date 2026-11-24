@@ -1,5 +1,3 @@
-"""리서치 — 프롬프트 변수와, 열리지 않는 출처를 뺀 리서치 (DESIGN §7.2 · §7.3)."""
-
 from collections.abc import Collection, Mapping, Sequence
 from datetime import date
 from typing import Any
@@ -31,7 +29,6 @@ def research_variables(
 
 
 def drop_dead_sources(research: Research, checks: Mapping[str, UrlCheck]) -> tuple[Research, list[str]]:
-    """열리지 않는 출처(404 · 410 · 접속 불가)를 빼고, 그 출처에만 기댄 사실도 뺀다. (정리된 리서치, 뺀 것 설명)."""
     dead = {source.id: checks[str(source.url)] for source in research.sources if checks[str(source.url)].is_dead}
     if not dead:
         return research, []

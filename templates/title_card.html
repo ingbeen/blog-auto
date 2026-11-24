@@ -1,5 +1,4 @@
 {#
-제목 카드(대표 이미지) — 에디터는 본문의 첫 이미지를 대표로 잡는다. 썸네일 문구 두 줄을 크게, 둘째 줄은 강조색 (D127).
 변수:
   font_face_css   번들 폰트 @font-face (data URL)
   font_family     폰트 이름
@@ -9,8 +8,7 @@
   label           위쪽 꼬리표 — 블로그 카테고리 이름
   footnote        아래쪽 작은 글 (예: 2026년 11월 기준)
   colors          {background, decoration, accent, stripe, text}
-글자 요소에는 data-fit 을 단다 — 렌더 코드가 #band(가운데 16:9 띠, 좌우 여백 안) 밖으로 넘쳤는지 이것만 본다.
-문구 줄은 너비를 글자 폭(max-content)으로 둔다 — 상자 너비로 재면 오른쪽이 잘려도 넘침으로 잡히지 않는다.
+글자 요소에는 data-fit 을 단다 — 렌더 코드가 #band 밖으로 넘쳤는지 이것으로 본다.
 #}
 {%- set pad = (width * 0.075) | round | int -%}
 {%- set band = (width * 9 / 16) | round | int -%}

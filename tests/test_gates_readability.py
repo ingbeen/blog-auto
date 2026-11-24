@@ -1,5 +1,5 @@
-"""가독성 — 문단 블록의 줄 · 블록 길이, 표 칸 글자 수가 상한을 넘으면 알림 (D37 · D121). 재작성 사유가 아니다.
-위치는 앞 소제목 (D116)."""
+"""가독성 — 문단 블록의 줄 · 블록 길이, 표 칸 글자 수가 상한을 넘으면 알림. 재작성 사유가 아니다.
+위치는 앞 소제목."""
 
 from typing import Any
 
@@ -76,7 +76,7 @@ def _notes(blocks: list[Any]) -> list[str]:
     ids=["3col_at_limit", "3col_over", "2col_at_limit", "2col_over"],
 )
 def test_table_cell_over_one_mobile_line_is_noted(columns: int, length: int, noted: bool) -> None:
-    """경계: 칸 글자 수가 모바일 한 줄 상한과 같으면 통과, 넘으면 알림 — 3열은 8자, 2열은 8 × 3 ÷ 2 = 12자 (D121).
+    """경계: 칸 글자 수가 모바일 한 줄 상한과 같으면 통과, 넘으면 알림 — 3열은 8자, 2열은 8 × 3 ÷ 2 = 12자.
 
     Given: 상한 8(3열 기준), 칸 하나가 length 자인 columns 열 표
     When: 검사하면

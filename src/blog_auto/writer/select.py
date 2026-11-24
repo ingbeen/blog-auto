@@ -1,9 +1,3 @@
-"""선정 — 후보에 id 를 붙여 AI 에 넘기고, 응답을 id 로 다시 검사한다 (DESIGN §7.2, D95).
-
-후보 풀은 주제마다 점수 상위다 — 전체 점수순이면 한 주제(2026-11-18 수집에서는 환율 계열)가 풀을 독차지해
-「형식이 몰리지 않게」를 지킬 수 없다 (사용자 결정 2026-11-18).
-"""
-
 import json
 import sqlite3
 from collections.abc import Mapping, Sequence
@@ -19,7 +13,6 @@ from blog_auto.text import compact
 
 STEP_SELECT = "SELECT"
 MANUAL_CANDIDATE_ID = "c1"
-# 프롬프트의 사유 표 — 코드는 SelectRejectReason 과 같아야 함
 SELECT_REJECT_REASONS: Mapping[str, str] = {
     "policy": "주제 정책에 맞지 않음",
     "recent_duplicate": "최근 내 글과 같은 제도 · 지표 · 검색 의도",
@@ -37,10 +30,10 @@ TOPICS: tuple[Topic, ...] = get_args(Topic)
 @dataclass(frozen=True)
 class Candidate:
     id: str
-    keyword_id: int | None  # None = DB 에 없는 수동 키워드 (선정 뒤에 넣음)
+    keyword_id: int | None
     keyword: str
-    topic: Topic | None  # None = 형식 없이 받은 처음 보는 수동 키워드 (선정이 정함)
-    monthly_volume: int | None  # PC + 모바일. None = 둘 다 '< 10' 이거나 모름
+    topic: Topic | None
+    monthly_volume: int | None
     doc_count: int | None
     trend_multiple: float | None
     score: float | None
@@ -57,7 +50,6 @@ class Pick:
 def candidate_pool(
     connection: sqlite3.Connection, *, topics: Sequence[Topic], per_topic: int, today: date, days: int
 ) -> list[Candidate]:
-    """주제마다 NEW 후보를 점수순으로 per_topic 개씩. id 는 c1, c2 … (주제 순서대로)."""
     since = (today - timedelta(days=days - 1)).isoformat()
     rows = [
         row
@@ -68,7 +60,6 @@ def candidate_pool(
 
 
 def manual_candidate(connection: sqlite3.Connection, keyword: str, topic: Topic | None) -> Candidate:
-    """`--keyword` 하나 — DB 에 있으면 가장 최근 지표를 같이 보여 준다."""
     rows = query_trends(connection, since="0000-00-00", topic=None, status=None, limit=1, keyword=keyword)
     if rows:
         return _candidate(MANUAL_CANDIDATE_ID, rows[0])
@@ -118,7 +109,6 @@ def select_variables(
 def accept_selection(
     result: SelectResult, candidates: Sequence[Candidate], *, count: int, fixed_format: Topic | None
 ) -> tuple[list[Pick], list[str]]:
-    """받아들인 선정과 문제 목록. 모르는 id · 제외와 겹침 · 같은 후보 두 번 · 비슷한 키워드 · 개수 초과는 버린다."""
     by_id = {candidate.id: candidate for candidate in candidates}
     problems: list[str] = []
     rejected: set[str] = set()
@@ -134,7 +124,6 @@ def accept_selection(
             problems.append(f"모르는 id 버림: {entry.id}")
             continue
         if entry.id in rejected:
-            # 두 곳에 있으면 쓰지 않는 쪽 (주제 정책 「애매하면 쓰지 않는 쪽」)
             problems.append(f"선정 · 제외 둘 다: {entry.id} {candidate.keyword} → 제외")
             continue
         if any(pick.candidate.id == entry.id for pick in picks):
@@ -156,7 +145,6 @@ def accept_selection(
 
 
 def _similar(left: str, right: str) -> bool:
-    # 띄어쓰기 · 문장부호를 빼고 한쪽이 다른 쪽을 품으면 같은 지표로 봄 (「환율」 · 「엔화환율」)
     a, b = compact(left), compact(right)
     return bool(a) and bool(b) and (a in b or b in a)
 
@@ -179,7 +167,6 @@ def _candidate_view(candidate: Candidate) -> dict[str, Any]:
     view = asdict(candidate)
     del view["keyword_id"]
     trend = view.pop("trend_multiple")
-    # 사람이 읽는 꼴 — 배수 1.24 는 검색량 증가율 +24%
     view["growth"] = None if trend is None else f"{(trend - 1) * 100:+.0f}%"
     view["score"] = None if candidate.score is None else round(candidate.score, 2)
     return view

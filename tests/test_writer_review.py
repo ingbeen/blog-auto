@@ -1,4 +1,4 @@
-"""검사 묶음 — 열리지 않는 출처 빼기, AI 숫자 판정은 좁은 문으로만, 검증 결과 합치기 (D36 · D95 · D116)."""
+"""검사 묶음 — 열리지 않는 출처 빼기, AI 숫자 판정은 좁은 문으로만, 검증 결과 합치기."""
 
 from typing import Any, get_args
 
@@ -109,7 +109,7 @@ def test_must_fix_fails_and_should_fix_is_shown_only() -> None:
 
 
 def test_review_item_names_heading_and_kind_but_rewrite_reason_keeps_block_number() -> None:
-    """사람이 볼 검토 항목은 소제목 위치 · 우리말 종류로, 재작성 사유는 블록 번호 · 영어 코드 그대로 (D116).
+    """사람이 볼 검토 항목은 소제목 위치 · 우리말 종류로, 재작성 사유는 블록 번호 · 영어 코드 그대로.
 
     재작성 AI 는 블록 번호로 고칠 자리를 찾는다 — 사람용 표기를 거기까지 바꾸면 고칠 자리를 잃는다.
 
@@ -136,7 +136,7 @@ def _finding(block: int, quote: str, severity: str, kind: str = "misleading") ->
 
 
 def test_merged_factchecks_keep_every_finding_once_with_the_stricter_severity() -> None:
-    """검증을 여러 번 돌리면 지적을 모두 합친다 — 같은 블록 · 같은 인용은 하나로, 엄격도가 갈리면 반드시 쪽 (D135).
+    """검증을 여러 번 돌리면 지적을 모두 합친다 — 같은 블록 · 같은 인용은 하나로, 엄격도가 갈리면 반드시 쪽.
 
     Given: 첫 검증 — 블록 2 「모두 받습니다」 검토 · 블록 0 「도입」 검토,
            둘째 검증 — 블록 2 「모두  받습니다」(공백만 다름) 반드시 · 블록 -1 「제목」 검토
@@ -190,7 +190,7 @@ def test_merged_verdict_is_counted_from_the_merged_findings(
 
 
 def test_merged_number_reviews_dismiss_only_when_every_check_agrees() -> None:
-    """숫자 판정은 이어 붙인다 — 여러 검증이 모두 관용 표현 · 글 구성이라 해야 넘어간다 (D38 · D135).
+    """숫자 판정은 이어 붙인다 — 여러 검증이 모두 관용 표현 · 글 구성이라 해야 넘어간다.
 
     Given: n1 — 첫 검증 idiom · 둘째 검증 unsupported, n2 — 둘 다 unsupported, n3 — 둘 다 structure
     When: 합쳐서 판정을 적용하면
@@ -225,7 +225,7 @@ def test_merging_no_factcheck_is_refused() -> None:
 
 
 def test_combine_keeps_mechanical_reasons_and_findings_apart_for_finalize() -> None:
-    """AI 마무리에 넘길 것을 따로 둔다 — 자동 검사 사유(기계 · 근거 없는 숫자)와 AI 지적, 넘긴 숫자 (D136).
+    """AI 마무리에 넘길 것을 따로 둔다 — 자동 검사 사유(기계 · 근거 없는 숫자)와 AI 지적, 넘긴 숫자.
 
     Given: 기계 실패 1, 근거 없는 숫자 n2, 넘긴 숫자 n1 · n3, 반드시 1 · 검토 1
     When: 합치면
@@ -265,7 +265,7 @@ def test_finalize_items_carry_ids_with_block_numbers() -> None:
 
 
 def test_numbers_dismissed_before_finalize_stay_dismissed_only_in_the_same_context() -> None:
-    """마무리 뒤에는 AI 숫자 판정을 다시 받지 않는다 — 앞 검증이 넘긴 숫자는 같은 숫자 · 같은 문맥일 때만 넘긴다 (D136).
+    """마무리 뒤에는 AI 숫자 판정을 다시 받지 않는다 — 앞 검증이 넘긴 숫자는 같은 숫자 · 같은 문맥일 때만 넘긴다.
 
     Given: 앞에서 넘긴 「13」(문맥 「13월의월급」), 마무리 원고에서 걸린 「13」 같은 문맥 · 「13」 다른 문맥 · 「24」
     When: 이어받으면

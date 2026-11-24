@@ -1,4 +1,4 @@
-"""수집 흐름 — 뉴스 키워드 먼저 증가율, 월간 검색수 × 증가율 순 문서 수 조회, 제외 · 상한 기록 (D79)."""
+"""수집 흐름 — 뉴스 키워드 먼저 증가율, 월간 검색수 × 증가율 순 문서 수 조회, 제외 · 상한 기록."""
 
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -167,7 +167,7 @@ def _stored(connection: sqlite3.Connection) -> dict[str, sqlite3.Row]:
 
 
 def test_news_candidates_are_measured_first(config: CollectorConfig, connection: sqlite3.Connection) -> None:
-    """데이터랩 자리가 모자라면 뉴스 키워드가 월간 검색수 큰 시드 키워드 후보보다 먼저 잰다 (D79).
+    """데이터랩 자리가 모자라면 뉴스 키워드가 월간 검색수 큰 시드 키워드 후보보다 먼저 잰다.
 
     Given: 시드 키워드 후보 2개(1000 · 500), 뉴스 키워드 1개(100), 데이터랩 1개만
     When: 수집하면
@@ -213,7 +213,7 @@ def test_news_hint_adds_only_its_own_row(config: CollectorConfig, connection: sq
 
 
 def test_doc_count_order_is_volume_times_trend(config: CollectorConfig, connection: sqlite3.Connection) -> None:
-    """블로그 문서 수 조회 자리가 하나면 월간 검색수 × 증가율(배수)이 큰 후보가 받는다 (D79).
+    """블로그 문서 수 조회 자리가 하나면 월간 검색수 × 증가율(배수)이 큰 후보가 받는다.
 
     Given: A 1000 · 평탄(1.0), B 600 · 두 배로 오름(2.0), 문서 수 자리 1개
     When: 수집하면
@@ -289,7 +289,7 @@ def test_search_limit_stops_further_calls_but_keeps_rows(
 
 
 def test_auth_failure_stops_collect(config: CollectorConfig, connection: sqlite3.Connection) -> None:
-    """인증 실패는 건너뛰지 않고 수집 전체를 멈춘다 (DESIGN §9).
+    """인증 실패는 건너뛰지 않고 수집 전체를 멈춘다.
 
     Given: 검색광고가 auth 실패
     When: 수집하면
@@ -369,7 +369,7 @@ def test_indicator_failure_is_a_warning_per_series(config: CollectorConfig, conn
     assert "A" in _stored(connection)
 
 
-# ---------------------------------------------------------------- AI 단계 (D95)
+# ---------------------------------------------------------------- AI 단계
 
 
 @dataclass
@@ -587,7 +587,7 @@ def test_news_pick_failure_falls_back_to_kiwi(config: CollectorConfig, connectio
 
 
 def test_same_day_rerun_replaces_the_days_result(config: CollectorConfig, connection: sqlite3.Connection) -> None:
-    """같은 날 다시 수집하면 그 날 결과를 통째로 바꾼다 — 이번에 다시 모이지 않은 옛 행은 지우고, 다른 날은 둔다 (D77).
+    """같은 날 다시 수집하면 그 날 결과를 통째로 바꾼다 — 이번에 다시 모이지 않은 옛 행은 지우고, 다른 날은 둔다.
 
     Given: 오늘 수집된 옛키워드 · 어제 수집된 어제키워드 스냅샷
     When: 오늘 A 만 모이는 수집을 하면

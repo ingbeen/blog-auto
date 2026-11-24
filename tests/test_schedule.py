@@ -1,5 +1,5 @@
 """launchd 예약 실행 — plist 내용(토큰 없음 · 최소 환경 · claude 경로), 등록 · 해제 명령 순서(bootout + disable),
-상태 판독(print · print-disabled · 시각 비교) (DESIGN §7.9). launchctl 은 가짜 실행기로 바꾼다."""
+상태 판독(print · print-disabled · 시각 비교). launchctl 은 가짜 실행기로 바꾼다."""
 
 import plistlib
 import subprocess
@@ -68,7 +68,7 @@ class FakeLaunchd:
 
 @pytest.fixture
 def settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
-    # 예시 설정의 실행 시각 00:30 (D113)
+    # 예시 설정의 실행 시각 00:30
     return load_settings(write_config({}), tmp_path / ".env")
 
 
@@ -86,7 +86,7 @@ def paths(tmp_path: Path) -> SchedulePaths:
 
 
 def test_plist_runs_blog_under_caffeinate_daily_at_the_set_time(paths: SchedulePaths) -> None:
-    """매일 설정 시각에 `caffeinate -i blog run --trigger schedule` — 등록만으로는 돌지 않는다 (D82).
+    """매일 설정 시각에 `caffeinate -i blog run --trigger schedule` — 등록만으로는 돌지 않는다.
 
     Given: 00:30 과 경로들
     When: plist 를 만들면
@@ -110,7 +110,7 @@ def test_plist_runs_blog_under_caffeinate_daily_at_the_set_time(paths: ScheduleP
 
 
 def test_plist_environment_is_minimal_and_finds_claude(paths: SchedulePaths) -> None:
-    """환경변수는 PATH · LANG · TZ 뿐이고 토큰을 넣지 않는다. PATH 맨 앞이 claude 설치 폴더 (docs/POC.md P4).
+    """환경변수는 PATH · LANG · TZ 뿐이고 토큰을 넣지 않는다. PATH 맨 앞이 claude 설치 폴더.
 
     Given: claude 설치 폴더
     When: plist 를 만들면
@@ -227,7 +227,7 @@ def test_failed_bootstrap_is_reported_with_launchctl_message(paths: SchedulePath
 def test_remove_boots_out_and_disables_and_deletes_plist(
     paths: SchedulePaths, loaded: bool, expected: list[str]
 ) -> None:
-    """해제는 bootout(지금) 과 disable(재부팅 뒤) 둘 다 — 로드돼 있지 않아도 disable 은 한다. plist 도 지운다 (P6).
+    """해제는 bootout(지금) 과 disable(재부팅 뒤) 둘 다 — 로드돼 있지 않아도 disable 은 한다. plist 도 지운다.
 
     Given: 로드된 / 로드되지 않은 상태, plist 파일
     When: 해제하면

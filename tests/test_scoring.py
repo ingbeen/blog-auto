@@ -1,4 +1,4 @@
-"""검색량 증가율 · 점수 · 제외 키워드 (DESIGN §7.1 초기식, D77 · D79)."""
+"""검색량 증가율 · 점수 · 제외 키워드."""
 
 import math
 
@@ -69,7 +69,7 @@ def test_score_does_not_penalize_missing_or_falling_trend(trend: float | None) -
 
 
 def test_doc_count_priority_lets_rising_mid_volume_overtake() -> None:
-    """블로그 문서 수 조회 순서는 월간 검색수 × 증가율 배수 — 크기가 중간이어도 빠르게 오르면 앞선다 (D79).
+    """블로그 문서 수 조회 순서는 월간 검색수 × 증가율 배수 — 크기가 중간이어도 빠르게 오르면 앞선다.
 
     Given: A 월간 검색수 1000 · 증가율 없음, B 월간 검색수 600 · 증가율 배수 2
     When: 순서 값을 비교하면

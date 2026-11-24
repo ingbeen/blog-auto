@@ -1,9 +1,3 @@
-"""동시 실행 잠금 — `blog run` · `collect` · `write` · `save` 가 같은 잠금 파일을 잡는다 (DESIGN §7.9).
-
-같은 날 수집이 겹치면 그날 결과를 통째로 바꾸는 규칙(D77)이 서로의 행을 지우고, 사용 한도를 두 배로 쓴다.
-잠금 파일은 지우지 않는다 — 지우면 다른 프로세스가 새 파일을 잠가 둘이 동시에 돈다.
-"""
-
 import fcntl
 import os
 from collections.abc import Iterator
@@ -16,7 +10,7 @@ LOCK_FILE_NAME = "run.lock"
 
 
 class LockError(Exception):
-    """잠금을 잡지 못함 — 메시지를 사용자에게 그대로 보여 준다."""
+    pass
 
 
 def lock_path(home_dir: Path) -> Path:
@@ -25,9 +19,7 @@ def lock_path(home_dir: Path) -> Path:
 
 @contextmanager
 def run_lock(path: Path) -> Iterator[None]:
-    """기다리지 않는다 — 다른 실행이 잡고 있으면 바로 LockError."""
     try:
-        # 폴더는 만들지 않는다 — 저장소 밖 폴더는 권한 700 으로 사람이 만든다 (docs/SETUP.md §2)
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT, PRIVATE_FILE_MODE)
     except OSError as exc:
         raise LockError(

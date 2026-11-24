@@ -1,4 +1,4 @@
-"""과금 가드 — ANTHROPIC_API_KEY 가 «있으면» 값과 무관하게 거부한다 (CLAUDE.md 절대 규칙, D20)."""
+"""과금 가드 — ANTHROPIC_API_KEY 가 «있으면» 값과 무관하게 거부한다."""
 
 import pytest
 

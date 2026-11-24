@@ -1,5 +1,3 @@
-"""네이버 검색 API (NAVER API HUB) — 블로그 문서 수, 뉴스 제목 (DESIGN §7.1, D74 · D75)."""
-
 import html
 import json
 import re
@@ -13,14 +11,12 @@ from blog_auto.collector.http import Api, ApiCaller, CollectorError, classify_by
 
 BLOG_PATH = "/search/v1/blog"
 NEWS_PATH = "/search/v1/news"
-# 네트워크 오류 · 5xx 는 잠깐 쉬고 1번만 다시
 OTHER_RETRY_WAIT_SECONDS = 1.0
 
 _TAG = re.compile(r"<[^>]+>")
 
 
 def clean_title(text: str) -> str:
-    # 검색어 강조 <b> 태그와 &quot; 같은 엔티티가 들어 옴
     return html.unescape(_TAG.sub("", text)).strip()
 
 

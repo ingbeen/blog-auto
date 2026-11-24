@@ -9,48 +9,48 @@ home_dir = "~/.blog-auto"                       # 저장소 밖
 log_dir = "~/Library/Logs/blog-auto"
 
 [blog]
-blog_id = ""                                    # 쓸 블로그 ID (D07)
+blog_id = ""                                    # 쓸 블로그 ID
 
-[blog.categories]                               # 형식마다 발행 창에서 고를 카테고리 이름 — 알림에 보인다 (D116). 블로그에서 이름을 바꾸면 여기도
+[blog.categories]                               # 형식마다 발행 창의 카테고리 이름. 블로그에서 이름을 바꾸면 여기도
 policy = "정책 · 지원금 · 세금"
 economy = "경제 지표"
 finance = "재테크"
 
-[blog.category_numbers]                         # 형식마다 글쓰기 주소의 카테고리 번호 — 블로그 첫 화면 카테고리 링크의 categoryNo (P19)
+[blog.category_numbers]                         # 형식마다 글쓰기 주소의 카테고리 번호 — 블로그 카테고리 링크의 categoryNo
 policy = 8
 economy = 9
 finance = 10
 
 [run]
-daily_drafts = 2                                # 하루 편수 (D84). 0 이면 예약 실행이 시작을 거부한다
-schedule_time = "00:30"                         # launchd 실행 시각 (KST, D113 — 날짜가 바뀌는 00:00 을 피함). 바꾼 뒤 `blog schedule install`
-max_rewrites = 1                                # 검사 · 검토 재작성 횟수 — 운영 설정은 3 (D131), 테스트는 1
-factcheck_samples = 1                           # 검사 회차마다 AI 검증 횟수 — 운영 설정은 2 (D135), 테스트는 1
-finalize_max_rounds = 2                         # AI 마무리 횟수 상한 — 운영 설정은 3 (D136), 테스트는 2
+daily_drafts = 2                                # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
+schedule_time = "00:30"                         # launchd 실행 시각 (KST). 바꾼 뒤 `blog schedule install`
+max_rewrites = 1                                # 검사 · 검토 재작성 횟수
+factcheck_samples = 1                           # 검사 회차마다 AI 검증 횟수
+finalize_max_rounds = 2                         # AI 마무리 횟수 상한
 max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수
 other_max_retries = 2                           # 'other' 실패 재시도 횟수
 backup_weekday = 7                              # 1=월 … 7=일. 이 요일 첫 실행 때 DB 백업
-candidate_multiplier = 3                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값 (전체 점수순이면 한 주제가 독차지함)
+candidate_multiplier = 3                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값
 
 # ---------------------------------------------------------------- 에이전트
 [agent]
 claude_bin = "claude"
 config_dir = "~/.blog-auto/claude-home"         # CLAUDE_CONFIG_DIR
 token_file = "~/.blog-auto/keys/claude-oauth-token"
-accounts = []                                   # 계정 우선순위 — 비우면 키 파일 계정 하나 (D140)
-start_five_hour_max = 0.5                       # 실행 · 글 시작 때 5시간 사용률이 이 이하인 계정만 (D140)
-start_seven_day_max = 0.8                       # 7일 사용률이 이 이하인 계정만 — 직접 쓸 몫을 남긴다 (D140)
+accounts = []                                   # 계정 우선순위 — 비우면 키 파일 계정 하나
+start_five_hour_max = 0.5                       # 실행 · 글 시작 때 5시간 사용률이 이 이하인 계정만
+start_seven_day_max = 0.8                       # 7일 사용률이 이 이하인 계정만
 cwd = "agent"                                   # 저장소 기준
 system_prompt_file = "agent/prompts/system.md"
 timeout_seconds = 1800
 
-# 모델은 전체 ID 로 적는다 (별칭 금지). 값은 (PoC) 사용량을 보고 조정
-# budget_usd 는 과금 방지가 아니라 폭주 감지용 — 정상 사용량보다 살짝 크게
+# 모델은 전체 ID 로 적는다 (별칭 금지)
+# budget_usd 는 폭주 감지용 — 정상 사용량보다 살짝 크게
 [agent.steps.select]
 model = "claude-opus-5-5"
 effort = "high"
 tools = []
-budget_usd = 1.5                                # opus 로 바꿈 — 실측 전 추정값
+budget_usd = 1.5
 max_turns = 5
 
 [agent.steps.research]
@@ -74,14 +74,14 @@ tools = []
 budget_usd = 1.5
 max_turns = 5
 
-[agent.steps.factcheck]                         # 작성과 다른 세션에서 리서치만 근거로 검증 (D36)
+[agent.steps.factcheck]                         # 작성과 다른 세션에서 리서치만 근거로 검증
 model = "claude-opus-5-5"
 effort = "xhigh"
 tools = []
-budget_usd = 1.5                                # P11 실측 0.29 ~ 0.32 USD
+budget_usd = 1.5
 max_turns = 5
 
-[agent.steps.finalize]                          # 재작성 상한 뒤 남은 지적을 고치거나 판정해 최종본을 쓴다 (D136)
+[agent.steps.finalize]                          # 재작성 상한 뒤 남은 지적을 고치거나 판정해 최종본을 쓴다
 model = "claude-opus-5-5"
 effort = "high"
 tools = []
@@ -89,31 +89,31 @@ budget_usd = 2.0
 max_turns = 5
 
 [agent.steps.illustration]
-model = "claude-opus-5-5"                       # sonnet 은 뜻이 틀리거나 깨진 SVG 가 섞였다 (D48)
+model = "claude-opus-5-5"
 effort = "medium"
 tools = []
 budget_usd = 0.5
 max_turns = 3
 
-[agent.steps.news_keywords]                     # 뉴스 제목에서 검색어 고르기 — 수집 (D95)
+[agent.steps.news_keywords]                     # 뉴스 제목에서 검색어 고르기 — 수집
 model = "claude-opus-5-5"
 effort = "low"
 tools = []
-budget_usd = 1.0                                # sonnet 0.14 USD(2026-11-18)의 약 4배 추정 — 실측 뒤 조정
+budget_usd = 1.0
 max_turns = 3
 
-[agent.steps.keyword_review]                    # 후보 키워드가 주제 정책에 맞는지 검토 — 수집 (D95)
+[agent.steps.keyword_review]                    # 후보 키워드가 주제 정책에 맞는지 검토 — 수집
 model = "claude-opus-5-5"
 effort = "low"
 tools = []
-budget_usd = 2.0                                # sonnet 0.30 USD(2026-11-18)의 약 4배 추정 — 실측 뒤 조정
+budget_usd = 2.0
 max_turns = 3
 
 # ---------------------------------------------------------------- 수집
 [collector]
 topics = ["policy", "economy", "finance"]
 volume_per_doc_cap = 5.0                        # 점수식의 「월간 검색수 / 블로그 문서 수」 상한
-datalab_top_n = 100                             # 검색량 증가율을 잴 후보 수 — 뉴스 키워드 먼저, 월간 검색수가 비슷한 것끼리 5개씩 요청 1회 (D79)
+datalab_top_n = 100                             # 검색량 증가율을 잴 후보 수 (요청 1회에 5개)
 doc_count_top_n = 60                            # 주제마다 블로그 문서 수를 조회할 후보 수 (검색 호출 = 이 값 × 주제 수)
 news_display = 100                              # 뉴스 질의당 받을 기사 수 (1 ~ 100, 호출 1회)
 news_phrase_pool = 40                           # 주제마다 AI 에 보여 줄 뉴스 키워드 후보 수 (kiwi 빈도순)
@@ -124,7 +124,7 @@ trend_recent_days = 7                           # 검색량 증가율 = 최근 �
 trend_base_days = 21
 trend_multiple_cap = 5.0                        # 검색량 증가율 상한 (배) — 앞 기간이 0 인데 최근에 생긴 키워드도 이 값 (1 이상)
 request_timeout_seconds = 30                    # API 요청 하나의 시간 제한
-exclude_terms = [                             # 제외 키워드 — 걸리면 EXCLUDED (AI 검토 전 1차 거름). 운영하며 조정
+exclude_terms = [                             # 제외 키워드 — 걸리면 EXCLUDED (AI 검토 전 1차 거름)
     "정당", "의원", "후보", "선거", "탄핵", "여당", "야당",
     "연예인", "열애", "사망", "사고", "범죄",
     "치료", "질병", "종목 추천", "코인 전망",
@@ -141,24 +141,24 @@ policy = ["지원금 신청", "지급 대상"]
 economy = ["기준금리 발표", "소비자물가 발표"]
 finance = ["예금 금리", "청약 제도"]
 
-[collector.limits]                              # 코드가 세는 호출 상한 (KST 날짜 · 달, D76). 콘솔 한도보다 낮게 두어 코드가 먼저 멈춘다
-search_per_day = 800                            # 네이버 검색 블로그 + 뉴스 합산. API HUB 콘솔: 일 1,000 · 월 20,000
+[collector.limits]                              # 코드가 세는 호출 상한 (KST 날짜 · 달) — 콘솔 한도보다 낮게
+search_per_day = 800                            # 네이버 검색 블로그 + 뉴스 합산
 search_per_month = 18000
-datalab_per_day = 25                            # API HUB 콘솔: 월 1,000 (일 한도 없음)
+datalab_per_day = 25
 datalab_per_month = 900
-searchad_per_day = 300                          # 공개된 일 한도 없음 — 폭주 방지용
-searchad_interval_seconds = 1.0                 # 키워드 도구는 다른 기능보다 느리게 제한됨 (검색광고 API 공지 2020-12-18)
+searchad_per_day = 300                          # 폭주 방지용
+searchad_interval_seconds = 1.0
 searchad_retry_wait_seconds = 60                # 429 를 받으면 이만큼 쉬고 1번만 다시 요청
-ecos_per_day = 100                              # 공개된 일 한도 없음. 3분 300회를 넘으면 30분 제한 (ECOS Q&A 2026-11-16)
+ecos_per_day = 100                              # 폭주 방지용
 
-[[collector.ecos_series]]                       # 차트용 지표 (D04). 코드는 ECOS StatisticItemList 로 확인
+[[collector.ecos_series]]                       # 차트용 지표. 코드는 ECOS StatisticItemList 로 확인
 id = "base_rate"
 name = "한국은행 기준금리"
 stat_code = "722Y001"
 item_code = "0101000"
 cycle = "M"
 lookback = 36                                   # 오늘부터 거슬러 받을 기간 수 (주기 단위)
-chart_style = "step"                            # 차트 모양 line | step — 금통위가 정한 날에만 바뀌는 값이라 계단
+chart_style = "step"                            # 차트 모양 line | step
 
 [[collector.ecos_series]]
 id = "usd_krw"
@@ -183,21 +183,21 @@ chart_style = "line"
 length_min = 1500                               # 본문 글자 수 (표·이미지 제외)
 length_max = 3500
 illustration_max = 1
-line_chars_max = 50                             # 문단 한 줄(공백 포함) 상한 — 모바일 두 줄. 넘으면 알림만 (D56)
-block_lines_max = 5                             # 문단 블록 하나의 줄 수 상한 — 넘으면 알림만 (D56)
-thumbnail_line_chars_max = 10                   # 대표 이미지 썸네일 문구 한 줄(공백 포함) 상한 — 넘으면 재작성 (D127). 10자면 글자가 카드 폭의 11.7% 이상
-emphasis_bold_max = 5                           # 본문 강조 — 굵게는 글당 이만큼(한 줄 안의 조각). 넘는 조각은 버린다 (D125)
-emphasis_accent_max = 2                         # 강조색(굵게 + 색)은 글당 이만큼 — 글에서 가장 중요한 한두 곳
+line_chars_max = 50                             # 문단 한 줄(공백 포함) 상한 — 넘으면 알림만
+block_lines_max = 5                             # 문단 블록 하나의 줄 수 상한 — 넘으면 알림만
+thumbnail_line_chars_max = 10                   # 대표 이미지 썸네일 문구 한 줄(공백 포함) 상한 — 넘으면 재작성
+emphasis_bold_max = 5                           # 본문 강조 — 굵게는 글당 이만큼(한 줄 안의 조각). 넘는 조각은 버린다
+emphasis_accent_max = 2                         # 강조색(굵게 + 색)은 글당 이만큼
 emphasis_accent_chars_max = 25                  # 강조색 조각 글자 수 상한(공백 포함)
-table_columns_max = 3                           # 에디터 표 열 수 상한 — 넘으면 재작성 (D121, 모바일 본문 폭 335px)
-table_cell_chars_max = 8                        # 3열 표 칸 한 줄 글자 수 — 넘으면 가독성 알림. 열이 적으면 × 3 ÷ 열 수 (D121)
+table_columns_max = 3                           # 에디터 표 열 수 상한 — 넘으면 재작성
+table_cell_chars_max = 8                        # 3열 표 칸 한 줄 글자 수 — 넘으면 가독성 알림. 열이 적으면 × 3 ÷ 열 수
 official_domains = [                            # 도메인 경계로 판정 — 정확히 같거나 .<도메인> 으로 끝남
     ".go.kr", "korea.kr", "bok.or.kr", "fss.or.kr", "kdic.or.kr",
     "nps.or.kr", "nhis.or.kr", "kosis.kr", "kinfa.or.kr",
 ]
 select_candidate_days = 7                       # 선정 후보로 볼 수집 결과의 일수 (오늘 포함)
 select_recent_days = 30                         # 선정이 겹치지 않게 볼 최근 내 글의 일수
-avoid_recent_count = 5                          # 작성이 제목 · 소제목 · 첫 문장을 피할 최근 내 글 수 (D34)
+avoid_recent_count = 5                          # 작성이 제목 · 소제목 · 첫 문장을 피할 최근 내 글 수
 
 [gates]
 min_queries = 3
@@ -205,12 +205,12 @@ min_sources = 3
 policy_min_official = 1
 similarity_max = 0.30                           # 문자 5-gram 자카드 유사도 상한
 similarity_recent_days = 90
-reference_overlap_min_chars = 15                # 참고 샘플(남의 글)과 공백 빼고 이만큼 이어서 같으면 실패 (D55) — 07 글의 우연한 겹침은 최대 11자(날짜)
+reference_overlap_min_chars = 15                # 참고 샘플(남의 글)과 공백 빼고 이만큼 이어서 같으면 실패
 url_timeout_seconds = 10
 
 # ---------------------------------------------------------------- 스타일·이미지
 [style]
-tone = "smy375"                                 # style_packs/<tone>/tone.md — 09 에서 만든 말투 팩
+tone = "smy375"                                 # style_packs/<tone>/tone.md
 format_pack = "default"                         # style_packs/<format_pack>/formats/
 extract_wait_seconds_min = 10                   # 스타일 추출 — 남의 글 사이 사람 속도 대기 (초, 이 범위에서 무작위)
 extract_wait_seconds_max = 30

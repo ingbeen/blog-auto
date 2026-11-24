@@ -106,7 +106,7 @@ claude auth status
 | 한국은행 경제통계(ECOS) Open API | ecos.bok.or.kr/api | 인증키 | `ECOS_API_KEY` |
 
 - 값은 사람이 `.env` 에 넣는다. 채워졌는지는 값을 보지 않고 개수로 본다 — `grep -c '^NAVER_CLIENT_ID=.\+' .env`
-- 코드가 세는 호출 상한과 콘솔에 건 한도는 `config.toml` 의 `[collector.limits]` 와 그 주석에 있다 (D76)
+- 코드가 세는 호출 상한은 `config.toml` 의 `[collector.limits]` 에 있다. 콘솔에 건 한도는 콘솔에서 본다 (D76)
 - 화면 메뉴 이름은 바뀐다. 아래는 `2026-11-18` 에 실제로 발급하며 본 화면 기준이다
 
 ### 7. 네이버 검색 · 데이터랩 — NAVER API HUB

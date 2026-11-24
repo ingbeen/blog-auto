@@ -1,9 +1,3 @@
-"""Claude 계정 — 계정마다 장기 토큰을 `<키 폴더>/claude/<이름>` 에 두고, 키 파일(`[agent] token_file`)을 지금 쓸
-계정의 토큰을 가리키는 링크로 둔다 (D130). 계정을 바꿔도 설정은 바뀌지 않는다.
-
-토큰 내용은 읽지 않는다 — 있는지 · 비었는지 · 권한만 본다.
-"""
-
 import os
 import stat
 from collections.abc import Sequence
@@ -17,7 +11,7 @@ ACCOUNTS_DIR_NAME = "claude"
 
 
 class AccountError(Exception):
-    """계정을 바꾸지 못함 — 메시지를 사용자에게 그대로 보여 준다."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -32,7 +26,6 @@ def accounts_dir(token_file: Path) -> Path:
 
 
 def active_account(token_file: Path) -> str | None:
-    """키 파일이 계정 폴더의 토큰을 가리키는 링크면 그 계정 이름 — 아니면 None."""
     if not token_file.is_symlink():
         return None
     target = Path(os.path.normpath(token_file.parent / os.readlink(token_file)))
@@ -52,7 +45,6 @@ def list_accounts(token_file: Path) -> list[Account]:
 
 
 def account_token(token_file: Path, name: str) -> Path:
-    """저장된 계정의 토큰 파일 — 이름 · 있음 · 비어 있지 않음 · 권한 600 을 확인한다."""
     if not ACCOUNT_NAME.fullmatch(name):
         raise AccountError(f"계정 이름은 영문 소문자 · 숫자 · - 로 32자까지입니다 (받은 값: {name})")
     path = accounts_dir(token_file) / name
@@ -74,13 +66,10 @@ def account_token(token_file: Path, name: str) -> Path:
 
 
 def account_tokens(token_file: Path, names: Sequence[str]) -> list[tuple[str, Path]]:
-    """설정의 계정 우선순위마다 토큰 파일 — 하나라도 쓸 수 없으면 AccountError (D140)."""
     return [(name, account_token(token_file, name)) for name in names]
 
 
 def use_account(token_file: Path, name: str) -> Path:
-    """키 파일을 그 계정 토큰을 가리키는 링크로 바꾸고 토큰 파일을 돌려준다. 임시 링크를 만든 뒤 한 번에 바꾼다 —
-    도중에 끊겨도 반쯤 바뀐 키 파일이 남지 않게."""
     target = account_token(token_file, name)
     if token_file.exists() and not token_file.is_symlink():
         folder = accounts_dir(token_file)

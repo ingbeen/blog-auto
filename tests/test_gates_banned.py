@@ -1,4 +1,4 @@
-"""금지 표현 — 경험 꾸며내기 · 투자 권유는 1건이라도, 상투어는 상한을 넘으면 실패 (DESIGN §7.3, D04 · D06)."""
+"""금지 표현 — 경험 꾸며내기 · 투자 권유는 1건이라도, 상투어는 상한을 넘으면 실패."""
 
 from pathlib import Path
 
@@ -25,7 +25,7 @@ def _cliche_rule() -> CountRule:
     ],
 )
 def test_fabricated_experience_fails_on_one_hit(text: str, hit: str) -> None:
-    """1인칭 경험을 지어낸 표현은 1건이라도 실패다 (D04).
+    """1인칭 경험을 지어낸 표현은 1건이라도 실패다.
 
     Given: 경험 꾸며내기 표현이 한 번 든 문장
     When: 검사하면
@@ -47,7 +47,7 @@ def test_fabricated_experience_fails_on_one_hit(text: str, hit: str) -> None:
     ],
 )
 def test_investment_advice_fails_on_one_hit(text: str, hit: str) -> None:
-    """투자 권유 · 수익 보장 · 시세 예측은 1건이라도 실패다 (D06).
+    """투자 권유 · 수익 보장 · 시세 예측은 1건이라도 실패다.
 
     Given: 투자 권유 표현이 한 번 든 문장
     When: 검사하면
@@ -69,7 +69,7 @@ def test_investment_advice_fails_on_one_hit(text: str, hit: str) -> None:
     ],
 )
 def test_dated_greeting_fails_on_one_hit(text: str, hit: str) -> None:
-    """쓴 날의 요일 · 주말 · 시간대에 묶인 인사는 1건이라도 실패다 — 사람은 다른 날 발행한다 (D134).
+    """쓴 날의 요일 · 주말 · 시간대에 묶인 인사는 1건이라도 실패다 — 사람은 다른 날 발행한다.
 
     Given: 요일 · 주말 · 연휴 인사가 한 번 든 문장
     When: 검사하면

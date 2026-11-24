@@ -1,4 +1,4 @@
-"""DB 백업 · 내보내기 — 덮어쓰지 않고, CSV 는 BOM · `\\N` 규약을 지킨다 (CLAUDE.md 「코드 규칙」)."""
+"""DB 백업 · 내보내기 — 덮어쓰지 않고, CSV 는 BOM · `\\N` 규약을 지킨다."""
 
 import json
 import sqlite3

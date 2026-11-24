@@ -1,5 +1,3 @@
-"""실행 기록(`runs`)과 외부 API 호출 기록(`api_calls`) — 호출 상한은 이 기록으로 센다 (D76 · D78)."""
-
 import json
 import sqlite3
 from collections.abc import Mapping
@@ -7,7 +5,6 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Literal
 
-# 실행 종류 — 사람이 돌렸는지 launchd 가 돌렸는지 (runs.TRIGGER_TYPE)
 Trigger = Literal["MANUAL", "SCHEDULE"]
 
 
@@ -55,7 +52,7 @@ class ApiCallRecord:
     endpoint: str
     called_at: str
     elapsed_ms: int | None
-    http_status: int | None  # None = 응답을 받지 못함 (네트워크 오류)
+    http_status: int | None
     result: str
     raw_path: str | None
 
@@ -80,7 +77,7 @@ def record_api_call(connection: sqlite3.Connection, run_id: int | None, record: 
 @dataclass(frozen=True)
 class AgentCallRecord:
     step: str
-    post_id: int | None  # None = 글과 무관한 호출 (수집 · 선정)
+    post_id: int | None
     session_id: str
     model: str
     effort: str
@@ -90,13 +87,12 @@ class AgentCallRecord:
     cache_creation_tokens: int | None
     cache_read_tokens: int | None
     elapsed_seconds: float
-    # 호출 도중 받은 계정 전체 한도 사용률 (0 ~ 1). None = 받지 못함 (DESIGN §4.2)
     five_hour_utilization: float | None
     seven_day_utilization: float | None
-    failure_kind: str | None  # None = 성공
+    failure_kind: str | None
     raw_path: str | None
     created_at: str
-    account: str | None = None  # 부른 Claude 계정 이름 — None = 모름 (D140)
+    account: str | None = None
 
 
 def record_agent_call(connection: sqlite3.Connection, run_id: int | None, record: AgentCallRecord) -> None:
@@ -129,7 +125,6 @@ def record_agent_call(connection: sqlite3.Connection, run_id: int | None, record
 
 
 def count_api_calls(connection: sqlite3.Connection, api: str, since: str) -> int:
-    # 결과와 상관없이 시도마다 셈 — 콘솔이 거절된 호출도 세는지 알 수 없어 보수적으로
     row = connection.execute("SELECT COUNT(*) FROM api_calls WHERE API = ? AND CALLED_AT >= ?", (api, since)).fetchone()
     return int(row[0])
 
@@ -149,7 +144,6 @@ class AgentCallUsage:
 
 
 def run_agent_calls(connection: sqlite3.Connection, run_id: int) -> list[AgentCallUsage]:
-    """실행 하나의 에이전트 호출 — 부른 순서대로."""
     rows = connection.execute(
         "SELECT POST_ID, STEP, MODEL, EFFORT, COST_USD, ELAPSED_SECONDS, FIVE_HOUR_UTILIZATION, SEVEN_DAY_UTILIZATION,"
         " FAILURE_KIND, ACCOUNT FROM agent_calls WHERE RUN_ID = ? ORDER BY ID",

@@ -1,4 +1,4 @@
-"""이미지 — ECOS 기간 읽기 · 차트(번들 폰트) · 크롬 렌더(제목 카드 · 표 · SVG) (DESIGN §7.4, D46 · D47).
+"""이미지 — ECOS 기간 읽기 · 차트(번들 폰트) · 크롬 렌더(제목 카드 · 표 · SVG).
 
 크롬 렌더는 클릭 가드 테스트처럼 헤드리스 시스템 크롬 · 임시 프로필을 실제로 띄운다 — 폰트를 읽었는지 · 글자가
 넘쳤는지는 크롬이 실제로 그려야 알 수 있다. 네트워크는 쓰지 않는다.
@@ -166,7 +166,7 @@ def test_reserialized_svg_drops_comments() -> None:
     "lines", [("기준금리 3.00%", "11월 26일 결정"), ("종합소득세 중간예납", "11월 30일까지")], ids=["digits", "korean"]
 )
 def test_title_card_is_square_with_bundled_font(painter: ChromePainter, tmp_path: Path, lines: tuple[str, str]) -> None:
-    """제목 카드는 1080 정사각형 — 상한(10자) 안의 썸네일 문구는 줄여서라도 가운데 띠 안에 그린다 (D47 · D127).
+    """제목 카드는 1080 정사각형 — 상한(10자) 안의 썸네일 문구는 줄여서라도 가운데 띠 안에 그린다.
 
     Given: 숫자가 섞인 두 줄, 한글로 꽉 찬 10자 줄
     When: 그리면
@@ -180,7 +180,7 @@ def test_title_card_is_square_with_bundled_font(painter: ChromePainter, tmp_path
 
 
 def test_title_card_text_stays_in_the_middle_16_9_band(painter: ChromePainter, tmp_path: Path) -> None:
-    """글자는 가운데 16:9 띠 안 — 짧은 문구라 처음 크기(카드 폭의 16%)에서 띠보다 높아도 줄여서 넣는다 (D47).
+    """글자는 가운데 16:9 띠 안 — 짧은 문구라 처음 크기(카드 폭의 16%)에서 띠보다 높아도 줄여서 넣는다.
 
     Given: 짧은 두 줄 (처음 크기로 그리면 꼬리표가 띠 위로 나간다)
     When: 그리면

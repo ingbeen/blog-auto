@@ -1,4 +1,4 @@
-"""숫자 · 날짜 대조 — 글의 숫자는 리서치 facts 에 있어야 한다 (D36 ①, docs/POC.md P11 「0원」)."""
+"""숫자 · 날짜 대조 — 글의 숫자는 리서치 facts 에 있어야 한다."""
 
 from datetime import date
 from decimal import Decimal
@@ -42,7 +42,7 @@ def _draft(*paragraphs: str, title: str = "제목", heading: str | None = None, 
 
 
 def test_number_missing_from_research_fails_even_in_a_heading() -> None:
-    """리서치에 없는 숫자는 소제목에 있어도 실패다 — P11 에서 LLM 검증이 놓친 「0원」.
+    """리서치에 없는 숫자는 소제목에 있어도 실패다 — LLM 검증이 놓친 적이 있는 「0원」.
 
     Given: 카드 사용액 기준만 있는 리서치, 소제목에 「0원」이 든 글
     When: 대조하면
@@ -137,7 +137,7 @@ def test_today_and_keyword_numbers_are_allowed() -> None:
 
 
 def test_today_day_is_not_allowed() -> None:
-    """기준일은 월까지만 쓴다 — 오늘의 일(日)은 리서치 없이 쓸 수 있는 값이 아니다 (D134).
+    """기준일은 월까지만 쓴다 — 오늘의 일(日)은 리서치 없이 쓸 수 있는 값이 아니다.
 
     Given: 오늘 2026-11-18, 숫자 없는 리서치
     When: 「2026년 11월 18일 기준」이 든 글을 대조하면
@@ -172,7 +172,7 @@ def test_title_candidates_and_summary_are_checked_too() -> None:
 
 
 def test_thumbnail_lines_are_checked_too() -> None:
-    """대표 이미지에 크게 들어가는 썸네일 문구의 숫자도 근거가 있어야 한다 (D127).
+    """대표 이미지에 크게 들어가는 썸네일 문구의 숫자도 근거가 있어야 한다.
 
     Given: 본문은 근거 있는 숫자뿐이고, 썸네일 둘째 줄에 리서치에 없는 숫자
     When: 대조하면

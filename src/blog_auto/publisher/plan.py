@@ -1,10 +1,3 @@
-"""에디터 동작 계획 — 글 패키지의 블록을 에디터 동작 목록 · 저장 전 대조 기준으로 바꾼다 (DESIGN §7.6).
-
-순수 함수만 둔다 (브라우저 없음). 블록 순서 규칙은 `gates.structure.order_problems` — 07 검사와
-08 동작 계획이 같은 규칙을 지나, 한쪽만 바뀔 수 없게. 규칙은 에디터에서 시험한 모양만 받고
-(docs/EDITOR_NOTES.md 6 · 7절, docs/POC.md P6 · P7 · P11 · P12), 계획은 규칙이 받은 모양에서만 동작을 만든다.
-"""
-
 import html
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -27,31 +20,20 @@ from blog_auto.models import (
 )
 from blog_auto.text import reader_lines
 
-# 빈 문단 — <p></p> 는 에디터가 버린다 ([실측] 2026-11-19 P12)
 BLANK = "<p><br></p>"
-# 에디터 표에는 캡션 칸이 없어 표 바로 아래 회색 문단으로 (D101)
 CAPTION_STYLE = "color:#777777"
-# 본문 강조색 — 흰 바탕 명암비 4.63:1 (D125). 굵게와 함께 쓴다
 ACCENT_STYLE = "color:#D9381E"
-# 셀마다 테두리 inline style 이 있어야 테두리가 보인다 (P6)
 TABLE_BORDER = "border:1px solid #333"
 
-# 대조할 컴포넌트 — 에디터 클래스 이름 (docs/EDITOR_NOTES.md 4절)
 SECTION_TITLE = "se-sectionTitle"
 QUOTATION = "se-quotation"
-# 인용구 모양 — 붙여넣은 인용구는 따옴표, 말풍선은 바꾼 뒤 (P19)
 QUOTE_LAYOUTS = {"default": "default", "bubble": "quotation_bubble"}
 HORIZONTAL_LINE = "se-horizontalLine"
 TABLE = "se-table"
 IMAGE = "se-image"
 STICKER = "se-sticker"
 COUNTED_COMPONENTS = (SECTION_TITLE, QUOTATION, HORIZONTAL_LINE, TABLE, IMAGE, STICKER)
-# 이미지 · 스티커는 가운데, 본문은 왼쪽 (D57). 넣으면 앞 문단의 정렬(왼쪽)을 따라 들어가 — 글을 다 쓴 뒤 하나씩
-# 골라 도구 막대의 「가운데 정렬」을 누른다
 PICTURE_ALIGN = "center"
-
-
-# ---------------------------------------------------------------- 동작
 
 
 @dataclass(frozen=True)
@@ -61,22 +43,21 @@ class TypeTitle:
 
 @dataclass(frozen=True)
 class FocusBody:
-    """본문 자리표시를 눌러 커서를 둔다."""
+    pass
 
 
 @dataclass(frozen=True)
 class PasteImage:
-    key: str  # 글 패키지 images 의 키 — 제목 카드 또는 블록 번호
+    key: str
 
 
 @dataclass(frozen=True)
 class PasteHtml:
     html: str
-    text: str  # 붙여넣기의 text/plain 쪽
+    text: str
     enter_before: bool
-    # 가운데 정렬은 다음 문단으로 이어지고 붙여넣기로는 안 되돌아감 → 새 문단을 Ctrl+⌥+L 로 (P6)
     left_first: bool
-    heading_last: bool  # 붙여넣은 뒤 마지막 문단을 「소제목」으로
+    heading_last: bool
 
 
 @dataclass(frozen=True)
@@ -84,18 +65,18 @@ class TypeHeading:
     text: str
     enter_before: bool
     left_first: bool
-    blank_before: bool  # Enter 를 한 번 더 — 빈 문단 (D100)
+    blank_before: bool
 
 
 @dataclass(frozen=True)
 class InsertSticker:
-    block: int  # 블록 번호 — 실제 스티커는 실행기가 매핑에서 고른다
+    block: int
     emotion: str
 
 
 @dataclass(frozen=True)
 class FillCaption:
-    image: int  # 이미지 순번 — 0 은 제목 카드
+    image: int
     text: str
 
 
@@ -107,14 +88,12 @@ class MarkAi:
 @dataclass(frozen=True)
 class AlignPicture:
     kind: Literal["image", "sticker"]
-    ordinal: int  # 그 종류 안의 순번 — 이미지 0 은 제목 카드
+    ordinal: int
 
 
 @dataclass(frozen=True)
 class BubbleQuote:
-    """따옴표로 붙여넣은 인용구를 모양 도구막대에서 말풍선으로 바꾼다 (D126 · P19)."""
-
-    ordinal: int  # 인용구 안의 순번
+    ordinal: int
 
 
 Action = (
@@ -134,26 +113,24 @@ Action = (
 @dataclass(frozen=True)
 class ImageExpectation:
     key: str
-    caption: str  # 빈 문자열이면 사진 설명 칸을 비운다
-    ai: bool  # 「AI 활용 설정」 — 일러스트만 (D41)
+    caption: str
+    ai: bool
 
 
 @dataclass(frozen=True)
 class Expected:
-    """저장 전 대조 기준. 첫 이미지(제목 카드)가 「대표」다."""
-
     title: str
-    lines: tuple[str, ...]  # 에디터에 보일 본문 줄 — 빈 줄 빼고 공백 정리, 순서대로
+    lines: tuple[str, ...]
     components: Mapping[str, int]
-    blanks: int  # 빈 문단 수 (D100)
+    blanks: int
     images: tuple[ImageExpectation, ...]
-    quote_layouts: tuple[str, ...] = ()  # 인용구마다 모양 클래스 se-l-<값> — 화면 순서 (P19)
+    quote_layouts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class EditorPlan:
     actions: tuple[Action, ...]
-    expected: Expected | None  # 시험하지 않은 모양이 있으면 None
+    expected: Expected | None
     problems: tuple[str, ...]
 
 
@@ -161,8 +138,6 @@ Cursor = Literal["fresh", "text", "center", "heading"]
 
 
 def plan_editor(title: str, blocks: Sequence[Block], *, skip: Collection[int] = ()) -> EditorPlan:
-    """제목 · 블록 → 에디터 동작과 대조 기준. skip 은 넣지 않을 블록 번호(못 고른 스티커) — 번호는 그대로 둔다
-    (`images` 의 키가 블록 번호라서). 시험하지 않은 모양이면 동작 없이 사유만 돌려준다."""
     items = [(index, block) for index, block in enumerate(blocks) if index not in skip]
     problems = order_problems(items)
     if problems:
@@ -176,13 +151,9 @@ def plan_editor(title: str, blocks: Sequence[Block], *, skip: Collection[int] = 
 class _Builder:
     title: str
     actions: list[Action] = field(default_factory=list)
-    # 글을 다 쓴 뒤 — 「AI 활용 설정」을 모두 켠 다음 사진 설명. 사진 설명 칸에 커서가 있으면 그 이미지의 토글이
-    # 숨는다 ([실측] 2026-11-19 시험 패키지) — P12 는 토글 → 설명 순서로 시험했다
     ai_marks: list[Action] = field(default_factory=list)
     captions: list[Action] = field(default_factory=list)
-    # 사진 설명까지 넣은 뒤 — 고르는 동작이 사진 설명 칸 · 토글을 건드리지 않게 맨 끝
     aligns: list[Action] = field(default_factory=list)
-    # 가운데 정렬까지 끝낸 뒤 — 인용구를 눌러 커서가 인용구 안에 남아도 뒤에 쓸 것이 없게 (P19)
     bubbles: list[Action] = field(default_factory=list)
     quote_layouts: list[str] = field(default_factory=list)
     stickers: int = 0
@@ -212,7 +183,6 @@ class _Builder:
                 previous, position = self._paste_group(items, position, blank)
 
     def finish(self) -> EditorPlan:
-        # 그림으로 끝나면 커서가 있던 빈 문단이 그 아래 남는다 (docs/EDITOR_NOTES.md 7절)
         trailing = 1 if self.cursor == "fresh" else 0
         expected = Expected(
             title=self.title,
@@ -253,7 +223,6 @@ class _Builder:
         self.cursor = "fresh"
 
     def _heading(self, block: HeadingBlock, blank: bool) -> None:
-        # 키 입력이라 줄바꿈이 Enter 가 되지 않게 한 줄로
         text = " ".join(block.text_lines())
         fresh = self.cursor == "fresh"
         self.actions.append(
@@ -265,7 +234,6 @@ class _Builder:
         self.cursor = "heading"
 
     def _paste_group(self, items: Sequence[tuple[int, Block]], position: int, blank: bool) -> tuple[Block, int]:
-        """한 번에 붙여넣을 묶음 — 문단, (목록 | 인용구 | 에디터 표) + 뒤 문단, 문단 + 구분선 + (문단 | 소제목) …"""
         index, block = items[position]
         parts: list[str] = []
         pasted: list[str] = []
@@ -289,7 +257,6 @@ class _Builder:
             raise RuntimeError(f"내부 불변조건 위반: 붙여넣기로 시작할 수 없는 블록 {index}({block.type})")
         centered = isinstance(previous, ParagraphBlock) and previous.align == "center"
         heading_last = False
-        # 구분선은 앞 문단 · 뒤 문단(또는 소제목)과 한 번에 — 시험한 모양 「<p>앞</p><hr><p>뒤</p>」 (P6 · P11)
         while not centered and position < len(items) and isinstance(items[position][1], DividerBlock):
             divider = items[position][1]
             following = _following(items, position)
@@ -340,7 +307,6 @@ class _Builder:
             pasted += block.text_lines()
             return f"<blockquote>{_inline(block.text)}</blockquote>"
         self.counts[TABLE] += 1
-        # 머리행 · 칸 · 캡션 순서 — TableBlock.text_lines 와 같다
         pasted += block.text_lines()
         cell = f'style="{TABLE_BORDER}"'
         head = "<tr>" + "".join(f"<th {cell}>{_inline(header)}</th>" for header in block.headers) + "</tr>"
@@ -354,13 +320,10 @@ class _Builder:
 
 
 def _blank_between(before: Block, after: Block) -> bool:
-    """블록 사이 빈 문단 (D100). 이미지 · 스티커 앞뒤에는 넣지 않는다 — 앞뒤 빈 줄은 시험하지 않았다."""
     if is_picture(before) or is_picture(after):
         return False
-    # 소제목 바로 뒤 에디터 표 — 빈 줄이 있으면 소제목과 표가 떨어져 보임 (D117)
     if isinstance(before, HeadingBlock) and isinstance(after, TableBlock):
         return False
-    # 구분선 바로 뒤 빈 문단 + 소제목은 「소제목」을 적용하면 빈 문단이 사라진다 (P12)
     return not (isinstance(before, DividerBlock) and isinstance(after, HeadingBlock))
 
 
@@ -372,7 +335,6 @@ def _following(items: Sequence[tuple[int, Block]], position: int) -> Block:
 
 
 def _inline(text: str) -> str:
-    # 목록 항목 · 칸 · 인용구 안의 줄바꿈은 <br> — text_lines 가 줄로 나누는 것과 맞춤
     return "<br>".join(html.escape(line) for line in reader_lines(text))
 
 
@@ -384,13 +346,10 @@ def _paragraph_html(block: Block, pasted: list[str]) -> str:
     lines = block.text_lines()
     pasted += lines
     marks = _marks(lines, block.emphasis if isinstance(block, ParagraphBlock) else ())
-    # 블록 안의 줄은 빈 줄 없이 붙인다 (D100)
     return "".join(f"<p{style}>{_line_html(line, marks.get(number))}</p>" for number, line in enumerate(lines))
 
 
 def _marks(lines: Sequence[str], emphasis: Sequence[Emphasis]) -> dict[int, Emphasis]:
-    """줄 번호 → 감쌀 조각. 조각마다 처음 나오는 줄 하나, 한 줄에 하나.
-    본문에 없는 조각은 감싸지 않는다 — 사람이 고친 post.json."""
     marks: dict[int, Emphasis] = {}
     for item in emphasis:
         number = next((n for n, line in enumerate(lines) if item.text and item.text in line), None)

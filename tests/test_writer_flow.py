@@ -1,5 +1,5 @@
 """`blog write` 흐름 — 가짜 에이전트 · 가짜 그리는 쪽으로 선정 → 리서치 → 작성 → 검사 · 검증 → 재작성 → 조립과
-실패 갈래 (DESIGN §7.2 · §7.5 · §9)."""
+실패 갈래."""
 
 import contextlib
 import json
@@ -227,13 +227,13 @@ def settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def settings_three_rewrites(write_config: WriteConfig, tmp_path: Path) -> Settings:
-    # 운영 설정의 재작성 상한 (D131) — 테스트 설정은 1
+    # 운영 설정의 재작성 상한 — 테스트 설정은 1
     return _settings(write_config, tmp_path, {"max_rewrites = 1": "max_rewrites = 3"})
 
 
 @pytest.fixture
 def settings_two_samples(write_config: WriteConfig, tmp_path: Path) -> Settings:
-    # 운영 설정의 검사 회차마다 AI 검증 횟수 (D135) — 테스트 설정은 1
+    # 운영 설정의 검사 회차마다 AI 검증 횟수 — 테스트 설정은 1
     return _settings(write_config, tmp_path, {"factcheck_samples = 1": "factcheck_samples = 2"})
 
 
@@ -372,7 +372,7 @@ def test_banned_phrase_triggers_one_rewrite_with_the_reason(settings: Settings, 
 
 
 def test_sentence_copied_from_reference_sample_triggers_rewrite(settings: Settings, reference_packs: Path) -> None:
-    """참고 샘플(남의 글)의 문장을 그대로 옮긴 초안은 재작성으로 간다 — 사유에 샘플 이름과 겹친 조각 (D53).
+    """참고 샘플(남의 글)의 문장을 그대로 옮긴 초안은 재작성으로 간다 — 사유에 샘플 이름과 겹친 조각.
 
     Given: 참고 샘플 「ref1/1」에 첫 초안의 첫 문장이 있음, 재작성은 다른 문장
     When: blog write --pick 1
@@ -414,11 +414,11 @@ def test_sentence_copied_from_reference_sample_triggers_rewrite(settings: Settin
 
 
 def test_long_line_is_a_note_not_a_rewrite(settings: Settings) -> None:
-    """문단 한 줄이 상한(예시 설정 50자)을 넘으면 알림만 붙고 재작성으로 가지 않는다 (D37).
+    """문단 한 줄이 상한(예시 설정 50자)을 넘으면 알림만 붙고 재작성으로 가지 않는다.
 
     Given: 첫 문단이 한 줄 60자 넘는 초안, 검증 통과
     When: blog write --pick 1
-    Then: 재작성 없이 DRAFTED, 알림에 「[가독성] 도입부」(첫 소제목 앞 문단, D116)
+    Then: 재작성 없이 DRAFTED, 알림에 「[가독성] 도입부」(첫 소제목 앞 문단)
     """
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft(LONG_LINE)], "FACTCHECK": [PASS]}
@@ -464,7 +464,7 @@ def _review_finding(quote: str = "최대 330만 원") -> FactCheck:
 
 
 def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -> None:
-    """검토 항목(should_fix)은 재작성 사유가 된다 — 가독성 알림도 함께 넘긴다 (D120).
+    """검토 항목(should_fix)은 재작성 사유가 된다 — 가독성 알림도 함께 넘긴다.
 
     Given: 검사는 통과하지만 첫 검증에 검토 항목 1건, 첫 문단 한 줄이 상한을 넘는 초안, 재작성 뒤 검증 통과
     When: blog write --pick 1
@@ -493,7 +493,7 @@ def test_review_item_triggers_one_rewrite_with_readability(settings: Settings) -
 
 
 def test_review_items_left_after_the_last_rewrite_are_finalized_by_ai(settings: Settings) -> None:
-    """재작성 상한 뒤에도 남은 검토 항목은 사람에게 가지 않고 AI 마무리가 id 별로 판정해 최종본을 쓴다 (D136).
+    """재작성 상한 뒤에도 남은 검토 항목은 사람에게 가지 않고 AI 마무리가 id 별로 판정해 최종본을 쓴다.
 
     「끝내라」 지시는 마지막 재작성이 아니라 마무리에만 붙는다.
 
@@ -532,7 +532,7 @@ def test_review_items_left_after_the_last_rewrite_are_finalized_by_ai(settings: 
 def test_must_fix_left_after_the_last_rewrite_is_fixed_by_ai_finalize(
     settings: Settings, db: sqlite3.Connection
 ) -> None:
-    """재작성 상한 뒤에도 남은 반드시 고칠 것은 실패가 아니라 AI 마무리가 다듬어 고친다 (D136).
+    """재작성 상한 뒤에도 남은 반드시 고칠 것은 실패가 아니라 AI 마무리가 다듬어 고친다.
 
     Given: 재작성 상한 1, 첫 검증 · 재작성 뒤 검증 모두 must_fix 1건, 마무리는 고친 원고
     When: blog write --pick 1
@@ -564,7 +564,7 @@ def test_must_fix_left_after_the_last_rewrite_is_fixed_by_ai_finalize(
 
 
 def test_finalized_draft_failing_checks_is_fixed_again_only_for_those_reasons(settings: Settings) -> None:
-    """마무리 원고는 AI 검증 없이 자동 검사만 다시 보고, 걸리면 그 사유만 넘겨 다시 마무리한다 (D136).
+    """마무리 원고는 AI 검증 없이 자동 검사만 다시 보고, 걸리면 그 사유만 넘겨 다시 마무리한다.
 
     Given: 남은 검토 1건, 첫 마무리는 금지 표현이 든 원고, 둘째 마무리는 깨끗한 원고
     When: blog write --pick 1
@@ -597,7 +597,7 @@ def test_finalized_draft_failing_checks_is_fixed_again_only_for_those_reasons(se
 @pytest.mark.parametrize(("passed", "status"), [(True, "DRAFTED"), (False, "SKIPPED")], ids=["passing", "failing"])
 def test_finalize_call_failure_keeps_a_passing_draft(settings: Settings, passed: bool, status: str) -> None:
     """마무리 호출이 실패하면(한도 · 인증이 아닌 이유) 검사를 통과한 원고는 버리지 않고 그대로 저장한다 —
-    반드시 고칠 것이 남은 원고는 다른 단계의 호출 실패와 같이 SKIPPED (D120 · D136).
+    반드시 고칠 것이 남은 원고는 다른 단계의 호출 실패와 같이 SKIPPED.
 
     Given: 남은 지적이 검토 항목(passing) 또는 반드시 고칠 것(failing), 마무리는 other 로 재시도까지 모두 실패
     When: blog write --pick 1
@@ -658,7 +658,7 @@ def test_number_dismissed_before_finalize_stays_dismissed(settings: Settings) ->
 
 def test_review_rewrite_that_fails_checks_goes_back_to_the_earlier_draft_and_finalizes(settings: Settings) -> None:
     """검토 항목을 고친 재작성이 자동 검사에 걸리면 통과했던 앞 원고로 돌아가 그 원고를 마무리한다 — 멀쩡한 글을
-    버리지 않게 (D120 · D136). 사람에게 알리지 않고 gate.json 에만 남긴다.
+    버리지 않게. 사람에게 알리지 않고 gate.json 에만 남긴다.
 
     Given: 첫 원고는 검사 통과 · 검토 항목 1건, 재작성은 금지 표현이 든 원고, 마무리는 고친 원고
     When: blog write --pick 1
@@ -722,7 +722,7 @@ def test_failed_check_rewrite_also_carries_review_items(settings: Settings) -> N
 def test_reviews_are_rewritten_until_clean_up_to_three_times(
     settings_three_rewrites: Settings, factchecks: int, rewrites: int, finalized: bool
 ) -> None:
-    """검토 항목이 없어질 때까지 재작성한다 — 운영 상한 3번, 그래도 남으면 AI 마무리 (D131 · D136).
+    """검토 항목이 없어질 때까지 재작성한다 — 운영 상한 3번, 그래도 남으면 AI 마무리.
 
     Given: 재작성 상한 3, 검증이 factchecks 번 연달아 검토 항목 1건을 내고 그다음은 통과
     When: blog write --pick 1
@@ -752,7 +752,7 @@ def test_still_failing_after_the_last_finalize_is_gate_failed_and_keyword_skippe
     settings: Settings, db: sqlite3.Connection
 ) -> None:
     """AI 마무리를 상한(테스트 설정 2번)까지 해도 자동 검사에 걸리면 GATE_FAILED, 키워드는 SKIPPED — 금지 표현이 든
-    글을 저장하지 않게. 폭주를 막는 상한이고 정상 흐름에서는 생기지 않는다 (D136).
+    글을 저장하지 않게. 폭주를 막는 상한이고 정상 흐름에서는 생기지 않는다.
 
     Given: 첫 초안 · 재작성 · 두 번의 마무리 모두 금지 표현
     When: blog write --pick 1
@@ -781,7 +781,7 @@ def test_still_failing_after_the_last_finalize_is_gate_failed_and_keyword_skippe
 
 
 def test_two_factchecks_per_round_are_merged(settings_two_samples: Settings) -> None:
-    """검사 회차마다 AI 검증을 설정 횟수만큼 돌려 지적을 합친다 — 한쪽만 찾은 지적도 재작성 사유 (D135).
+    """검사 회차마다 AI 검증을 설정 횟수만큼 돌려 지적을 합친다 — 한쪽만 찾은 지적도 재작성 사유.
 
     Given: 검증 2번 설정, 첫 회차는 통과 · must_fix 1건, 재작성 뒤 회차는 둘 다 통과
     When: blog write --pick 1
@@ -841,7 +841,7 @@ def test_one_failed_factcheck_is_covered_by_the_other(settings_two_samples: Sett
 
 
 def test_limit_stops_the_remaining_posts_and_keeps_keyword_new(settings: Settings, db: sqlite3.Connection) -> None:
-    """사용 한도에 닿으면 그 글은 SKIPPED, 남은 글은 시작하지 않고, 키워드는 키워드 탓이 아니라 NEW 그대로다 (§9).
+    """사용 한도에 닿으면 그 글은 SKIPPED, 남은 글은 시작하지 않고, 키워드는 키워드 탓이 아니라 NEW 그대로다.
 
     Given: 두 편을 고른 선정, 첫 글 리서치에서 한도 실패
     When: blog write --pick 2
@@ -866,7 +866,7 @@ def test_limit_stops_the_remaining_posts_and_keeps_keyword_new(settings: Setting
 def test_written_posts_are_saved_after_writing_even_when_writing_stopped(
     settings: Settings, db: sqlite3.Connection
 ) -> None:
-    """임시저장은 글을 다 쓴 뒤 한 번에 — 쓰기가 한도로 멈춰도 이미 완성된 글은 저장한다 (D102).
+    """임시저장은 글을 다 쓴 뒤 한 번에 — 쓰기가 한도로 멈춰도 이미 완성된 글은 저장한다.
 
     Given: 두 편을 고른 선정, 첫 글은 통과, 둘째 글 리서치에서 한도 실패, 저장하는 실행
     When: blog write --pick 2
@@ -1025,7 +1025,7 @@ def test_dead_source_is_dropped_before_writing(settings: Settings) -> None:
 @pytest.mark.parametrize("verdict", ["idiom", "unsupported"])
 def test_flagged_number_goes_to_factcheck_and_only_idiom_passes(settings: Settings, verdict: str) -> None:
     """리서치에 없는 숫자는 검증 AI 에 id 와 함께 넘어가고, 관용 표현 판정이면 넘어가며 근거 없음이면 재작성 ·
-    AI 마무리의 고칠 사유다 — 마무리는 판정 없이 고친다 (D38 · D136).
+    AI 마무리의 고칠 사유다 — 마무리는 판정 없이 고친다.
 
     Given: 첫 문단에 「24시간」(리서치에 없음)이 든 초안 — 재작성도 같은 초안, 검증은 n1 을 두 번 같은 판정,
            마무리는 그 숫자를 뺀 원고
@@ -1166,12 +1166,12 @@ def _package(outcome: WriteOutcome) -> PostPackage:
 
 def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
     """검사를 통과한 글은 post.json · 제목 카드가 생기고, 패키지에는 블록이 가리킨 출처만 담긴다.
-    미리보기는 만들지 않는다 — 사람은 에디터에서 본다 (D120).
+    미리보기는 만들지 않는다 — 사람은 에디터에서 본다.
 
     Given: s1 · s2 만 가리키는 초안 (리서치 출처는 s1 · s2 · s3)
     When: blog write --pick 1
     Then: 패키지 출처 s1 · s2, 이미지에 title_card, 구성 변주 · 형식 · 검색 의도 · 썸네일 문구, 제목 카드에
-          썸네일 문구 · 카테고리 이름 꼬리표 · 「2026년 11월 기준」 (D127), preview.html 없음, 그리는 쪽은 닫힘
+          썸네일 문구 · 카테고리 이름 꼬리표 · 「2026년 11월 기준」, preview.html 없음, 그리는 쪽은 닫힘
     """
     painter = FakePainter()
     caller = FakeCaller(
@@ -1195,7 +1195,7 @@ def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
 
 
 def test_emphasis_is_kept_in_package_and_dropped_ones_are_recorded(settings: Settings) -> None:
-    """맞는 강조 조각은 글 패키지에 남고, 맞지 않는 조각은 재작성 없이 빼고 gate.json 에 남긴다 (D125).
+    """맞는 강조 조각은 글 패키지에 남고, 맞지 않는 조각은 재작성 없이 빼고 gate.json 에 남긴다.
 
     Given: 첫 문단에 본문에 있는 굵게 조각, 셋째 문단에 본문에 없는 강조색 조각
     When: blog write --pick 1
@@ -1373,7 +1373,7 @@ def _rewrite(
 
 
 def test_rewrite_replays_select_and_research_and_leaves_out_the_original(settings: Settings) -> None:
-    """다시 쓰기는 선정 · 리서치를 부르지 않고 저장된 값으로 작성부터 한다 — 원래 글은 최근 글 대조에서 빠진다 (D123).
+    """다시 쓰기는 선정 · 리서치를 부르지 않고 저장된 값으로 작성부터 한다 — 원래 글은 최근 글 대조에서 빠진다.
 
     Given: 먼저 쓴 글(DRAFTED)의 글 폴더, 그 글과 똑같은 초안을 내는 작성 · 통과 검증
     When: 그 글 폴더로 다시 쓰면
@@ -1392,7 +1392,7 @@ def test_rewrite_replays_select_and_research_and_leaves_out_the_original(setting
 
 
 def test_keep_draft_starts_from_the_saved_draft(settings: Settings) -> None:
-    """--keep-draft 는 저장된 원고에서 출발한다 — 선정 · 리서치 · 작성을 부르지 않고 검증부터 (D131).
+    """--keep-draft 는 저장된 원고에서 출발한다 — 선정 · 리서치 · 작성을 부르지 않고 검증부터.
 
     Given: 먼저 쓴 글의 글 폴더, 검증 통과
     When: 그 글 폴더로 원고를 둔 채 다시 쓰면
@@ -1438,7 +1438,7 @@ def _stopped_post(settings: Settings, responses: dict[str, list[Response]]) -> P
 
 
 def test_rewrite_of_a_post_stopped_before_assembly_takes_the_topic_from_the_run_selection(settings: Settings) -> None:
-    """조립 전에 멈춘 글도 남은 리서치로 다시 쓴다 — 키워드 · 형식 · 검색 의도는 그 실행의 select.json 에서 (D141).
+    """조립 전에 멈춘 글도 남은 리서치로 다시 쓴다 — 키워드 · 형식 · 검색 의도는 그 실행의 select.json 에서.
 
     Given: 작성 뒤 첫 검증이 한도로 멈춘 글 폴더(post.json 없음)
     When: 그 글 폴더로 다시 쓰면
@@ -1458,7 +1458,7 @@ def test_rewrite_of_a_post_stopped_before_assembly_takes_the_topic_from_the_run_
 
 
 def test_keep_draft_of_a_stopped_post_starts_from_its_last_draft(settings: Settings) -> None:
-    """조립 전에 멈춘 글의 --keep-draft 는 흐름이 남긴 마지막 원고에서 출발한다 — 첫 원고가 아니라 재작성본 (D141).
+    """조립 전에 멈춘 글의 --keep-draft 는 흐름이 남긴 마지막 원고에서 출발한다 — 첫 원고가 아니라 재작성본.
 
     Given: 금지 표현 원고 → 재작성 1번 → 그 재작성본의 검증이 한도로 멈춘 글 폴더 (draft.json · draft-rewrite-1.json)
     When: 그 글 폴더로 원고를 둔 채 다시 쓰면

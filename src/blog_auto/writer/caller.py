@@ -1,9 +1,3 @@
-"""글 작성 단계의 claude -p 호출 — 실패 갈래대로 다시 부른다 (DESIGN §9).
-
-`other`(네트워크 · 파싱 · 시간 초과 · 모르는 실패)만 설정 횟수까지 다시 부르고, `limit` · `auth` · `budget` 은
-다시 불러도 같은 결과라 바로 올린다.
-"""
-
 from pathlib import Path
 
 from pydantic import BaseModel

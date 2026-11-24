@@ -1,4 +1,4 @@
-"""임시저장 흐름 — 패키지 검사 · 하루 상한 · 상태 · 실패 뒤 멈춤 (DESIGN §7.6 · §9, D65 · D103 · D105).
+"""임시저장 흐름 — 패키지 검사 · 하루 상한 · 상태 · 실패 뒤 멈춤.
 
 브라우저 쪽은 가짜 드라이버로 바꾼다 — 누르기 직전 기록 · 결과에 따른 DB 상태 · 남은 글을 멈추는지를 본다.
 """
@@ -222,7 +222,7 @@ def test_saved_post_records_the_click_and_status(settings: Settings, db: sqlite3
 
 
 def test_failure_after_input_marks_post_and_stops_the_rest(settings: Settings, db: sqlite3.Connection) -> None:
-    """입력을 시작한 뒤 실패하면 그 글은 SAVE_FAILED, 남은 글은 시작하지 않는다 (D109).
+    """입력을 시작한 뒤 실패하면 그 글은 SAVE_FAILED, 남은 글은 시작하지 않는다.
 
     Given: DRAFTED 글 둘, 첫 글에서 입력 뒤 멈추는 드라이버
     When: 저장하면
@@ -309,9 +309,9 @@ def test_stop_after_the_count_rose_is_marked_but_recorded_as_failed(
     ids=["ours", "human", "unreadable_time"],
 )
 def test_resume_note_tells_whose_draft_was_cancelled(moment: datetime | None, ours: bool, expected: str) -> None:
-    """이어쓰기 팝업은 누구 것이든 「취소」하고, 사람의 보관이면 저장 안 한 수정이 사라졌을 수 있다고 알린다 (D118).
+    """이어쓰기 팝업은 누구 것이든 「취소」하고, 사람의 보관이면 저장 안 한 수정이 사라졌을 수 있다고 알린다.
 
-    보관은 계정에 남아 다른 브라우저에서 글을 열었다 닫아도 뜬다 ([실측] 2026-11-20 10:44).
+    보관은 계정에 남아 다른 브라우저에서 글을 열었다 닫아도 뜬다.
 
     Given: 이 프로그램의 앞선 시도 시각 · 사람의 시각 · 읽지 못한 시각
     When: 알림 문구를 만들면
@@ -347,7 +347,7 @@ def _lock_profile(settings: Settings) -> Path:
 
 
 def test_running_chrome_is_quit_before_saving_when_asked(settings: Settings, db: sqlite3.Connection) -> None:
-    """끄는 함수를 받았고(예약 실행) 전용 크롬이 켜져 있으면 끄고 저장한다 — 결과에 끈 사실이 남는다 (D119).
+    """끄는 함수를 받았고(예약 실행) 전용 크롬이 켜져 있으면 끄고 저장한다 — 결과에 끈 사실이 남는다.
 
     Given: 잠긴 전용 프로필, 잠금을 지우는 가짜 끄기, 저장하는 드라이버
     When: 저장하면
@@ -410,7 +410,7 @@ def test_chrome_that_will_not_close_stops_saving(settings: Settings, db: sqlite3
 
 
 def test_click_then_crash_still_counts_toward_the_limit(settings: Settings, db: sqlite3.Connection) -> None:
-    """누른 뒤 죽어도 누른 기록은 남아 하루 상한에 센다 — 누르기 직전에 커밋하므로 (D103).
+    """누른 뒤 죽어도 누른 기록은 남아 하루 상한에 센다 — 누르기 직전에 커밋하므로.
 
     Given: 누른 직후 모르는 예외로 죽는 드라이버
     When: 저장하면
@@ -426,7 +426,7 @@ def test_click_then_crash_still_counts_toward_the_limit(settings: Settings, db: 
 
 
 def test_declined_save_keeps_post_and_stops(settings: Settings, db: sqlite3.Connection) -> None:
-    """사람이 누르지 않기로 하면(--confirm) 글은 그대로, 남은 글은 시작하지 않는다 (D105).
+    """사람이 누르지 않기로 하면(--confirm) 글은 그대로, 남은 글은 시작하지 않는다.
 
     Given: DRAFTED 글 둘, 첫 글에서 거절
     When: 저장하면
@@ -463,7 +463,7 @@ class AskingDriver:
 
 
 def test_driver_asks_about_earlier_attempts_only(settings: Settings, db: sqlite3.Connection) -> None:
-    """이어쓰기 팝업이 우리 것인지는 앞선 시도로만 판단한다 — 지금 시도의 시작 분은 우리 것이 아니다 (D107).
+    """이어쓰기 팝업이 우리 것인지는 앞선 시도로만 판단한다 — 지금 시도의 시작 분은 우리 것이 아니다.
 
     Given: 09:00:10 ~ 09:01:40 에 끝난 앞선 시도, 10:00 에 시작하는 지금 저장
     When: 드라이버가 09:01 · 10:00 의 보관을 물으면
@@ -494,7 +494,7 @@ def _click_at(db: sqlite3.Connection, clicked_at: str) -> None:
 
 
 def test_limit_already_reached_does_not_open_the_browser(write_config: WriteConfig, tmp_path: Path) -> None:
-    """오늘 누른 수가 상한이면 크롬을 띄우지 않고 모든 글을 limit 로 남긴다 (D64).
+    """오늘 누른 수가 상한이면 크롬을 띄우지 않고 모든 글을 limit 로 남긴다.
 
     Given: 상한 1, 오늘 이미 1번 누름
     When: 글 하나를 저장하면
@@ -590,7 +590,7 @@ def test_package_in_runs_is_linked_to_its_post(settings: Settings, db: sqlite3.C
 
 
 def test_package_outside_runs_has_no_post(settings: Settings, db: sqlite3.Connection, tmp_path: Path) -> None:
-    """runs/ 밖의 패키지(손으로 만든 시험 패키지)도 저장할 수 있다 — posts 는 건드리지 않는다 (D106).
+    """runs/ 밖의 패키지(손으로 만든 시험 패키지)도 저장할 수 있다 — posts 는 건드리지 않는다.
 
     Given: runs/ 밖의 패키지
     When: 읽으면
@@ -640,7 +640,7 @@ def test_unsavable_package_is_refused_before_the_browser(
     settings: Settings, db: sqlite3.Connection, tmp_path: Path, package: PostPackage, with_images: bool, word: str
 ) -> None:
     """그림이 없거나 시험하지 않은 모양 · 빈 블록 · 태그 칸에 칠 수 없는 태그면 브라우저를 띄우기 전에 거부한다
-    (사람이 고친 post.json, D137).
+    (사람이 고친 post.json).
 
     Given: 그런 패키지
     When: 읽으면

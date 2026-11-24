@@ -1,4 +1,4 @@
-"""`claude -p` 호출 계층 — 인자 · 환경 화이트리스트 · 관대한 파싱 · 실패 분류 · 원문 보존 (DESIGN §4.1 · §4.2 · §9)."""
+"""`claude -p` 호출 계층 — 인자 · 환경 화이트리스트 · 관대한 파싱 · 실패 분류 · 원문 보존."""
 
 import json
 import uuid
@@ -32,7 +32,7 @@ FAKE_TOKEN = "sk-ant-oat01-fake-token-for-tests"
 KNOWN_SECRET = "telegram-secret-value-123"
 PROMPT = "기준금리 정리 요청 — 표준 입력으로만 가야 한다"
 SESSION_ID = uuid.UUID("4f1c2d3e-5a6b-4c8d-9e0f-112233445566")
-# 끄는 스위치 — [실측] 2026-11-17 P1 에서 전역 · 저장소 CLAUDE.md · git 상태 · 자동 메모리가 실림
+# 끄는 스위치 — 없으면 전역 · 저장소 CLAUDE.md · git 상태 · 자동 메모리가 실림
 OFF_SWITCHES = {
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY",
@@ -54,7 +54,7 @@ class Answer(BaseModel):
     count: int
 
 
-# 녹화본(docs/POC.md P3 의 실제 응답)의 출력 모델 — PoC 모델과 같은 모양
+# 녹화본(실제 응답)의 출력 모델 — PoC 모델과 같은 모양
 FIXTURES = Path(__file__).parent / "fixtures" / "agent"
 
 
@@ -226,7 +226,7 @@ def test_step_values_and_fixed_flags_are_passed(machine: Machine) -> None:
 
     Given: 리서치 단계 설정과 미리 만든 세션 UUID
     When: 인자를 만들면
-    Then: 값이 그대로 실리고, 출력은 stream-json(+ --verbose — CLI 가 -p 에서 이 조합을 요구, [실측] 2026-11-17)
+    Then: 값이 그대로 실리고, 출력은 stream-json(+ --verbose — CLI 가 -p 에서 이 조합을 요구)
           · MCP 는 지정한 것만 · 권한 질문은 아무도 받지 않음
           · local 설정(저장소 루트 .claude/settings.local.json 등)은 읽지 않음
     """
@@ -240,7 +240,7 @@ def test_step_values_and_fixed_flags_are_passed(machine: Machine) -> None:
     assert float(_option(args, "--max-budget-usd")) == pytest.approx(step.budget_usd)
     assert int(_option(args, "--max-turns")) == step.max_turns
     assert _option(args, "--session-id") == str(SESSION_ID)
-    # 한도 사용률(rate_limit_event)은 stream-json 에만 옴 (DESIGN §4.2)
+    # 한도 사용률(rate_limit_event)은 stream-json 에만 옴
     assert _option(args, "--output-format") == "stream-json"
     assert "--verbose" in args
     assert _option(args, "--permission-prompts") == "none"
@@ -274,7 +274,7 @@ def test_json_schema_comes_from_the_model(machine: Machine) -> None:
 
 
 def test_prompt_goes_to_stdin_and_cwd_is_agent_folder(machine: Machine) -> None:
-    """프롬프트는 인자가 아니라 표준 입력으로, 작업 폴더는 설정의 agent 폴더로 간다 (D24).
+    """프롬프트는 인자가 아니라 표준 입력으로, 작업 폴더는 설정의 agent 폴더로 간다.
 
     Given: 프롬프트가 든 요청
     When: 호출하면
@@ -347,7 +347,7 @@ def test_parent_environment_does_not_leak(machine: Machine) -> None:
 
 @pytest.mark.parametrize("value", ["", "sk-ant-api03-not-a-real-key"])
 def test_api_key_in_environment_stops_before_running(machine: Machine, value: str) -> None:
-    """ANTHROPIC_API_KEY 가 있으면(빈 값이어도) claude 를 실행하기 전에 거부한다 (D20).
+    """ANTHROPIC_API_KEY 가 있으면(빈 값이어도) claude 를 실행하기 전에 거부한다.
 
     Given: ANTHROPIC_API_KEY 가 든 부모 환경
     When: 호출하면
@@ -515,7 +515,7 @@ def test_non_json_stdout_has_no_envelope(stdout: str) -> None:
 
 
 def _rate_limit_event(windows: Any) -> dict[str, Any]:
-    # P11 원문(poc/out/e2e-20261118-085359/raw/before-*.json)의 모양
+    # 실제 원문(poc/out/e2e-20261118-085359/raw/before-*.json)의 모양
     return {
         "type": "rate_limit_event",
         "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour", "unifiedWindows": windows},
@@ -595,9 +595,9 @@ def test_rate_limit_is_read_even_without_result_message() -> None:
 
 
 def test_reset_times_and_status_are_read_even_when_rejected() -> None:
-    """다시 차는 시각(유닉스 초 → KST)과 상태도 읽는다 — 호출이 거부(rejected)돼도 사용률 이벤트는 온다 (D129).
+    """다시 차는 시각(유닉스 초 → KST)과 상태도 읽는다 — 호출이 거부(rejected)돼도 사용률 이벤트는 온다.
 
-    Given: 상태 rejected, 7일 사용률 1 · 다시 차는 시각 1795374000 인 이벤트 (`[실측] 2026-11-22` 의 값)
+    Given: 상태 rejected, 7일 사용률 1 · 다시 차는 시각 1795374000 인 이벤트 (실제 응답의 값)
     When: 파싱하면
     Then: 7일 1.0 · 11-23 04:00 KST · 상태 rejected
     """
@@ -717,7 +717,7 @@ def test_auth_message_in_stderr_is_auth_failure(machine: Machine) -> None:
 
 
 def test_schema_mismatch_is_other_failure(machine: Machine) -> None:
-    """응답 객체가 모델과 맞지 않으면 other 실패다 (DESIGN §7.3 스키마 검사).
+    """응답 객체가 모델과 맞지 않으면 other 실패다 (스키마 검사).
 
     Given: count 가 숫자가 아닌 structured_output
     When: 호출하면
@@ -786,7 +786,7 @@ def _invoke_recorded(machine: Machine, name: str, returncode: int) -> AgentResul
 def test_recorded_success_response_is_validated(machine: Machine) -> None:
     """실제 CLI(2.1.280) 성공 응답을 모델로 검증하고 사용량 성분을 그대로 돌려준다.
 
-    Given: P3 에서 녹화한 성공 응답 (structured_output · usage · modelUsage)
+    Given: 녹화한 성공 응답 (structured_output · usage · modelUsage)
     When: 호출하면
     Then: 실패 없음, 키워드 3개가 순서대로, usage · 비용은 녹화본 값
     """
@@ -803,7 +803,7 @@ def test_recorded_success_response_is_validated(machine: Machine) -> None:
 def test_recorded_budget_response_keeps_model_usage(machine: Machine) -> None:
     """예산 초과 응답은 최상위 usage 가 0 이고 실제 사용량은 modelUsage 에만 있다 — 둘 다 돌려준다.
 
-    Given: P3 에서 녹화한 예산 초과 응답 (종료 코드 1, subtype=error_max_budget_usd)
+    Given: 녹화한 예산 초과 응답 (종료 코드 1, subtype=error_max_budget_usd)
     When: 호출하면
     Then: budget 실패, usage 의 출력 토큰은 0, modelUsage 의 출력 토큰은 435, 비용은 녹화본 값
     """

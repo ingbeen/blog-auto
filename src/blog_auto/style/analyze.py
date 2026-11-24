@@ -1,9 +1,3 @@
-"""스타일 분석 — 샘플에서 말투 · 가독성 · 스티커 수치를 잰다 (DESIGN §7.7).
-
-profile.json 은 커밋된다 — 숫자 · 어미 형태 · 스티커 식별자만 담고 원문 문장은 넣지 않는다 (D53).
-스티커 앞뒤 줄 같은 원문은 sticker_contexts 로 따로 돌려주고, 부르는 쪽이 samples/(git 제외)에 쓴다.
-"""
-
 import math
 import re
 from collections import Counter
@@ -17,13 +11,11 @@ from kiwipiepy import Kiwi, Sentence
 from blog_auto.style.sample import Sample, SampleComponent
 from blog_auto.text import one_line
 
-# 스티커 위치 — 글의 컴포넌트 순서에서 앞 20% 는 도입, 뒤 20% 는 마무리
 INTRO_END = 0.2
 OUTRO_START = 0.8
 TOP_FORMS = 20
 TOP_ITEMS = 20
 PER_CHARS = 1000
-# kiwi 는 문장 끝 「~음 · ~함」을 종결어미 「음」 · 「ㅁ」으로 준다 — 개조식 끝말
 NOMINAL_ENDINGS = frozenset({"음", "ㅁ"})
 
 MARKERS = {
@@ -37,7 +29,7 @@ MARKERS = {
 DEFINITIONS = {
     "body": "글 블록(se-text)의 글자 줄 — 인용 · 표 · 사진 설명 · 소제목은 빼고, 글자 수는 공백 포함",
     "line": "p.se-text-paragraph 하나 (빈 줄 제외). visual_lines 는 390px 모바일 화면에서 접힌 줄 수",
-    "block": "글 블록 안에서 빈 줄 사이의 줄 묶음 — 우리 글의 paragraph 블록 하나에 해당 (D100)",
+    "block": "글 블록 안에서 빈 줄 사이의 줄 묶음 — 우리 글의 paragraph 블록 하나에 해당",
     "sentence": "블록마다 kiwi 로 나눈 문장. 끝말은 끝 기호 · 이모지를 뺀 마지막 형태소가 종결어미(EF)일 때 그 형태",
     "per_1000_chars": "본문 글자 1,000자당 횟수 — ㅋㅋ · ㅎㅎ · ㅠㅠ 는 2글자 이상 이어진 덩어리 하나를 1회로",
     "sticker_position": (
@@ -55,8 +47,6 @@ class Token(Protocol):
 
 
 class Morphology(Protocol):
-    """kiwi 의 문장 나누기 — 테스트도 실제 kiwi 를 쓴다(네트워크 없음)."""
-
     def sentences(self, text: str) -> list[tuple[str, list[Token]]]: ...
 
 
@@ -65,7 +55,6 @@ class KiwiMorphology:
         self._kiwi = Kiwi()
 
     def sentences(self, text: str) -> list[tuple[str, list[Token]]]:
-        # compatible_jamo — 받침 어미를 사람이 읽는 호환 자모로(「ᆸ니다」 → 「ㅂ니다」)
         result: list[tuple[str, list[Token]]] = []
         for sentence in self._kiwi.split_into_sents(text, return_tokens=True, compatible_jamo=True):
             if not isinstance(sentence, Sentence):
@@ -98,7 +87,6 @@ def body_blocks(sample: Sample) -> list[_Block]:
 
 
 def blank_runs(sample: Sample) -> list[int]:
-    """글 블록 안에서 글자 줄 사이에 놓인 빈 줄 수 — 맨 앞 · 맨 뒤 빈 줄은 블록 사이가 아니라 세지 않는다."""
     runs: list[int] = []
     for component in sample.components:
         if component.type != "text":
@@ -115,13 +103,11 @@ def blank_runs(sample: Sample) -> list[int]:
 
 
 def _last_word(tokens: Sequence[Token]) -> Token | None:
-    # 끝의 기호(마침표 · ㅋㅋ · ~ 등 S*) · 이모지(W_*)는 문장의 끝말이 아니다
     words = [token for token in tokens if not (token.tag.startswith("S") or token.tag.startswith("W_"))]
     return words[-1] if words else None
 
 
 def ending_of(tokens: Sequence[Token]) -> str | None:
-    """끝 기호 · 이모지를 뺀 마지막 형태소가 종결어미면 그 형태, 아니면 None."""
     last = _last_word(tokens)
     return None if last is None or last.tag != "EF" else last.form
 
@@ -150,7 +136,6 @@ def summary(values: Sequence[float]) -> dict[str, float | int]:
     if not values:
         return {"n": 0}
     ordered = sorted(values)
-    # p90 은 가장 가까운 순위 — 표본이 작아도 실제 값 하나를 가리킨다
     p90 = ordered[math.ceil(0.9 * len(ordered)) - 1]
     return {
         "n": len(ordered),
@@ -284,7 +269,6 @@ def _stickers(samples: Sequence[Sample]) -> dict[str, Any]:
 
 
 def sticker_contexts(samples: Sequence[Sample]) -> list[dict[str, Any]]:
-    """스티커마다 바로 앞 · 뒤 글자 줄 — 원문이라 samples/(git 제외)에만 쓴다. 감정 분류(09 C)의 근거."""
     contexts: list[dict[str, Any]] = []
     for sample in samples:
         total = len(sample.components)

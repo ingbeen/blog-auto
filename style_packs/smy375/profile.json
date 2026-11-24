@@ -4,7 +4,7 @@
   "definitions": {
     "body": "글 블록(se-text)의 글자 줄 — 인용 · 표 · 사진 설명 · 소제목은 빼고, 글자 수는 공백 포함",
     "line": "p.se-text-paragraph 하나 (빈 줄 제외). visual_lines 는 390px 모바일 화면에서 접힌 줄 수",
-    "block": "글 블록 안에서 빈 줄 사이의 줄 묶음 — 우리 글의 paragraph 블록 하나에 해당 (D100)",
+    "block": "글 블록 안에서 빈 줄 사이의 줄 묶음 — 우리 글의 paragraph 블록 하나에 해당",
     "sentence": "블록마다 kiwi 로 나눈 문장. 끝말은 끝 기호 · 이모지를 뺀 마지막 형태소가 종결어미(EF)일 때 그 형태",
     "per_1000_chars": "본문 글자 1,000자당 횟수 — ㅋㅋ · ㅎㅎ · ㅠㅠ 는 2글자 이상 이어진 덩어리 하나를 1회로",
     "sticker_position": "글의 컴포넌트 순서에서 앞 20% 는 intro, 뒤 20% 는 outro, 나머지 middle"

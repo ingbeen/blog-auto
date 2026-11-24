@@ -1,11 +1,3 @@
-"""네이버 검색광고 API 키워드 도구(`/keywordstool`) — 연관 키워드와 월간 검색수 (DESIGN §7.1).
-
-응답 · 요청이 공식 문서와 다른 점(`[실측] 2026-11-18`):
-- 힌트에 공백이 있으면 HTTP 400 (code 11001) → 공백을 뺀 형태로 보낸다
-- 월간 검색수는 대부분 정수이고 10 미만만 문자열 `'< 10'` (문서는 모두 문자열 · `"<10"`)
-- 경쟁 정도 `compIdx` 는 한글(높음 · 중간 · 낮음)이다 (문서는 low · mid · high)
-"""
-
 import base64
 import hashlib
 import hmac
@@ -22,12 +14,10 @@ from blog_auto.collector.http import Api, ApiCaller, CollectorError, classify_by
 
 BASE_URL = "https://api.searchad.naver.com"
 KEYWORDS_TOOL_URI = "/keywordstool"
-# 공식 스펙 hintKeywords: 「up to 5 keywords could be listed」
 MAX_HINTS_PER_REQUEST = 5
 
 
 def signature(timestamp_ms: str, method: str, uri: str, secret_key: str) -> str:
-    """공식 가이드: sha256-hmac(API_SECRET, 「밀리초 타임스탬프.HTTP 메서드.URI」) 의 Base64."""
     message = f"{timestamp_ms}.{method}.{uri}"
     digest = hmac.new(secret_key.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).digest()
     return base64.b64encode(digest).decode("ascii")
@@ -38,7 +28,6 @@ def hint_form(keyword: str) -> str:
 
 
 def parse_count(value: object) -> int | None:
-    """정수(또는 숫자 문자열)는 그대로, `'< 10'` 처럼 정확한 수가 아닌 값은 None (D77)."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -62,7 +51,6 @@ class KeywordStat:
 
     @property
     def volume(self) -> int:
-        # 점수 · 순위에서만 '< 10' 을 0 으로 본다 (D77)
         return (self.monthly_pc or 0) + (self.monthly_mobile or 0)
 
 
@@ -92,7 +80,6 @@ class SearchAdClient:
         self._last_call: float | None = None
 
     def keyword_stats(self, hints: Sequence[str]) -> list[KeywordStat]:
-        """힌트(최대 5개)와 연관 키워드의 월간 검색수. 힌트 자신의 행도 들어 있다."""
         forms = [hint_form(hint) for hint in hints]
         if not 1 <= len(forms) <= MAX_HINTS_PER_REQUEST:
             raise ValueError(f"힌트는 1 ~ {MAX_HINTS_PER_REQUEST}개여야 합니다 (받은 {len(forms)}개)")
@@ -115,7 +102,6 @@ class SearchAdClient:
         return _parse_keyword_list(response.text)
 
     def _wait_interval(self) -> None:
-        # 키워드 도구는 다른 기능보다 느리게 제한됨 (검색광고 API 공지 2020-12-18)
         if self._last_call is None:
             return
         remaining = self._interval - (self._monotonic() - self._last_call)
@@ -123,7 +109,6 @@ class SearchAdClient:
             self._sleep(remaining)
 
     def _headers(self) -> Mapping[str, str]:
-        # 재시도마다 새 타임스탬프 · 서명
         timestamp = str(self._clock_ms())
         return {
             "X-Timestamp": timestamp,

@@ -58,7 +58,7 @@ def listening_port() -> Iterator[int]:
 
 
 def test_debug_command_is_plain_chrome_with_port(tmp_path: Path) -> None:
-    """디버깅용 실행 명령은 프로필 · 첫 실행 생략 · 포트뿐이다 — 자동화 옵션이 붙지 않는다 (D60).
+    """디버깅용 실행 명령은 프로필 · 첫 실행 생략 · 포트뿐이다 — 자동화 옵션이 붙지 않는다.
 
     Given: 프로필 폴더와 포트 9333
     When: 디버깅 포트를 넣어 실행 명령을 만들면
@@ -136,7 +136,7 @@ def test_launch_fails_when_chrome_exits_before_debugger(tmp_path: Path, spawn: S
     assert len(spawn.commands) == 1
 
 
-# ---------------------------------------------------------------- 사람이 켜 둔 전용 크롬 끄기 (D119)
+# ---------------------------------------------------------------- 사람이 켜 둔 전용 크롬 끄기
 
 
 class QuitRecorder:

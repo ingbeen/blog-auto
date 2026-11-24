@@ -1,8 +1,3 @@
-"""리서치 검사 — 검색어 다양성 · 출처 수 · 정책 글의 공식 출처 · 사실의 출처 연결 (DESIGN §7.3, D31).
-
-실패하면 리서치를 1회 다시 한다. 열리지 않는 출처는 이 검사 전에 뺀다 — 뺀 뒤의 개수로 센다.
-"""
-
 from collections.abc import Collection
 
 from blog_auto.config import Topic

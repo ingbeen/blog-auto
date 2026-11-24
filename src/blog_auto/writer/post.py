@@ -1,12 +1,3 @@
-"""글 한 편 — 리서치 → 작성 → 검사 · 검증 → 재작성 → 일러스트 · 조립 (DESIGN §7.2 · §7.5 · §9).
-
-실행 폴더 `post-NN-k<ID>/` 에 남긴다.
-
-상태: STARTED → RESEARCHED → DRAFTED(검사 통과) / GATE_FAILED(검사 실패) / SKIPPED(호출 실패).
-키워드: 글이 되면 USED, 품질 · 예산 실패면 SKIPPED, 한도 · 인증 · 기타 실패는 키워드 탓이 아니라 NEW 그대로
-(사용자 결정 2026-11-18).
-"""
-
 import random
 import sqlite3
 from collections.abc import Callable
@@ -74,18 +65,13 @@ from blog_auto.writer.review import (
 )
 from blog_auto.writer.select import Pick
 
-# 남은 글도 멈춤 — 한도는 다음 글도 같은 한도에, 인증은 전체 중단 (DESIGN §9)
 STOP_KINDS = frozenset({FailureKind.LIMIT, FailureKind.AUTH})
-# 키워드 탓인 실패 — 같은 키워드를 다시 고르지 않게
 KEYWORD_FAULT_KINDS = frozenset({FailureKind.QUALITY, FailureKind.BUDGET})
-# 글 폴더에 남은 것 — 검사를 통과한 리서치, 그 위에 원고까지
 ResumeFrom = Literal["research", "draft"]
 
 
 @dataclass
 class WriteRun:
-    """실행 하나에서 글마다 같이 쓰는 것."""
-
     settings: Settings
     connection: sqlite3.Connection
     run_id: int
@@ -98,8 +84,8 @@ class WriteRun:
     style: Style
     rules: tuple[Rule, ...]
     charts: list[ChartSeriesInfo]
-    recent: list[RecentText]  # 유사도 대조 대상 (새 글부터)
-    references: list[tuple[str, str]]  # 참고 샘플 (「<팩>/<글번호>」, 글자) — 그대로 겹치면 실패 (D55)
+    recent: list[RecentText]
+    references: list[tuple[str, str]]
     topic_policy: str
     painter: Painter
 
@@ -117,28 +103,25 @@ class PostOutcome:
     failure: FailureKind | None
     rewrites: int
     notes: tuple[str, ...]
-    revised_reviews: int = 0  # 재작성에 넘긴 검토 항목 수 — 회차를 합친 것 (D120)
-    # AI 마무리가 고친 지적 · 판정해 그대로 둔 검토 항목 수 — 사람에게 가지 않고 gate.json 에 판정과 함께 (D136)
+    revised_reviews: int = 0
     fixed_findings: int = 0
     kept_reviews: int = 0
-    resume_from: ResumeFrom | None = None  # blog rewrite 로 이어 쓸 수 있는 자리 — None 이면 리서치도 없음
+    resume_from: ResumeFrom | None = None
 
 
 @dataclass
 class _Record:
-    """gate.json — 리서치 시도 · 검사 회차 · 실패를 남긴다 (도중에 멈춰도 그때까지)."""
-
     variation: dict[str, str] = field(default_factory=dict)
     research: list[dict[str, Any]] = field(default_factory=list)
     rounds: list[dict[str, Any]] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
     emphasis_dropped: list[str] = field(default_factory=list)
-    finalize: dict[str, Any] | None = None  # AI 마무리 — 넘긴 지적 · 회차마다 판정과 다시 본 자동 검사 (D136)
+    finalize: dict[str, Any] | None = None
     failure: str | None = None
 
 
 class _Quality(Exception):
-    """검사에 끝내 걸림 — 재작성 · 리서치 재실행을 다 쓴 뒤."""
+    pass
 
 
 def write_post(run: WriteRun, pick: Pick, keyword_id: int, number: int) -> PostOutcome:
@@ -192,7 +175,6 @@ class _PostFlow:
         self._package(draft, review, research)
         return draft, review
 
-    # ------------------------------------------------------------ 리서치 (검사 실패 시 다시)
     def _research(self) -> Research:
         settings = self._run.settings
         feedback: list[str] = []
@@ -235,7 +217,6 @@ class _PostFlow:
             feedback = [*problems, *dropped]
         raise _Quality(f"리서치 검사 실패 — {' / '.join(feedback)}")
 
-    # ------------------------------------------------------------ 작성 · 검사 · 재작성
     def _write(self, research: Research) -> tuple[PostDraft, Review]:
         run, pick = self._run, self._pick
         variation = pick_variation(run.style.variations_file, run.rng)
@@ -265,7 +246,6 @@ class _PostFlow:
         draft, _ = self._call(STEP_WRITE, run.settings.agent.steps.write, prompt, PostDraft)
         write_json(self._dir / "draft.json", draft.model_dump(mode="json"))
         self._resume_from = "draft"
-        # 검토 항목만 남아 통과한 원고 — 검토 재작성이 검사에 걸리면 이것으로 돌아가 마무리한다 (D120 · D136)
         passing: tuple[PostDraft, Review] | None = None
         from_earlier = False
         while True:
@@ -298,8 +278,6 @@ class _PostFlow:
         *,
         from_earlier: bool,
     ) -> tuple[PostDraft, Review]:
-        """AI 마무리 (D136) — 남은 지적은 AI 가 고치거나(반드시 고칠 것은 언제나) 판정해 최종본을 쓰고, AI 검증 없이
-        자동 검사만 다시 본다. 걸리면 그 사유만 고치는 마무리를 `finalize_max_rounds` 번까지."""
         settings = self._run.settings
         items = finalize_items(review.findings)
         texts = [finalize_text(item_id, finding) for item_id, finding in items.items()]
@@ -316,7 +294,6 @@ class _PostFlow:
             except AgentStepError as exc:
                 if exc.kind in STOP_KINDS or not review.passed:
                     raise
-                # 통과한 원고는 버리지 않는다 — 남은 검토는 고치지 못한 채 저장 (D120)
                 left = len(review.should_fix)
                 note = f"AI 마무리 호출 실패({exc.kind}) — 남은 검토 {left}건을 고치지 못하고 저장했습니다"
                 record["error"] = f"{exc.kind} — {exc}"
@@ -345,7 +322,6 @@ class _PostFlow:
     def _recheck(
         self, draft: PostDraft, research: Research, allowed: frozenset[Decimal], dismissed: tuple[NumberFlag, ...]
     ) -> list[str]:
-        """AI 마무리 원고의 자동 검사 — 기계 검사와 숫자 대조만. AI 검증은 다시 하지 않는다 (D136)."""
         numbers = carried_number_failures(flag_numbers(draft, research, allowed), dismissed)
         return [*self._mechanical(draft, research, allowed), *numbers]
 
@@ -408,7 +384,6 @@ class _PostFlow:
             except AgentStepError as exc:
                 if exc.kind in STOP_KINDS:
                     raise
-                # 검토 단계 실패는 남은 검증 · 기계 결과로 진행 (D95 · D135) — 모두 실패면 걸린 숫자는 모두 실패
                 errors.append(f"{exc.kind} — {exc}")
                 continue
             checks.append(check)
@@ -420,7 +395,6 @@ class _PostFlow:
             None if checks else " / ".join(errors),
             blocks=draft.blocks,
         )
-        # 가독성만으로는 재작성하지 않는다 — 다른 까닭으로 재작성할 때 함께 넘긴다 (D56 · D120)
         readability = self._readability(draft)
         review = replace(review, notes=(*review.notes, *readability), readability=tuple(readability))
         self._record.rounds.append(
@@ -439,7 +413,6 @@ class _PostFlow:
         )
         return review
 
-    # ------------------------------------------------------------ 일러스트 · 조립
     def _package(self, draft: PostDraft, review: Review, research: Research) -> None:
         run, pick = self._run, self._pick
         draft, svgs, omitted = self._illustrate(draft)
@@ -467,8 +440,6 @@ class _PostFlow:
         write_package(assembled, self._dir)
 
     def _illustrate(self, draft: PostDraft) -> tuple[PostDraft, dict[int, str], dict[int, str]]:
-        """(대체 텍스트를 그림 설명으로 바꾼 글, 블록 번호 → 검사한 SVG, 블록 번호 → 뺄 사유). 일러스트는 선택이라
-        한도 · 인증이 아닌 실패는 그 블록만 뺀다 (DESIGN §7.3)."""
         settings = self._run.settings
         blocks = list(draft.blocks)
         svgs: dict[int, str] = {}
@@ -484,7 +455,6 @@ class _PostFlow:
                     raise
                 omitted[index] = f"일러스트 호출 실패({exc.kind})"
                 continue
-            # 사람이 그림의 뜻까지 본다 (D41) — 검사에 걸린 것도 남김
             write_text_atomic(self._dir / "images" / f"block-{index}-illustration.svg", result.svg)
             reasons = check_svg(result.svg)
             if reasons:
@@ -507,7 +477,6 @@ class _PostFlow:
             log=self._run.run_log,
         )
 
-    # ------------------------------------------------------------ 끝
     def finish(
         self,
         status: str,
@@ -563,7 +532,6 @@ class _PostFlow:
 
 
 def _decision_problems(items: dict[str, Finding], decisions: list[Decision]) -> list[str]:
-    """AI 마무리 판정의 응답 문제 — gate.json 에만 남기고 실패로 다루지 않는다 (D136)."""
     decided = {decision.id for decision in decisions}
     problems = [f"판정이 빠짐: {item_id}" for item_id in items if item_id not in decided]
     problems += [f"모르는 id: {decision.id}" for decision in decisions if decision.id not in items]

@@ -1,5 +1,3 @@
-"""조용한 시간 — 그 시각이면 알림을 무음(`disable_notification`)으로 보낸다. 대기열은 두지 않는다 (D81, DESIGN §7.8)."""
-
 from dataclasses import dataclass
 from datetime import datetime, time
 
@@ -14,7 +12,7 @@ WEEKDAY_NAMES = ("월", "화", "수", "목", "금", "토", "일")
 
 @dataclass(frozen=True)
 class QuietWindow:
-    day_kind: str  # 평일 · 토요일 · 일요일 · 공휴일(이름)
+    day_kind: str
     start: time
     end: time
     quiet: bool
@@ -25,7 +23,6 @@ class QuietWindow:
 
 
 def quiet_window(moment: datetime, config: NotifyConfig) -> QuietWindow:
-    """토 · 일 · 공휴일은 weekend_quiet, 그 밖은 weekday_quiet. 구간은 시작 포함 · 끝 제외, 날짜 · 시각은 KST."""
     if moment.tzinfo is None:
         raise ValueError("시각에 시간대가 없습니다 — KST 시각을 넘기세요")
     local = moment.astimezone(KST)

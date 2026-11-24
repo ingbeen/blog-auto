@@ -1,8 +1,3 @@
-"""스키마 마이그레이션 — `PRAGMA user_version` 이 적용된 마이그레이션 수다 (DESIGN §6.1).
-
-스키마를 바꿀 때는 기존 문 묶음을 고치지 않고 묶음을 하나 덧붙인다 — 이미 만든 DB 는 고친 묶음을 다시 돌지 않는다.
-"""
-
 import sqlite3
 from collections.abc import Sequence
 
@@ -78,7 +73,6 @@ _V1_STATEMENTS = (
 
 
 _V2_STATEMENTS = (
-    # POST_ID 는 posts(07 단계)가 생기기 전이라 외래 키를 걸지 않음
     """
     CREATE TABLE agent_calls (
         ID INTEGER PRIMARY KEY,
@@ -99,7 +93,6 @@ _V2_STATEMENTS = (
         CREATED_AT TEXT NOT NULL
     )
     """,
-    # AI 검토 판정 이력 — 덧붙이기만 하고, 유효 기간 안의 마지막 판정을 다시 쓴다 (D95)
     """
     CREATE TABLE keyword_reviews (
         ID INTEGER PRIMARY KEY,
@@ -118,7 +111,6 @@ _V2_STATEMENTS = (
 
 
 _V3_STATEMENTS = (
-    # 글 한 편 (07). 끝 상태(DRAFTED · GATE_FAILED · SKIPPED …)가 아니면 중단된 글
     """
     CREATE TABLE posts (
         ID INTEGER PRIMARY KEY,
@@ -137,15 +129,12 @@ _V3_STATEMENTS = (
     )
     """,
     "CREATE INDEX idx_posts_status ON posts (STATUS)",
-    # 한도 사용률 (0 ~ 1) — stream-json 의 rate_limit_event (DESIGN §4.2)
     "ALTER TABLE agent_calls ADD COLUMN FIVE_HOUR_UTILIZATION REAL",
     "ALTER TABLE agent_calls ADD COLUMN SEVEN_DAY_UTILIZATION REAL",
 )
 
 
 _V4_STATEMENTS = (
-    # 임시저장 시도 한 번 (08). 「저장」을 누르기 직전에 CLICKED_AT 을 커밋한다 — 하루 상한은 이 칸으로 센다 (D103).
-    # POST_ID 가 NULL 이면 DB 에 없는 글 패키지(손으로 만든 시험 패키지 등). RESULT 가 NULL 이면 도중에 끊긴 시도
     """
     CREATE TABLE saves (
         ID INTEGER PRIMARY KEY,
@@ -169,20 +158,15 @@ _V4_STATEMENTS = (
 
 
 _V5_STATEMENTS = (
-    # 발행 칸 — 노출 모니터링을 만들지 않아 쓰는 곳이 없음 (D138)
     "ALTER TABLE posts DROP COLUMN PUBLISHED_URL",
     "ALTER TABLE posts DROP COLUMN PUBLISHED_AT",
 )
 
 
-_V6_STATEMENTS = (
-    # 부른 Claude 계정 — 실행이 계정을 우선순위대로 고르고 바꾼다 (D140). 그 전 행은 NULL
-    "ALTER TABLE agent_calls ADD COLUMN ACCOUNT TEXT",
-)
+_V6_STATEMENTS = ("ALTER TABLE agent_calls ADD COLUMN ACCOUNT TEXT",)
 
 
 _V7_STATEMENTS = (
-    # 읽고 쓰는 곳이 없는 칸 — 실행 편수는 요약 JSON 에 있다
     "ALTER TABLE runs DROP COLUMN REQUESTED_COUNT",
     "ALTER TABLE runs DROP COLUMN EFFECTIVE_COUNT",
 )

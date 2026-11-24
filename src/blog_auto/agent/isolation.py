@@ -1,9 +1,3 @@
-"""Claude 인증 · 격리 점검 (DESIGN §4.3) — auth status 와 짧은 실제 호출 1번. `blog doctor` 가 쓴다.
-
-auth status 는 토큰이 맞는지 검사하지 않고, 틀린 토큰에도 system/init 은 나온다 (P1 실측).
-그래서 응답까지 받아 본다.
-"""
-
 import json
 import uuid
 from collections.abc import Iterable, Mapping
@@ -31,7 +25,6 @@ from blog_auto.masking import mask_secrets
 PROBE_PROMPT = "ok 는 true 로 답하라."
 PROBE_TIMEOUT_SECONDS = 120
 EXPECTED_AUTH_METHOD = "oauth_token"
-# --json-schema 를 주면 CLI 가 더하는 도구 — CLI 2.1.280 실측
 STRUCTURED_OUTPUT_TOOL = "StructuredOutput"
 
 
@@ -43,7 +36,7 @@ class ProbeAck(BaseModel):
 class ProbeReport:
     problems: tuple[str, ...]
     total_cost_usd: float | None
-    rate_limit: RateLimit | None = None  # 계정 전체 한도 사용률 — 호출이 거부돼도 온다 ([실측] 2026-11-22)
+    rate_limit: RateLimit | None = None
 
 
 def probe_isolation(

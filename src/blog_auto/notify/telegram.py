@@ -1,8 +1,3 @@
-"""텔레그램 Bot API `sendMessage` 를 httpx 로 직접 부른다 — 단방향, 조종 기능 없음 (D80, DESIGN §7.8).
-
-글자 수 상한 · 무음 · 재시도 대기는 Bot API 문서(https://core.telegram.org/bots/api)의 sendMessage · ResponseParameters.
-"""
-
 import time
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
@@ -13,10 +8,8 @@ from blog_auto.config import Settings
 from blog_auto.masking import mask_secrets
 
 API_BASE = "https://api.telegram.org"
-# 「Text of the message to be sent, 1-4096 characters after entities parsing」 — parse_mode 없이 보내 글자 그대로.
-# 글자를 UTF-16 단위로 센다 — BMP 밖 문자를 2로 세는 쪽으로 잡아도 넘지 않게
 TEXT_MAX_UNITS = 4096
-PART_HEADER_RESERVE = 16  # 나눠 보낼 때 앞에 붙이는 「(2/3)」 줄 자리
+PART_HEADER_RESERVE = 16
 TIMEOUT_SECONDS = 30
 RETRY_WAIT_SECONDS = 5
 RETRY_AFTER_MAX_SECONDS = 60
@@ -26,7 +19,7 @@ SETUP_HINT = "→ .env 의 TELEGRAM_BOT_TOKEN · TELEGRAM_CHAT_ID 를 확인하�
 
 
 class NotifyError(Exception):
-    """알림을 보내지 못함 — 메시지는 비밀값을 가린 것이라 그대로 보여 줘도 된다."""
+    pass
 
 
 class Sender(Protocol):
@@ -50,7 +43,6 @@ class TelegramSender:
         self._sleep = sleep
 
     def send(self, text: str, *, silent: bool) -> None:
-        """비밀값을 가린 뒤 상한에 맞춰 나눠 보낸다. 한 통이라도 못 보내면 NotifyError."""
         parts = split_message(mask_secrets(text, self._secrets))
         with httpx.Client(timeout=TIMEOUT_SECONDS, transport=self._transport) as client:
             for part in parts:
@@ -63,7 +55,6 @@ class TelegramSender:
             try:
                 response = client.post(self._url, json=payload)
             except httpx.TransportError as exc:
-                # 예외 문구에 주소(토큰 포함)가 들어갈 수 있어 이름만 싣는다
                 problem = f"텔레그램에 연결하지 못했습니다 ({type(exc).__name__})"
                 wait = RETRY_WAIT_SECONDS
             else:
@@ -83,7 +74,6 @@ class TelegramSender:
 
 
 def telegram_sender(settings: Settings) -> TelegramSender | None:
-    """알림을 껐으면 None. 켰는데 토큰 · chat id 가 없으면 NotifyError — 사전 점검이 시작을 거부한다."""
     if not settings.notify.enabled:
         return None
     token, chat_id = settings.telegram_bot_token, settings.telegram_chat_id
@@ -98,7 +88,6 @@ def telegram_sender(settings: Settings) -> TelegramSender | None:
 
 
 def split_message(text: str, limit: int = TEXT_MAX_UNITS) -> list[str]:
-    """상한을 넘으면 줄 단위로 나누고 「(n/전체)」 줄을 붙인다. 한 줄이 상한보다 길면 그 줄을 자른다."""
     if not text.strip():
         raise ValueError("빈 메시지는 보낼 수 없습니다")
     if _units(text) <= limit:

@@ -1,5 +1,3 @@
-"""금지 표현 — `agent/rules/banned_phrases.toml` 을 작성 프롬프트와 이 검사가 같이 읽는다 (DESIGN §7.3)."""
-
 import re
 import tomllib
 from collections.abc import Mapping
@@ -14,16 +12,12 @@ BANNED_FILE = REPO_ROOT / "agent" / "rules" / "banned_phrases.toml"
 
 @dataclass(frozen=True)
 class PatternRule:
-    """1건이라도 있으면 실패 (경험 꾸며내기 · 투자 권유)."""
-
     description: str
     patterns: tuple[re.Pattern[str], ...]
 
 
 @dataclass(frozen=True)
 class CountRule:
-    """글 전체에서 max_count 개를 넘으면 실패 (상투어)."""
-
     description: str
     max_count: int
     phrases: tuple[str, ...]
@@ -41,7 +35,6 @@ def load_banned_rules(path: Path = BANNED_FILE) -> tuple[Rule, ...]:
 
 
 def banned_md(rules: tuple[Rule, ...]) -> str:
-    """작성 프롬프트의 「피할 표현」 — 검사와 같은 목록을 사람이 읽는 꼴로."""
     lines = []
     for rule in rules:
         if isinstance(rule, PatternRule):

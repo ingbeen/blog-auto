@@ -1,8 +1,3 @@
-"""스타일 팩 — `style_packs/<팩>/` 의 파일 읽기와 스티커 매핑(`sticker_map.json`).
-
-작성(쓸 수 있는 감정)과 임시저장(실제 스티커) · 스티커 패널 확인이 같은 매핑을 읽는다.
-"""
-
 import json
 import re
 from collections.abc import Mapping
@@ -18,21 +13,20 @@ STICKER_ITEM = re.compile(r"^(?P<pack>[A-Za-z0-9_]+)-\d+$")
 
 @dataclass(frozen=True)
 class StickerChoice:
-    pack: str  # 스티커 패널의 팩 탭 이름표 (예: cafe_001)
-    item: str  # 스티커 이름표 <팩>-<순번> (예: cafe_001-1) — docs/POC.md P6
+    pack: str
+    item: str
 
 
 @dataclass(frozen=True)
 class StickerMap:
     emotions: tuple[str, ...]
-    choices: Mapping[str, tuple[StickerChoice, ...]]  # 감정 → 고를 스티커. 비면 그 감정은 쓰지 않음
+    choices: Mapping[str, tuple[StickerChoice, ...]]
 
     def usable_emotions(self) -> tuple[str, ...]:
         return tuple(emotion for emotion in self.emotions if self.choices.get(emotion))
 
 
 def read_pack_file(path: Path) -> str:
-    """읽지 못하면 ValueError."""
     try:
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
@@ -40,7 +34,6 @@ def read_pack_file(path: Path) -> str:
 
 
 def load_sticker_map(tone: str) -> StickerMap:
-    """`style_packs/<tone>/sticker_map.json` (형식은 `style_packs/_template/README.md`). 형식이 틀리면 ValueError."""
     sticker_file = STYLE_PACKS_DIR / tone / "sticker_map.json"
     try:
         raw = json.loads(read_pack_file(sticker_file))

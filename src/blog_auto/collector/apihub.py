@@ -1,5 +1,3 @@
-"""NAVER API HUB 공통 — 네이버 검색 · 데이터랩이 같은 호스트와 인증 헤더를 쓴다 (D74)."""
-
 from collections.abc import Mapping
 
 from pydantic import SecretStr

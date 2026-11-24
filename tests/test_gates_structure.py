@@ -1,4 +1,4 @@
-"""글 모양 검사 — 블록 순서 · 빈 블록 · 표 · 고지문 · 일러스트 · 차트 · 스티커 · 길이 (DESIGN §7.3)."""
+"""글 모양 검사 — 블록 순서 · 빈 블록 · 표 · 고지문 · 일러스트 · 차트 · 스티커 · 길이."""
 
 from typing import Any
 
@@ -117,7 +117,7 @@ def test_untested_shapes_fail_at_their_block(blocks: list[Block], index: int) ->
 
 
 def test_finance_needs_disclaimer_last() -> None:
-    """재테크 글은 마지막 블록이 고지문이어야 하고, 다른 형식은 그 조건이 없다 (D06).
+    """재테크 글은 마지막 블록이 고지문이어야 하고, 다른 형식은 그 조건이 없다.
 
     Given: 고지문이 없는 같은 글
     When: finance · economy 로 검사하면
@@ -142,7 +142,7 @@ def test_finance_needs_disclaimer_last() -> None:
     ids=["ten_chars", "eleven_chars", "spaces_count", "one_line", "three_lines", "blank_line"],
 )
 def test_thumbnail_is_two_lines_within_the_limit(thumbnail: tuple[str, ...], word: str | None) -> None:
-    """썸네일 문구는 정확히 두 줄, 줄마다 상한(공백 포함) 이하 — 경계는 상한과 같은 길이 (D127).
+    """썸네일 문구는 정확히 두 줄, 줄마다 상한(공백 포함) 이하 — 경계는 상한과 같은 길이.
 
     Given: 10자 · 11자 · 공백 포함 11자 · 한 줄 · 세 줄 · 빈 줄인 썸네일 문구, 상한 10
     When: 글 모양을 검사하면
@@ -168,7 +168,7 @@ def _wide_table(columns: int) -> TableBlock:
 
 @pytest.mark.parametrize(("columns", "passes"), [(3, True), (4, False)])
 def test_table_is_at_most_three_columns(columns: int, passes: bool) -> None:
-    """경계: 에디터 표는 최대 3열 — 4열은 모바일에서 가로로 밀려 재작성 사유다 (D121).
+    """경계: 에디터 표는 최대 3열 — 4열은 모바일에서 가로로 밀려 재작성 사유다.
 
     Given: 3열 · 4열 표가 든 글
     When: 글 모양을 검사하면
@@ -280,7 +280,7 @@ def test_body_length_excludes_tables_and_images() -> None:
     ids=["space", "hash", "empty"],
 )
 def test_tags_must_be_typeable_into_the_tag_box(tags: list[str], word: str) -> None:
-    """태그는 발행 창 태그 칸에 글자 + Enter 로 그대로 친다 — 공백 · # 이 있거나 빈 태그면 재작성 사유 (D137).
+    """태그는 발행 창 태그 칸에 글자 + Enter 로 그대로 친다 — 공백 · # 이 있거나 빈 태그면 재작성 사유.
 
     Given: 공백이 든 태그 · # 로 시작하는 태그 · 빈 태그
     When: 글 모양을 검사하면

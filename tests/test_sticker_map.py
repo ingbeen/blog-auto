@@ -1,4 +1,4 @@
-"""스티커 매핑 — 감정 → 팩 탭 이름표 · 스티커 이름표 (style_packs/_template/README.md, docs/POC.md P6 · P12).
+"""스티커 매핑 — 감정 → 팩 탭 이름표 · 스티커 이름표 (style_packs/_template/README.md).
 
 작성 단계는 쓸 수 있는 감정만, 임시저장은 실제 스티커를 같은 파일에서 읽는다.
 """

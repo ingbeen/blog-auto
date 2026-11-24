@@ -1,10 +1,3 @@
-"""수집의 AI 단계 — 뉴스 키워드 고르기 · 후보 키워드 검토 (D95).
-
-기계적 1차 결과를 AI 에 넘기고, AI 응답(JSON 스키마)을 스크립트가 다시 검사한다.
-- 뉴스 키워드: 제목 안에 없는 글자로 만든 키워드는 버린다 (지어낸 검색어 차단)
-- 검토: id 집합을 맞춰 본다 — 모르는 id 는 버리고, 두 곳에 있으면 reject, 빠진 id 는 판정 없음
-"""
-
 import json
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
@@ -35,7 +28,6 @@ RejectReason = Literal[
     "off_topic",
     "too_broad",
 ]
-# 프롬프트의 사유 표 · 사람이 보는 사유 문구 — 코드는 RejectReason 과 같아야 함
 REJECT_REASONS: Mapping[str, str] = {
     "stock_or_coin": "개별 종목 · 코인 · 시세",
     "company_or_brand": "특정 기업 · 브랜드 · 상품 · 서비스 이름",
@@ -47,9 +39,6 @@ REJECT_REASONS: Mapping[str, str] = {
     "off_topic": "정책 · 경제 · 재테크와 무관",
     "too_broad": "너무 넓어 검색 의도를 알 수 없음",
 }
-
-
-# ---------------------------------------------------------------- 응답 모델 (JSON 스키마의 원천)
 
 
 class NewsKeyword(BaseModel):
@@ -78,9 +67,6 @@ class KeywordReview(BaseModel):
     topic_changes: list[TopicChange]
 
 
-# ---------------------------------------------------------------- 입력 · 판정
-
-
 @dataclass(frozen=True)
 class NewsTopicInput:
     topic: Topic
@@ -107,7 +93,6 @@ class ReviewVerdict:
 def accept_news_picks(
     pick: NewsKeywordPick, inputs: Sequence[NewsTopicInput], per_topic: int
 ) -> tuple[dict[Topic, list[str]], list[str]]:
-    """주제마다 받아들인 키워드와 문제 목록. 제목에 없는 키워드 · 모르는 주제 · 겹침 · 개수 초과는 버린다."""
     titles = {item.topic: [compact(title) for title in item.titles] for item in inputs}
     accepted: dict[Topic, list[str]] = {item.topic: [] for item in inputs}
     seen: set[tuple[Topic, str]] = set()
@@ -131,7 +116,6 @@ def accept_news_picks(
 
 
 def apply_review(items: Sequence[ReviewItem], review: KeywordReview) -> tuple[dict[str, ReviewVerdict], list[str]]:
-    """키워드마다 판정과 문제 목록. 판정이 빠진 키워드는 결과에 없다 (이번에는 검토 없이 진행)."""
     by_id = {item.id: item for item in items}
     problems: list[str] = []
     rejected: dict[str, RejectedKeyword] = {}
@@ -145,7 +129,6 @@ def apply_review(items: Sequence[ReviewItem], review: KeywordReview) -> tuple[di
         if item_id not in by_id:
             problems.append(f"모르는 id 버림: {item_id}")
         elif item_id in rejected:
-            # 두 곳에 있으면 쓰지 않는 쪽 (주제 정책 「애매하면 쓰지 않는 쪽」)
             problems.append(f"keep · reject 둘 다: {item_id} → reject")
         else:
             kept.add(item_id)
@@ -165,12 +148,7 @@ def apply_review(items: Sequence[ReviewItem], review: KeywordReview) -> tuple[di
     return verdicts, problems
 
 
-# ---------------------------------------------------------------- claude -p 호출
-
-
 class ClaudeKeywordAgent:
-    """`claude -p` 로 두 단계를 부르고, 호출마다 `agent_calls` 한 행과 실행 폴더의 원문을 남긴다."""
-
     def __init__(
         self,
         *,

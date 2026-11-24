@@ -1,5 +1,3 @@
-"""호출 기록을 DB(`api_calls`)와 실행 폴더(원문 gzip)에 남긴다 (D76 · D78)."""
-
 import sqlite3
 from collections.abc import Mapping
 from datetime import datetime
@@ -12,8 +10,6 @@ from blog_auto.runlog import RunLog
 
 
 class DbCallLog:
-    """기록은 호출마다 바로 커밋된다 — 트랜잭션 안에서 호출하지 않는다 (되돌려지면 상한을 덜 셈)."""
-
     def __init__(self, connection: sqlite3.Connection, run_id: int | None, run_log: RunLog) -> None:
         self._connection = connection
         self._run_id = run_id

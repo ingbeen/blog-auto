@@ -179,7 +179,7 @@ def test_trends_json_lists_latest_candidates(db_settings: Settings) -> None:
 
 
 def test_trends_table_shows_under_ten(db_settings: Settings) -> None:
-    """표에서 NULL 월간 검색수는 「< 10」으로 보인다 (D77).
+    """표에서 NULL 월간 검색수는 「< 10」으로 보인다.
 
     Given: 월간 PC 검색수가 NULL 인 후보, 넓은 화면 (내용 확인용 — 좁으면 rich 가 칸을 줄임)
     When: blog trends 를 부르면
@@ -268,7 +268,7 @@ def test_write_refuses_bad_options_before_running(
 
 def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """결과에 재작성에 넘긴 검토 수 · 단계별 사용량(사용률은 %)이 나오고 종료 코드는 실행 결과다.
-    검토 항목 자체는 사람에게 보이지 않는다 (D131).
+    검토 항목 자체는 사람에게 보이지 않는다.
 
     Given: 검토 2건을 재작성에 넘겨 DRAFTED 인 실행 결과, 단계 호출 2번
     When: blog write --keyword 근로장려금 --format policy --no-save
@@ -315,7 +315,7 @@ def test_write_prints_review_and_usage(settings: Settings, monkeypatch: pytest.M
 
 
 def test_write_saves_unless_no_save(settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """--no-save 를 빼면 다 쓴 뒤 임시저장하는 요청이 된다 (D102 — 08 에서 「--no-save 필수」를 풂).
+    """--no-save 를 빼면 다 쓴 뒤 임시저장하는 요청이 된다.
 
     Given: 글 작성은 가짜로 바꿈
     When: blog write --keyword 근로장려금 (--no-save 없이)
@@ -389,7 +389,7 @@ def test_save_refused_package_shows_why(settings: Settings, monkeypatch: pytest.
 def test_db_backup_does_not_migrate_before_copying(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """백업은 스키마를 올리지 않고 지금 상태 그대로 뜬다 — 「스키마를 올리기 전에 백업」이 되게 ([실측] 2026-11-18).
+    """백업은 스키마를 올리지 않고 지금 상태 그대로 뜬다 — 「스키마를 올리기 전에 백업」이 되게.
 
     Given: v1 · v2 마이그레이션만 돈 DB (키워드 한 행)
     When: blog db backup --out 을 부르면
@@ -626,7 +626,7 @@ def test_schedule_install_with_y_installs_and_shows_status(
     assert "지금 로드됨: 예" in result.output
 
 
-# ---------------------------------------------------------------- 사용 한도 · 계정 (D129 · D130)
+# ---------------------------------------------------------------- 사용 한도 · 계정
 
 
 def _accounts_settings(write_config: WriteConfig, tmp_path: Path, *names: str) -> Settings:
@@ -657,7 +657,7 @@ def test_usage_shows_rates_reset_times_and_status(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], probed: list[str]
 ) -> None:
     """`blog usage` 는 지금 계정(--all 이면 계정마다)의 5시간 · 7일 사용률 · 다시 차는 시각 · 상태를 보인다 —
-    호출이 거부돼 점검 문제가 있어도 사용률을 받았으면 정상 종료다 (D129).
+    호출이 거부돼 점검 문제가 있어도 사용률을 받았으면 정상 종료다.
 
     Given: 계정 main(지금) · sub, 점검은 「응답 없음」 문제와 함께 7일 100% · 거부 사용률을 돌려줌
     When: blog usage / blog usage --all

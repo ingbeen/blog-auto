@@ -1,4 +1,4 @@
-"""실행 폴더 — 폴더 이름은 ASCII, 단계 로그 · 호출 원문은 비밀값을 가린다 (DESIGN §6.2, D78)."""
+"""실행 폴더 — 폴더 이름은 ASCII, 단계 로그 · 호출 원문은 비밀값을 가린다."""
 
 import gzip
 import json
@@ -17,7 +17,7 @@ def _run_log(tmp_path: Path) -> RunLog:
 
 
 def test_run_key_is_ascii_timestamp_and_token() -> None:
-    """실행 폴더 이름은 `YYYYMMDD-HHMM-<토큰>` ASCII 다 (DESIGN §6.2).
+    """실행 폴더 이름은 `YYYYMMDD-HHMM-<토큰>` ASCII 다.
 
     Given: 2026-11-18 00:05 KST, 토큰 a1b2
     When: 실행 키를 만들면

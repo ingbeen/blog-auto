@@ -1,4 +1,4 @@
-"""설정 로딩 — 실제 설정 · 테스트 설정이 모델을 통과하고, 잘못된 값은 위치와 함께 거부한다 (DESIGN §5)."""
+"""설정 로딩 — 실제 설정 · 테스트 설정이 모델을 통과하고, 잘못된 값은 위치와 함께 거부한다."""
 
 from collections.abc import Callable
 from datetime import time
@@ -41,7 +41,7 @@ def test_test_config_loads_with_typed_values(write_config: WriteConfig, tmp_path
 
 
 def test_test_config_never_points_at_real_chrome_profile(write_config: WriteConfig, tmp_path: Path) -> None:
-    """테스트 설정의 크롬 프로필은 늘 tmp_path 아래다 — 켜 둔 전용 크롬을 테스트가 끄거나 잠그지 않게 (D119).
+    """테스트 설정의 크롬 프로필은 늘 tmp_path 아래다 — 켜 둔 전용 크롬을 테스트가 끄거나 잠그지 않게.
 
     Given: 크롬 프로필 줄을 따로 바꾸지 않은 테스트 설정
     When: 설정을 읽으면
@@ -139,7 +139,7 @@ def test_unknown_key_is_rejected(write_config: WriteConfig, tmp_path: Path) -> N
 
 
 def test_every_format_needs_a_category_name(write_config: WriteConfig, tmp_path: Path) -> None:
-    """형식마다 카테고리 이름이 있어야 한다 — 빠지면 알림이 그 글의 카테고리를 보일 수 없다 (D116).
+    """형식마다 카테고리 이름이 있어야 한다 — 빠지면 알림이 그 글의 카테고리를 보일 수 없다.
 
     Given: [blog.categories] 에서 finance 를 뺀 설정
     When: 설정을 읽으면
@@ -152,7 +152,7 @@ def test_every_format_needs_a_category_name(write_config: WriteConfig, tmp_path:
 
 
 def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_path: Path) -> None:
-    """형식마다 글쓰기 주소의 카테고리 번호가 있어야 한다 — 빠지면 그 형식의 글은 카테고리 없이 저장된다 (P19).
+    """형식마다 글쓰기 주소의 카테고리 번호가 있어야 한다 — 빠지면 그 형식의 글은 카테고리 없이 저장된다.
 
     Given: [blog.category_numbers] 에서 finance 를 뺀 설정
     When: 설정을 읽으면
@@ -276,7 +276,7 @@ def test_empty_env_value_is_none(write_config: WriteConfig, tmp_path: Path) -> N
 def test_process_environment_is_not_read(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """환경변수는 읽지 않는다 — 같은 이름 변수가 설정을 조용히 덮지 않게 (D17).
+    """환경변수는 읽지 않는다 — 같은 이름 변수가 설정을 조용히 덮지 않게.
 
     Given: 셸 환경에만 NAVER_CLIENT_SECRET 이 있고 .env 는 없음
     When: 설정을 읽으면

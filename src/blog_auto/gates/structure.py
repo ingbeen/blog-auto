@@ -1,6 +1,3 @@
-"""글 모양 검사 — 블록 순서 · 빈 블록 · 표 · 고지문 · 일러스트 개수 · 차트 데이터 · 스티커 · 본문 길이 ·
-썸네일 문구 (DESIGN §7.3)."""
-
 from collections.abc import Collection, Sequence
 
 from blog_auto.config import Topic
@@ -19,12 +16,10 @@ from blog_auto.models import (
 )
 from blog_auto.text import one_line
 
-# 대표 이미지 템플릿이 두 줄로 그린다 — 둘째 줄은 강조색 (D127)
 THUMBNAIL_LINE_COUNT = 2
 
 
 def body_length(draft: PostDraft) -> int:
-    # 표 · 이미지 제외, 공백 포함
     return sum(
         len(line)
         for block in draft.blocks
@@ -74,7 +69,6 @@ def check_structure(
 
 
 def check_thumbnail(lines: Sequence[str], max_chars: int) -> list[str]:
-    """썸네일 문구 — 정확히 두 줄, 줄마다 글자가 있고 max_chars 자(공백 포함) 이하."""
     if len(lines) != THUMBNAIL_LINE_COUNT:
         return [f"썸네일 문구(thumbnail_lines)가 {len(lines)}줄입니다 — {THUMBNAIL_LINE_COUNT}줄로 쓰세요"]
     reasons = []
@@ -90,7 +84,6 @@ def check_thumbnail(lines: Sequence[str], max_chars: int) -> list[str]:
 
 
 def check_tags(tags: Sequence[str]) -> list[str]:
-    """태그는 발행 창 태그 칸에 글자 + Enter 로 그대로 친다 (D137) — 공백 · # 이 있거나 비면 칸이 나누거나 버린다."""
     bad = [tag for tag in tags if not tag.strip() or any(char.isspace() or char == "#" for char in tag)]
     if not bad:
         return []
@@ -99,13 +92,10 @@ def check_tags(tags: Sequence[str]) -> list[str]:
 
 
 def check_editor_shape(blocks: Sequence[Block]) -> list[str]:
-    """에디터에 넣을 수 있는 모양인지 — 블록 순서 + 빈 블록 · 표 칸 수. 임시저장 전에도 쓴다 (사람이 고친 post.json)."""
     return order_problems(list(enumerate(blocks))) + _empty_blocks(blocks)
 
 
 def order_problems(items: Sequence[tuple[int, Block]]) -> list[str]:
-    """에디터에서 시험한 블록 순서가 아니면 블록 번호와 고칠 방향 — 재작성 프롬프트에 그대로 들어간다
-    (`agent/prompts/write.md`). items 는 (원래 블록 번호, 블록) — 임시저장이 뺀 블록이 있어도 번호는 원래 것이다."""
     reasons = []
     if items and not isinstance(items[0][1], ParagraphBlock):
         index, block = items[0]
@@ -127,12 +117,10 @@ def order_problems(items: Sequence[tuple[int, Block]]) -> list[str]:
 
 
 def left_paragraph(block: Block | None) -> bool:
-    # 고지문도 왼쪽 정렬 문단으로 들어감
     return isinstance(block, DisclaimerBlock) or (isinstance(block, ParagraphBlock) and block.align == "left")
 
 
 def is_picture(block: Block) -> bool:
-    """에디터에서 컴포넌트로 들어가는 그림 — 앞 문단 뒤에 Enter 없이 들어가고 커서는 그 아래 빈 문단."""
     return isinstance(block, ImageBlock | StickerBlock)
 
 

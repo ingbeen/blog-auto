@@ -1,4 +1,4 @@
-"""에디터 동작 계획 — 시험한 모양(docs/EDITOR_NOTES.md 6 · 7절, docs/POC.md P12)과 D100 · D101 을 동작으로 옮긴다.
+"""에디터 동작 계획 — 에디터에서 시험한 모양을 동작으로 옮긴다.
 
 기대값은 에디터에서 시험한 모양에서 가져온다: 제목 카드 뒤 첫 문단은 Enter 없이, 이미지 · 스티커는 앞뒤 Enter 없이,
 가운데 정렬 뒤 새 문단은 왼쪽으로 되돌림, 구분선은 앞뒤 문단과 한 번에, 빈 줄은 블록 사이에만.
@@ -41,7 +41,7 @@ from blog_auto.publisher.plan import (
 
 TITLE = "제목"
 START = (TypeTitle(TITLE), FocusBody(), PasteImage(TITLE_CARD_KEY))
-# 글을 다 쓴 뒤 이미지 · 스티커를 가운데로 (D57) — 제목 카드는 모든 글에 있다
+# 글을 다 쓴 뒤 이미지 · 스티커를 가운데로 — 제목 카드는 모든 글에 있다
 TITLE_ALIGN = AlignPicture("image", 0)
 TITLE_CARD = ImageExpectation(TITLE_CARD_KEY, caption="", ai=False)
 
@@ -92,7 +92,7 @@ def _paste(html: str, text: str, *, enter: bool, left: bool = False, heading: bo
 
 
 def test_first_paragraph_goes_right_after_title_card() -> None:
-    """제목 → 본문 자리표시 → 제목 카드(대표) → 첫 문단은 Enter 없이, 블록 안 줄은 빈 줄 없이 붙인다 (P11 · D100).
+    """제목 → 본문 자리표시 → 제목 카드(대표) → 첫 문단은 Enter 없이, 블록 안 줄은 빈 줄 없이 붙인다.
 
     Given: 두 줄 문단 하나
     When: 계획하면
@@ -108,7 +108,7 @@ def test_first_paragraph_goes_right_after_title_card() -> None:
 
 
 def test_blank_line_between_blocks() -> None:
-    """빈 줄은 블록 사이에 하나 — 소제목 앞은 Enter 두 번, 붙여넣기 묶음은 빈 문단으로 시작 (D100 · P12).
+    """빈 줄은 블록 사이에 하나 — 소제목 앞은 Enter 두 번, 붙여넣기 묶음은 빈 문단으로 시작.
 
     Given: 문단 → 소제목 → 문단
     When: 계획하면
@@ -127,7 +127,7 @@ def test_blank_line_between_blocks() -> None:
 
 
 def test_table_caption_and_following_paragraph_in_one_paste() -> None:
-    """에디터 표는 캡션(표 바로 아래 회색 문단, D101)과 뒤 문단까지 한 번에 붙여넣는다 (P12).
+    """에디터 표는 캡션(표 바로 아래 회색 문단)과 뒤 문단까지 한 번에 붙여넣는다.
 
     Given: 문단 → 캡션 있는 에디터 표 → 문단
     When: 계획하면
@@ -145,7 +145,7 @@ def test_table_caption_and_following_paragraph_in_one_paste() -> None:
 
 
 def test_table_right_after_heading_has_no_blank_line_before_it() -> None:
-    """소제목 바로 뒤 에디터 표는 빈 줄 없이 붙인다 — 표 뒤 · 다른 블록 사이 빈 줄은 그대로 (D117).
+    """소제목 바로 뒤 에디터 표는 빈 줄 없이 붙인다 — 표 뒤 · 다른 블록 사이 빈 줄은 그대로.
 
     Given: 문단 → 소제목 → 캡션 있는 에디터 표 → 문단
     When: 계획하면
@@ -162,7 +162,7 @@ def test_table_right_after_heading_has_no_blank_line_before_it() -> None:
 
 
 def test_centered_paragraph_then_back_to_left() -> None:
-    """가운데 정렬은 다음 문단으로 이어져 새 문단을 왼쪽으로 되돌린 뒤 쓴다 — 문단 · 소제목 모두 (P6).
+    """가운데 정렬은 다음 문단으로 이어져 새 문단을 왼쪽으로 되돌린 뒤 쓴다 — 문단 · 소제목 모두.
 
     Given: 가운데 문단 → 문단, 가운데 문단 → 소제목
     When: 계획하면
@@ -180,7 +180,7 @@ def test_centered_paragraph_then_back_to_left() -> None:
 
 
 def test_divider_then_heading_pasted_together_without_blank_after_divider() -> None:
-    """구분선은 앞 문단 · 뒤 소제목과 한 번에, 구분선 뒤에는 빈 줄을 넣지 않는다 — 에디터가 지운다 (P11 · P12).
+    """구분선은 앞 문단 · 뒤 소제목과 한 번에, 구분선 뒤에는 빈 줄을 넣지 않는다 — 에디터가 지운다.
 
     Given: 문단 → 구분선 → 소제목 → 문단
     When: 계획하면
@@ -200,7 +200,7 @@ def test_divider_then_heading_pasted_together_without_blank_after_divider() -> N
 
 
 def test_divider_between_paragraphs_keeps_blanks_on_both_sides() -> None:
-    """구분선 앞뒤가 문단이면 양쪽에 빈 줄 (P12 — 구분선 뒤 문단 앞 빈 줄은 남는다).
+    """구분선 앞뒤가 문단이면 양쪽에 빈 줄 (구분선 뒤 문단 앞 빈 줄은 남는다).
 
     Given: 문단 → 구분선 → 문단
     When: 계획하면
@@ -212,13 +212,12 @@ def test_divider_between_paragraphs_keeps_blanks_on_both_sides() -> None:
 
 
 def test_pictures_without_enter_or_blank_and_finishing_steps_last() -> None:
-    """이미지 · 스티커는 문단 뒤에 Enter · 빈 줄 없이, 글을 다 쓴 뒤 AI 활용 설정 → 사진 설명 → 가운데 정렬
-    (P6 · P12 · D41 · D101 · D57).
+    """이미지 · 스티커는 문단 뒤에 Enter · 빈 줄 없이, 글을 다 쓴 뒤 AI 활용 설정 → 사진 설명 → 가운데 정렬.
 
     Given: 문단 → 캡션 있는 일러스트 → 소제목 → 문단 → 스티커 → 문단 → 캡션 없는 차트 → 문단
     When: 계획하면
     Then: 그림 뒤 블록은 Enter 없이, 끝에 일러스트(이미지 1)의 AI 활용 설정 다음 사진 설명
-          (설명 칸에 커서가 있으면 그 토글이 숨는다 — [실측] 2026-11-19), 그 뒤 이미지 · 스티커를 넣은 순서대로 가운데
+          (설명 칸에 커서가 있으면 그 토글이 숨는다), 그 뒤 이미지 · 스티커를 넣은 순서대로 가운데
     """
     blocks: list[Block] = [
         _p("앞"),
@@ -263,7 +262,7 @@ def _quote(text: str, style: str) -> QuoteBlock:
 
 def test_bubble_quote_is_pasted_as_a_quote_and_switched_after_everything() -> None:
     """말풍선 인용구는 따옴표 인용구로 붙여넣고, 글을 다 쓴 뒤(가운데 정렬 다음) 모양 도구막대에서 말풍선으로 바꾼다 —
-    인용구에서 빠져나와 다음 문단을 쓰는 일이 없게 (D126 · P19).
+    인용구에서 빠져나와 다음 문단을 쓰는 일이 없게.
 
     Given: 문단 → 따옴표 인용구 → 문단 → 말풍선 인용구 → 문단
     When: 계획하면
@@ -328,7 +327,7 @@ def test_skipped_sticker_plans_as_if_it_was_never_there() -> None:
     ids=["bold", "accent", "escaped", "first_line_only", "not_in_text"],
 )
 def test_emphasis_is_pasted_as_bold_or_accent(block: ParagraphBlock, expected: str) -> None:
-    """강조는 붙여넣기 HTML 에서 굵게 · 굵게 + 강조색으로 감싼다 — 본문 대조 줄은 강조 없는 글과 같다 (D125 · P6).
+    """강조는 붙여넣기 HTML 에서 굵게 · 굵게 + 강조색으로 감싼다 — 본문 대조 줄은 강조 없는 글과 같다.
 
     Given: 굵게 · 강조색 · 꺾쇠가 든 조각 · 두 줄에 나오는 조각 · 본문에 없는 조각(사람이 고친 post.json)
     When: 계획하면
@@ -425,14 +424,14 @@ def _editor_lines(block: Block) -> list[str]:
 
 
 def _blanks_by_rule(blocks: list[Block]) -> int:
-    # D100 — 이웃한 두 블록 사이마다 하나, 그림 앞뒤와 「구분선 → 소제목」 · 「소제목 → 에디터 표」(D117)는 없음
+    # 빈 줄은 이웃한 두 블록 사이마다 하나, 그림 앞뒤와 「구분선 → 소제목」 · 「소제목 → 에디터 표」는 없음
     between = sum(
         not (_is_picture(before) or _is_picture(after))
         and not (isinstance(before, DividerBlock) and isinstance(after, HeadingBlock))
         and not (isinstance(before, HeadingBlock) and isinstance(after, TableBlock))
         for before, after in itertools.pairwise(blocks)
     )
-    # 그림(제목 카드 포함)으로 끝나면 커서가 있던 빈 문단이 남는다 (docs/EDITOR_NOTES.md 7절)
+    # 그림(제목 카드 포함)으로 끝나면 커서가 있던 빈 문단이 남는다
     ends_with_picture = not blocks or _is_picture(blocks[-1])
     return between + ends_with_picture
 

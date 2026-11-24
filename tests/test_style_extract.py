@@ -1,4 +1,4 @@
-"""스타일 추출 — 주소 · RSS 읽기, 글 화면에서 블록 뽑기, 다시 방문하지 않기 · 멈추기 (DESIGN §7.7, docs/POC.md P13).
+"""스타일 추출 — 주소 · RSS 읽기, 글 화면에서 블록 뽑기, 다시 방문하지 않기 · 멈추기.
 
 글 화면 JS 는 시스템 크롬을 헤드리스로 띄워 합성 HTML(`tests/fixtures/style/`)에서 실제로 돌린다 — 줄 접힘은
 실제 DOM 배치에 달려 있어서다. 흐름은 가짜 읽개로 바꾼다. 네트워크는 쓰지 않는다.
@@ -155,7 +155,7 @@ def test_broken_rss_is_rejected() -> None:
 
 
 def test_sticker_link_data_becomes_editor_label() -> None:
-    """스티커의 packCode · seq 가 에디터 이름표 꼴 <팩>-<순번> 이 된다 (P13).
+    """스티커의 packCode · seq 가 에디터 이름표 꼴 <팩>-<순번> 이 된다.
 
     Given: 글 화면 스티커 컴포넌트의 data-linkdata
     When: 블록으로 바꾸면
@@ -241,7 +241,7 @@ def test_page_components_are_read_in_order(extracted: dict[str, Any]) -> None:
 
 
 def test_blank_and_image_only_lines(extracted: dict[str, Any]) -> None:
-    """\\u200b 뿐인 줄은 빈 줄(""), 그림만 든 줄은 줄로 세지 않는다 (P13).
+    """\\u200b 뿐인 줄은 빈 줄(""), 그림만 든 줄은 줄로 세지 않는다.
 
     Given: 그림만 든 줄 · \\u200b 줄 · 글자 줄 둘이 든 첫 글 블록
     When: 블록으로 바꾸면
@@ -285,7 +285,7 @@ def test_caption_table_link_and_sticker(extracted: dict[str, Any]) -> None:
 
 
 def test_font_facts_are_read(extracted: dict[str, Any]) -> None:
-    """첫 글자 줄의 글꼴 크기 · 줄 간격 · 문단 폭 — 가독성 수치(D56)의 근거로 잰다 (P13).
+    """첫 글자 줄의 글꼴 크기 · 줄 간격 · 문단 폭 — 가독성 수치의 근거로 잰다.
 
     Given: 17px · 줄 간격 1.8 · 폭 335px 인 합성 글 화면
     When: 추출 JS 를 돌리면
@@ -451,7 +451,7 @@ def test_saved_sample_keeps_lines_and_original_html(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("name", ["_template", "../up", "한글", ""])
 def test_pack_name_must_be_ascii_folder(tmp_path: Path, name: str) -> None:
-    """팩 이름은 ASCII 폴더 이름 — 예약(`_template`) · 경로 탈출 · 한글 · 빈 이름은 거부 (D15).
+    """팩 이름은 ASCII 폴더 이름 — 예약(`_template`) · 경로 탈출 · 한글 · 빈 이름은 거부.
 
     Given: 쓸 수 없는 팩 이름
     When: 팩 폴더를 구하면

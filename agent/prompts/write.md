@@ -20,7 +20,7 @@
   table_columns_max, table_cell_chars_max   에디터 표의 열 수 상한 · 3열 표 칸 한 줄 글자 수
   rewrite_feedback  (재작성일 때만) 검사 · 검증에 걸린 사유 목록, 아니면 빈 글자
   previous_draft_json  (재작성일 때만) 고칠 앞 초안 (PostDraft), 아니면 빈 글자
-  finalize          AI 마무리면 참 — 남은 지적을 고치거나 판정해 최종본을 쓴다 (D136)
+  finalize          AI 마무리면 참 — 남은 지적을 고치거나 판정해 최종본을 쓴다
 출력: PostDraft (AI 마무리면 FinalDraft — decisions 를 더한다)
 #}
 # 글 작성

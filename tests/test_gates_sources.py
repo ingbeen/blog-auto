@@ -1,4 +1,4 @@
-"""출처 검사 — 공식 도메인 경계 · 블록의 source_ids · URL 실재 (DESIGN §7.3, D30 · D31)."""
+"""출처 검사 — 공식 도메인 경계 · 블록의 source_ids · URL 실재."""
 
 from collections.abc import Callable
 from datetime import date
@@ -36,7 +36,7 @@ SOURCE = {"title": "t", "publisher": "p", "published_at": None}
     ],
 )
 def test_official_domain_is_compared_on_label_boundary(host: str | None, official: bool) -> None:
-    """공식 도메인은 경계로 비교한다 — 언론사 gokorea.kr 이 korea.kr 에 걸리지 않게 ([실측] 2026-11-18 P11).
+    """공식 도메인은 경계로 비교한다 — 언론사 gokorea.kr 이 korea.kr 에 걸리지 않게.
 
     Given: 공식 도메인 목록과 여러 호스트 (대소문자 · 끝의 점 · 앞뒤에 붙은 이름)
     When: 공식인지 보면

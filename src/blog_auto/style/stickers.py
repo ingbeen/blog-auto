@@ -1,10 +1,3 @@
-"""내 스티커 패널 확인 — 매핑한 스티커가 내 에디터 패널에 정확히 하나씩 있는지와 내 팩 목록 (DESIGN §7.7, D63).
-
-전용 프로필(내 계정)로 글쓰기 화면에 들어가 「스티커 추가」 · 팩 탭 · 「팝업 닫기」만 누른다. 글은 쓰지 않는다 —
-글을 쓰지 않고 닫은 탭은 이어쓰기 팝업을 남기지 않았다 (docs/POC.md P13). 진입 화면이 글쓰기 화면이 아니면
-(로그인 · 이어쓰기 팝업 · 모르는 화면) 아무것도 누르지 않고 멈춘다.
-"""
-
 import random
 import re
 import time
@@ -23,7 +16,6 @@ from blog_auto.publisher.guard import safe_click
 from blog_auto.publisher.session import Entry, open_editor
 from blog_auto.style_packs import StickerChoice
 
-# 패널의 팩 탭 이름표는 팩 ID(`cafe_001`), 스티커는 `<팩>-<순번>` — 에디터의 다른 버튼은 한글 이름표 (P13)
 PACK_LABEL = re.compile(r"^[A-Za-z0-9_]+$")
 ITEM_LABEL = re.compile(r"^[A-Za-z0-9_]+-\d+$")
 PANEL_TIMEOUT_SECONDS = 10
@@ -32,14 +24,12 @@ POLL_SECONDS = 0.5
 
 @dataclass
 class PanelReport:
-    entry: str  # 진입 화면 (Entry 값) — ready 가 아니면 아무것도 누르지 않았다
-    missing: list[str] = field(default_factory=list)  # 매핑했지만 패널에 정확히 하나가 아닌 스티커
-    packs: dict[str, int] = field(default_factory=dict)  # 내 팩 → 스티커 수
+    entry: str
+    missing: list[str] = field(default_factory=list)
+    packs: dict[str, int] = field(default_factory=dict)
 
 
 class PanelDriver(Protocol):
-    """브라우저 쪽 — 실제는 전용 크롬, 테스트는 가짜."""
-
     def inspect(self, choices: Sequence[StickerChoice], shots_dir: Path) -> PanelReport: ...
 
 
@@ -59,8 +49,6 @@ class ChromePanel:
         self._rng = rng
 
     def inspect(self, choices: Sequence[StickerChoice], shots_dir: Path) -> PanelReport:
-        # 매핑 확인은 임시저장과 같은 길(check_stickers) — 그 길은 패널을 닫고 끝난다. 한 탭에서 패널을 두 번 여는 길은
-        # 시험하지 않아, 팩 목록은 새 탭에서 패널을 처음 열어 읽는다 (P13 과 같은 길)
         report = PanelReport(entry="")
         page = self._enter(report, shots_dir)
         if page is None:
@@ -81,7 +69,6 @@ class ChromePanel:
         return report
 
     def _enter(self, report: PanelReport, shots_dir: Path) -> Page | None:
-        """글쓰기 화면이 아니면(로그인 · 이어쓰기 팝업 · 모르는 화면) 아무것도 누르지 않고 None."""
         page, entry = open_editor(self._context, blog_id=self._settings.blog.blog_id)
         report.entry = entry.value
         if entry is Entry.READY:
@@ -94,7 +81,6 @@ class ChromePanel:
         rules = self._settings.publisher
         self._pause()
         safe_click(page, STICKER_OPEN, rules)
-        # 패널을 연 직후에는 팩 탭이 아직 없다 (08 확인)
         wait_for_panel(lambda: page.get_by_role("button", name=ITEM_LABEL).count() > 0, "스티커")
         packs: dict[str, int] = {}
         for pack in _labels(page, PACK_LABEL):

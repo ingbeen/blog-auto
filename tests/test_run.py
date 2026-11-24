@@ -1,4 +1,4 @@
-"""`blog run` 흐름 — 사전 점검 · 잠금 · 주 1회 백업 · 수집(실패해도 계속) · 작성 · 저장 · 요약 알림 (DESIGN §7.9 · §9).
+"""`blog run` 흐름 — 사전 점검 · 잠금 · 주 1회 백업 · 수집(실패해도 계속) · 작성 · 저장 · 요약 알림.
 
 에이전트 · 그림 · 브라우저 · 텔레그램 · 네이버 API 는 가짜.
 수집은 녹화 응답(tests/fixtures/collector)으로 실제 흐름을 돈다.
@@ -369,7 +369,7 @@ def test_scheduled_run_collects_writes_saves_and_notifies_once(settings: Setting
 def test_only_scheduled_run_quits_the_running_dedicated_chrome(
     settings: Settings, request_: RunRequest, closes: bool
 ) -> None:
-    """사람이 켜 둔 전용 크롬은 예약 실행만 끄고 저장한다 — 낮의 수동 실행은 그 창을 쓰는 중일 수 있다 (D119).
+    """사람이 켜 둔 전용 크롬은 예약 실행만 끄고 저장한다 — 낮의 수동 실행은 그 창을 쓰는 중일 수 있다.
 
     Given: 잠긴 전용 프로필(켜 둔 크롬), 가짜 끄기
     When: 예약 실행 · 수동 실행
@@ -387,7 +387,7 @@ def test_only_scheduled_run_quits_the_running_dedicated_chrome(
 
 
 def test_notify_failure_does_not_change_the_result(settings: Settings) -> None:
-    """알림을 못 보내도 실행 결과는 그대로 — 까닭은 결과와 실행 기록에 남는다 (P3).
+    """알림을 못 보내도 실행 결과는 그대로 — 까닭은 결과와 실행 기록에 남는다.
 
     Given: 거절하는 텔레그램
     When: blog run --count 1
@@ -401,11 +401,11 @@ def test_notify_failure_does_not_change_the_result(settings: Settings) -> None:
     assert summary["notify_error"] == outcome.notify_error
 
 
-# ---------------------------------------------------------------- 수집 실패 (D112)
+# ---------------------------------------------------------------- 수집 실패
 
 
 def test_missing_naver_keys_flag_urgent_and_write_from_earlier_candidates(no_keys: Settings) -> None:
-    """네이버 키가 없어 수집을 못 해도 이전에 수집한 후보로 쓴다 — 키 문제는 [긴급], 종료 코드는 1 (D112).
+    """네이버 키가 없어 수집을 못 해도 이전에 수집한 후보로 쓴다 — 키 문제는 [긴급], 종료 코드는 1.
 
     Given: 네이버 키 없는 .env, 어제 수집한 후보 둘
     When: blog run --count 1
@@ -421,7 +421,7 @@ def test_missing_naver_keys_flag_urgent_and_write_from_earlier_candidates(no_key
 
 
 def test_unexpected_collect_error_is_reported_and_writing_continues(write_config: WriteConfig, tmp_path: Path) -> None:
-    """수집이 모르는 예외로 멈춰도 이전 후보로 쓴다 — [수집 실패] 로 알리고 실행 로그에 남긴다 (D112).
+    """수집이 모르는 예외로 멈춰도 이전 후보로 쓴다 — [수집 실패] 로 알리고 실행 로그에 남긴다.
 
     Given: 요청마다 예외를 내는 네이버 API, 어제 수집한 후보
     When: blog run --count 1
@@ -439,7 +439,7 @@ def test_unexpected_collect_error_is_reported_and_writing_continues(write_config
     assert "collect_crashed" in (outcome.run_dir / "run.jsonl").read_text(encoding="utf-8")
 
 
-# ---------------------------------------------------------------- 실패 갈래 (§9)
+# ---------------------------------------------------------------- 실패 갈래
 
 
 def test_limit_stops_remaining_posts_and_is_reported(no_keys: Settings) -> None:
@@ -532,7 +532,7 @@ def test_crash_sends_urgent_notice_closes_the_run_and_reraises(no_keys: Settings
 def test_schedule_with_zero_daily_drafts_is_refused_and_notified(
     write_config: WriteConfig, tmp_path: Path, count: int | None
 ) -> None:
-    """daily_drafts = 0 이면 예약 실행은 --count 가 있어도 시작하지 않고 까닭을 알린다 — 실행 기록도 없다 (DESIGN §5).
+    """daily_drafts = 0 이면 예약 실행은 --count 가 있어도 시작하지 않고 까닭을 알린다 — 실행 기록도 없다.
 
     Given: daily_drafts = 0
     When: blog run --trigger schedule (--count 없이 / --count 1)
@@ -551,7 +551,7 @@ def test_schedule_with_zero_daily_drafts_is_refused_and_notified(
 
 
 def test_manual_run_without_count_and_zero_drafts_is_refused_quietly(write_config: WriteConfig, tmp_path: Path) -> None:
-    """수동 실행의 거부는 화면에만 — 알림은 보내지 않는다 (P4).
+    """수동 실행의 거부는 화면에만 — 알림은 보내지 않는다.
 
     Given: daily_drafts = 0, --count 없음
     When: blog run
@@ -567,7 +567,7 @@ def test_manual_run_without_count_and_zero_drafts_is_refused_quietly(write_confi
 
 
 def test_api_key_in_environment_is_refused(settings: Settings) -> None:
-    """ANTHROPIC_API_KEY 가 환경에 있으면(빈 값이어도) 시작하지 않는다 (D20).
+    """ANTHROPIC_API_KEY 가 환경에 있으면(빈 값이어도) 시작하지 않는다.
 
     Given: 빈 ANTHROPIC_API_KEY 가 든 환경
     When: blog run --trigger schedule
@@ -596,7 +596,7 @@ def test_missing_key_file_is_refused(settings: Settings) -> None:
 def test_account_in_the_order_without_a_usable_token_is_refused_and_notified(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:
-    """계정 우선순위의 토큰 파일이 하나라도 쓸 수 없으면 시작하지 않는다 — 어느 계정인지와 고칠 길을 알린다 (D140).
+    """계정 우선순위의 토큰 파일이 하나라도 쓸 수 없으면 시작하지 않는다 — 어느 계정인지와 고칠 길을 알린다.
 
     Given: 우선순위 a · b 중 b 만 토큰이 있고 a 는 없음
     When: 예약 실행
@@ -674,7 +674,7 @@ def test_no_backup_on_other_weekdays(no_keys: Settings) -> None:
 
 
 def test_lock_file_is_left_in_place(settings: Settings) -> None:
-    """실행이 끝나도 잠금 파일은 남는다 (DESIGN §7.9).
+    """실행이 끝나도 잠금 파일은 남는다.
 
     Given: 정상 실행
     When: blog run --count 1

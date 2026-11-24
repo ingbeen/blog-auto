@@ -1,10 +1,3 @@
-"""HTML · SVG → PNG — 헤드리스 시스템 크롬 · 임시 프로필 (DESIGN §7.4, D46).
-
-로그인한 전용 프로필을 쓰지 않고, 페이지의 네트워크 요청은 모두 막는다. 폰트는 번들 폰트를 data URL 로 넣는다 —
-네트워크를 막은 `set_content` 페이지는 `file://` 글꼴을 읽지 못하고, 못 읽으면 조용히 기본 글꼴로 그려져서
-렌더마다 굵기별 FontFace 가 loaded 인지 확인한다 ([실측] 2026-11-17, docs/POC.md P10).
-"""
-
 import base64
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -21,10 +14,8 @@ from blog_auto.fileio import write_bytes_atomic
 from blog_auto.gates.svg import SVG_NS, check_svg
 
 TEMPLATES_DIR = REPO_ROOT / "templates"
-# 굵기 → 파일 (assets/fonts/README.md)
 FONT_FILES = {400: "Pretendard-Regular.otf", 700: "Pretendard-Bold.otf"}
 XLINK_NS = "http://www.w3.org/1999/xlink"
-# 다시 직렬화할 때 ns0: 접두사가 붙으면 HTML 안의 svg 로 그려지지 않음
 ElementTree.register_namespace("", SVG_NS)
 ElementTree.register_namespace("xlink", XLINK_NS)
 
@@ -34,7 +25,6 @@ FONT_STATUS_JS = """async (family) => {
     .filter(face => face.family.replace(/"/g, '') === family)
     .map(face => ({weight: face.weight, status: face.status}));
 }"""
-# 글자 요소(data-fit)만 본다 — 장식은 일부러 상자 밖으로 걸쳐 있어 scrollHeight 로 재면 늘 넘침 (P10)
 OVERFLOW_JS = """(selector) => {
   const box = document.querySelector(selector).getBoundingClientRect();
   return [...document.querySelectorAll('[data-fit]')].some(el => {
@@ -48,7 +38,6 @@ SVG_PAGE = """<!doctype html>
 html, body { margin: 0; padding: 0; background: #FFFFFF; }
 #canvas { width: {{ width }}px; height: {{ height }}px; }
 #canvas > svg { display: block; width: 100%; height: 100%; }
-/* 일러스트가 다른 글꼴 이름을 적어도 번들 폰트로 — 시스템 글꼴에 기대지 않게 */
 #canvas svg * { font-family: "{{ font_family }}" !important; }
 </style></head>
 <body><div id="canvas">{{ svg | safe }}</div></body></html>
@@ -56,7 +45,7 @@ html, body { margin: 0; padding: 0; background: #FFFFFF; }
 
 
 class RenderError(Exception):
-    """이미지를 만들지 못함 — 메시지를 그대로 보여 준다."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -64,11 +53,10 @@ class Rendered:
     path: Path
     width: int
     height: int
-    overflow: bool = False  # 글자가 상자 밖으로 넘쳤는지 (크롬 렌더만)
+    overflow: bool = False
 
 
 def png_size(data: bytes) -> tuple[int, int]:
-    # PNG 서명 8바이트 → IHDR 청크(길이 4 · 이름 4) 뒤 너비 · 높이
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise RenderError("PNG 가 아닙니다")
     return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
@@ -90,7 +78,6 @@ def font_face_css(images: ImagesConfig) -> str:
 
 
 def palette_roles(palette: tuple[str, ...]) -> dict[str, str]:
-    # 설정 palette 는 순서만 있는 목록 — 쓰임은 여기 한 곳에서 정함
     if len(palette) < PALETTE_COLORS_MIN:
         raise RuntimeError(f"내부 불변조건 위반: 설정 검사를 지난 palette 가 {len(palette)}색")
     return {
@@ -103,12 +90,10 @@ def palette_roles(palette: tuple[str, ...]) -> dict[str, str]:
 
 
 def reserialize_svg(svg: str) -> str:
-    # 검사한 트리를 다시 직렬화해 렌더 — 주석 · 처리 지시가 빠지고, 렌더하는 것이 검사한 것과 같아짐
     return ElementTree.tostring(ElementTree.fromstring(svg), encoding="unicode")
 
 
 def svg_canvas_size(svg: str, width: int, height: int) -> tuple[int, int]:
-    # viewBox 비율을 따르되 너비는 설정값 — 일러스트 프롬프트가 같은 크기를 요구함
     view_box = ElementTree.fromstring(svg).get("viewBox")
     parts = [] if view_box is None else view_box.replace(",", " ").split()
     try:
@@ -139,7 +124,6 @@ class Renderer:
         selector: str = "#canvas",
         fit_selector: str | None = None,
     ) -> Rendered:
-        """selector 요소를 찍는다. 넘침은 data-fit 글자가 fit_selector(없으면 selector) 상자 밖으로 나갔는지."""
         page = self._browser.new_page(viewport={"width": width, "height": height})
         try:
             page.route("**/*", lambda route: route.abort())
@@ -185,7 +169,6 @@ class Renderer:
 @contextmanager
 def chrome_renderer(chrome_path: Path, images: ImagesConfig) -> Iterator[Renderer]:
     with sync_playwright() as playwright:
-        # 시스템 크롬 · Playwright 가 만드는 임시 프로필 (playwright install 없이)
         browser = playwright.chromium.launch(executable_path=chrome_path, headless=True)
         try:
             yield Renderer(browser, images)

@@ -1,14 +1,3 @@
-"""다시 쓰기 — 글 폴더에 남은 선정 · 리서치로 작성부터 다시 한다 (`blog rewrite`, D123).
-
-선정 · 리서치는 호출하지 않고 저장된 값을 돌려준다 — 리서치 몫의 사용량을 아낀다(D108). 작성 · 검사 · 검증 · 재작성 ·
-일러스트 · 조립 · 임시저장은 `blog write` 와 같다. `keep_draft` 면 작성도 저장된 원고를 돌려줘 검사 · 검증 · 검토
-재작성만 돈다 — 저장한 글의 검토 항목을 끝까지 반영할 때 (D131). 원래 글은 최근 글 대조에서 뺀다 — 같은 리서치로
-쓰면 비슷한 것이 당연하다.
-
-조립 전에 멈춘 글(한도 · 검사 실패 — post.json 없음)은 그 실행의 select.json 에서 선정을, 흐름이 남긴 마지막
-원고에서 `keep_draft` 의 출발 원고를 읽는다 — 멈춘 자리에서 이어 쓴다 (D141).
-"""
-
 import json
 import random
 import re
@@ -33,15 +22,13 @@ from blog_auto.writer.research import STEP_RESEARCH
 from blog_auto.writer.select import MANUAL_CANDIDATE_ID, STEP_SELECT, Pick
 
 REPLAYED_SESSIONS = {STEP_SELECT: "replay-select", STEP_RESEARCH: "replay-research", STEP_WRITE: "replay-write"}
-# 글 흐름(writer/post.py)이 남기는 이름
 POST_DIR_NAME = re.compile(r"post-(\d+)-k(\d+)")
-# 뒤에 쓰는 원고가 앞 — AI 마무리 > 검토 재작성 > 첫 작성(draft.json)
 LATER_DRAFT_FILES = (re.compile(r"draft-final-(\d+)\.json"), re.compile(r"draft-rewrite-(\d+)\.json"))
 _PICK = TypeAdapter(Pick)
 
 
 class RewriteSourceError(Exception):
-    """다시 쓸 글 폴더를 읽지 못함 — 메시지를 사용자에게 그대로 보여 준다."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -51,13 +38,11 @@ class RewriteSource:
     format: Topic
     search_intent: str
     research: Research
-    draft: PostDraft | None  # keep_draft 의 출발 원고 — 작성 전에 멈춘 글이면 None
-    recent_key: str | None  # runs/ 기준 글 폴더 — runs/ 밖의 글이면 None (최근 글 대조에 없다)
+    draft: PostDraft | None
+    recent_key: str | None
 
 
 def load_rewrite_source(post_dir: Path, runs_dir: Path) -> RewriteSource:
-    """research.json 과 post.json(없으면 그 실행의 select.json · 마지막 원고)을 읽는다. 없거나 깨졌으면
-    RewriteSourceError."""
     research = _read(post_dir / "research.json", Research)
     if (post_dir / "post.json").exists():
         package = _read(post_dir / "post.json", PostPackage)
@@ -75,7 +60,6 @@ def load_rewrite_source(post_dir: Path, runs_dir: Path) -> RewriteSource:
 
 
 def _selected_pick(post_dir: Path) -> Pick:
-    """조립 전에 멈춘 글의 선정 — 그 실행의 select.json 에서 글 폴더 이름의 번호째."""
     named = POST_DIR_NAME.fullmatch(post_dir.name)
     if named is None:
         raise RewriteSourceError(
@@ -132,8 +116,6 @@ def _read[T: BaseModel](path: Path, model: type[T]) -> T:
 
 
 class ReplayCaller:
-    """선정 · 리서치(keep_draft 면 작성까지)는 저장된 값, 나머지 단계는 실제 호출."""
-
     def __init__(self, real: StepCaller, source: RewriteSource, *, keep_draft: bool = False) -> None:
         self._real = real
         topic = SelectedTopic(
@@ -181,7 +163,6 @@ def run_rewrite(
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
 ) -> WriteOutcome:
-    """caller_factory 는 선정 · 리서치 밖 단계를 부를 쪽 — 없으면 `claude -p`."""
     if keep_draft and source.draft is None:
         raise RewriteSourceError(
             f"원고가 없어 --keep-draft 로 다시 쓸 수 없습니다 (작성 전에 멈춘 글): {source.post_dir}\n"

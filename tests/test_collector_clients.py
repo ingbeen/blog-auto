@@ -107,7 +107,7 @@ def test_signature_signs_timestamp_method_uri() -> None:
     [(30300, 30300), ("1,250", 1250), ("< 10", None), ("<10", None), (None, None), (True, None)],
 )
 def test_parse_count_keeps_exact_numbers_only(value: object, expected: int | None) -> None:
-    """월간 검색수는 정확한 숫자만 숫자로 — '< 10' 같은 값은 지어내지 않고 None (D77).
+    """월간 검색수는 정확한 숫자만 숫자로 — '< 10' 같은 값은 지어내지 않고 None.
 
     Given: 정수 · 쉼표 숫자 · '< 10' · '<10' · None · bool
     When: 해석하면

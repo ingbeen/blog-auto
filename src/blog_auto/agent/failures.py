@@ -1,5 +1,3 @@
-"""실패 분류 (DESIGN §9) — 모르는 실패는 other 로 떨어뜨린다."""
-
 import re
 from collections.abc import Iterable
 from enum import StrEnum
@@ -13,7 +11,6 @@ class FailureKind(StrEnum):
     OTHER = "other"
 
 
-# 앞의 갈래가 이김 — 더 넓게 멈추는 쪽이 먼저. 패턴은 실측 원문을 보고 추가함
 _AGENT_PATTERNS: tuple[tuple[FailureKind, re.Pattern[str]], ...] = (
     (
         FailureKind.AUTH,

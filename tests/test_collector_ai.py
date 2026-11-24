@@ -1,4 +1,4 @@
-"""수집의 AI 단계 — 응답을 스크립트가 다시 검사하고, 프롬프트는 빈칸 없이 채워지고, 호출마다 기록이 남는다 (D95)."""
+"""수집의 AI 단계 — 응답을 스크립트가 다시 검사하고, 프롬프트는 빈칸 없이 채워지고, 호출마다 기록이 남는다."""
 
 import json
 import sqlite3
@@ -218,7 +218,7 @@ def test_review_call_is_recorded_with_usage(
     Given: structured_output 에 검토 결과를 담고, usage 와 modelUsage 의 토큰이 다른 claude 응답
     When: 후보를 검토하면
     Then: KeywordReview, agent_calls 에 KEYWORD_REVIEW 행 (비용 0.02 · 입력 토큰 1200), 원문 있음
-          — 입력 토큰은 usage 의 2 가 아니라 modelUsage 의 1200 (DESIGN §4.2)
+          — 입력 토큰은 usage 의 2 가 아니라 modelUsage 의 1200
     """
     envelope = {
         "type": "result",

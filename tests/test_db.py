@@ -1,4 +1,4 @@
-"""DB — 마이그레이션 · 트랜잭션 · 키워드 상태 · 스냅샷 덮어쓰기 · 호출 수 · 조회 (DESIGN §6.1, D76 · D77)."""
+"""DB — 마이그레이션 · 트랜잭션 · 키워드 상태 · 스냅샷 덮어쓰기 · 호출 수 · 조회."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -96,7 +96,7 @@ def test_v2_db_gains_posts_and_rate_limit_columns_keeping_rows(tmp_path: Path) -
 
 
 def test_v4_db_drops_publish_columns_keeping_posts(tmp_path: Path) -> None:
-    """노출 모니터링을 만들지 않아 posts 의 발행 칸은 쓰는 곳이 없다 — 열 때 칸만 빠지고 글 행은 그대로다 (D138).
+    """노출 모니터링을 만들지 않아 posts 의 발행 칸은 쓰는 곳이 없다 — 열 때 칸만 빠지고 글 행은 그대로다.
 
     Given: v1 ~ v4 마이그레이션만 돈 DB 에 임시저장한 글 한 행
     When: connect 하면
@@ -128,7 +128,7 @@ def test_v4_db_drops_publish_columns_keeping_posts(tmp_path: Path) -> None:
 
 
 def test_v5_db_gains_the_account_column_keeping_calls(tmp_path: Path) -> None:
-    """실행이 계정을 고르면서 호출마다 계정을 남긴다 — 열 때 칸이 생기고, 그 전 호출 행은 계정 모름(NULL) (D140).
+    """실행이 계정을 고르면서 호출마다 계정을 남긴다 — 열 때 칸이 생기고, 그 전 호출 행은 계정 모름(NULL).
 
     Given: v1 ~ v5 마이그레이션만 돈 DB 에 호출 한 행
     When: connect 하면
@@ -290,7 +290,7 @@ def test_keyword_keeps_first_topic(connection: sqlite3.Connection) -> None:
 
 
 def test_same_day_snapshot_is_overwritten(connection: sqlite3.Connection) -> None:
-    """같은 날 다시 수집하면 그 날 스냅샷 한 행을 덮어쓴다 (D77).
+    """같은 날 다시 수집하면 그 날 스냅샷 한 행을 덮어쓴다.
 
     Given: 같은 키워드 · 같은 날의 스냅샷 두 번 (점수 1.0 → 2.5)
     When: 둘 다 upsert 하면
@@ -306,7 +306,7 @@ def test_same_day_snapshot_is_overwritten(connection: sqlite3.Connection) -> Non
 
 
 def test_api_calls_are_counted_from_kst_boundary(connection: sqlite3.Connection) -> None:
-    """호출 수는 since 시각 이후만 센다 — 자정 직전 호출은 그날로 치지 않는다 (D76).
+    """호출 수는 since 시각 이후만 센다 — 자정 직전 호출은 그날로 치지 않는다.
 
     Given: 23:59:59 와 다음 날 00:00:00 의 SEARCH 호출, 다음 날 DATALAB 호출
     When: 다음 날 00:00:00 부터 SEARCH 를 세면
@@ -370,7 +370,7 @@ def test_trends_filter_topic_status_and_since(connection: sqlite3.Connection) ->
 
 
 def test_trends_carry_keyword_id(connection: sqlite3.Connection) -> None:
-    """조회 결과는 키워드 ID 를 함께 준다 — 선정 단계가 후보를 id 로 돌려받는다 (D95).
+    """조회 결과는 키워드 ID 를 함께 준다 — 선정 단계가 후보를 id 로 돌려받는다.
 
     Given: 두 키워드의 스냅샷
     When: 조회하면

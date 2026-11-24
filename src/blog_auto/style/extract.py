@@ -1,9 +1,3 @@
-"""스타일 추출 — 남의 블로그 글을 읽기만 해서 본문을 블록 순서대로 샘플로 남긴다 (DESIGN §7.7, docs/POC.md P13).
-
-아무것도 누르지 않는다. 블로그가 아닌 화면(로그인 · 보안 확인 등)으로 넘어가면 남은 글을 읽지 않고 멈춘다.
-브라우저 쪽은 주입 가능한 읽개(`PostReader`)다 — 실제는 임시 프로필 크롬, 테스트는 가짜.
-"""
-
 import json
 import re
 import shutil
@@ -41,16 +35,11 @@ POST_VIEW_PATHS = frozenset({"/PostView.naver", "/PostView.nhn"})
 BLOG_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 LOG_NO = re.compile(r"^\d+$")
 PACK_CODE = re.compile(r"^[A-Za-z0-9_]+$")
-# 화면에 보이지 않는 글자 — 빈 줄은 \u200b 하나만 든 문단이다 (P13)
 INVISIBLE = re.compile("[\u200b\ufeff]")
 ALIGN_PREFIX = "se-text-paragraph-align-"
-# 모바일 화면 — 휴대폰 폭 390px 에서 줄 접힘을 잰다 (P13 · D37)
 MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
-# load 뒤 늦게 그려지는 본문 · 글꼴을 기다림 (P13 은 4초)
 SETTLE_SECONDS = 3
 
-# 클래스 → 종류. 앞의 여덟은 글 화면에서 봤고(P13 · smy375 30편),
-# 소제목 · 구분선 · 표 · 링크 카드는 에디터 클래스(docs/EDITOR_NOTES.md 4절) — 글 화면에서는 아직 못 봄
 COMPONENT_TYPES: Mapping[str, ComponentType] = {
     "se-text": "text",
     "se-quotation": "quote",
@@ -66,7 +55,6 @@ COMPONENT_TYPES: Mapping[str, ComponentType] = {
     "se-oglink": "link",
 }
 
-# 본문 컴포넌트를 순서대로 — 정규화는 파이썬 쪽(component_from_raw)에서 한다
 EXTRACT_JS = """
 () => {
   const containers = document.querySelectorAll(".se-main-container");
@@ -125,7 +113,7 @@ EXTRACT_JS = """
 
 
 class ExtractStop(Exception):
-    """블로그가 아닌 화면으로 넘어감 — 남은 글을 읽지 않는다. 메시지를 사용자에게 그대로 보여 준다."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -137,7 +125,6 @@ class PostRef:
 
     @property
     def url(self) -> str:
-        # 모바일 주소 — 독자가 보는 390px 화면의 줄 접힘을 잰다 (P13)
         return MOBILE_POST_URL.format(blog_id=self.blog_id, log_no=self.log_no)
 
 
@@ -146,7 +133,6 @@ def is_read_host(url: str) -> bool:
 
 
 def parse_post_url(url: str) -> PostRef:
-    """블로그 글 주소 → 블로그 ID · 글번호. PC · 모바일 · PostView 꼴을 받는다."""
     parsed = urlparse(url.strip())
     if parsed.hostname not in POST_HOSTS:
         raise ValueError(f"네이버 블로그 글 주소가 아닙니다: {url} → https://blog.naver.com/<블로그 ID>/<글번호> 꼴로")
@@ -162,7 +148,6 @@ def parse_post_url(url: str) -> PostRef:
 
 
 def read_url_file(path: Path) -> list[PostRef]:
-    """한 줄에 주소 하나 — 빈 줄 · `#` 로 시작하는 줄은 건너뛰고, 같은 글은 한 번만."""
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
@@ -178,7 +163,6 @@ def read_url_file(path: Path) -> list[PostRef]:
 
 
 def parse_rss(text: str, blog_id: str) -> list[PostRef]:
-    """RSS 항목을 실린 순서(최근 글부터)대로. 그 블로그의 글 주소가 아닌 항목은 버린다."""
     try:
         channel = ElementTree.fromstring(text).find("channel")
     except ElementTree.ParseError as exc:
@@ -223,7 +207,6 @@ def _clean(text: str) -> str:
 
 def _line(raw: Mapping[str, Any]) -> SampleLine | None:
     text = _clean(str(raw.get("text") or ""))
-    # 그림만 든 줄(협찬 표시 등)은 글자 줄도 빈 줄도 아니다
     if not text and raw.get("inlineImage"):
         return None
     classes = str(raw.get("classes") or "").split()
@@ -247,8 +230,8 @@ def _sticker(data: Any) -> StickerRef | None:
 @dataclass(frozen=True)
 class RawPost:
     final_url: str
-    data: Mapping[str, Any]  # EXTRACT_JS 결과
-    container_html: str  # 본문 원문 — 본문이 1개가 아니면 ""
+    data: Mapping[str, Any]
+    container_html: str
 
 
 def build_sample(ref: PostRef, raw: RawPost, *, extracted_at: str, viewport_width: int) -> Sample:
@@ -274,8 +257,6 @@ def build_sample(ref: PostRef, raw: RawPost, *, extracted_at: str, viewport_widt
 
 
 class PostReader(Protocol):
-    """브라우저 쪽 — 실제는 임시 프로필 크롬, 테스트는 가짜. 블로그가 아닌 화면이면 ExtractStop."""
-
     viewport_width: int
 
     def rss(self, blog_id: str) -> str: ...
@@ -288,9 +269,9 @@ class PostReader(Protocol):
 @dataclass
 class ExtractReport:
     saved: list[str] = field(default_factory=list)
-    existing: list[str] = field(default_factory=list)  # 이미 샘플이 있어 다시 방문하지 않은 글
-    skipped: list[tuple[str, str]] = field(default_factory=list)  # (글번호, 사유)
-    stopped: str | None = None  # 멈춘 까닭 — 남은 글은 읽지 않았다
+    existing: list[str] = field(default_factory=list)
+    skipped: list[tuple[str, str]] = field(default_factory=list)
+    stopped: str | None = None
 
 
 def extract_posts(
@@ -310,7 +291,7 @@ def extract_posts(
             report.existing.append(ref.log_no)
             continue
         if visited:
-            wait()  # 글 사이 사람 속도 — 첫 글 앞에는 기다리지 않는다
+            wait()
         visited = True
         try:
             raw = reader.read(ref)
@@ -336,8 +317,6 @@ def extract_posts(
 
 
 class ChromeReader:
-    """임시 프로필 크롬의 탭 하나 — 이동 · 읽기 · 스크린샷만 한다. 아무것도 누르지 않는다."""
-
     viewport_width = MOBILE_VIEWPORT["width"]
 
     def __init__(self, page: Page) -> None:
@@ -375,7 +354,6 @@ class ChromeReader:
 
 @contextmanager
 def chrome_reader(settings: Settings) -> Iterator[ChromeReader]:
-    """빈 임시 프로필(로그인 없음)로 크롬을 띄운다 — 남의 글 읽기를 내 계정과 떼어 놓는다. 끝나면 프로필을 지운다."""
     temp_profile = Path(tempfile.mkdtemp(prefix="blog-auto-style-"))
     config = settings.browser.model_copy(update={"profile_dir": temp_profile})
     try:
