@@ -156,10 +156,16 @@
 
 ### 13-5b 문서 B — 지운 주석의 외부 사실 (13-5 에서 나눔)
 
+시작 전: 13-5a 가 커밋됐는지 본다(`e9f0439`). 이 묶음은 DESIGN 의 절에 줄을 «더하기만» 한다 — 골격 · 배치는 13-5a 그대로 두고, 결정 흡수는 13-6
+
 - [ ] 외부 시스템 사실(claude CLI · 크롬 · 외부 API 응답 모양)은 13-3 이 src 주석에서 지웠다 — 「도구」의 주석 뽑기로 `8866103` 의 src 주석(1,166줄)과 `a780aea` 의 tests docstring · 주석(4,055줄)을 보고 ③ ~ ⑥ · ⑧ ~ ⑪ 의 그 절에 한 줄씩(이미 있으면 건너뜀). 네이버 에디터 사실(⑦)은 13-6
+  - 뽑은 결과는 크다(src 약 102KB · tests 약 208KB) — 스크래치패드에 파일로 받아 나눠 읽는다. 한 번에 출력하지 않는다
   - tests 는 테스트 함수 docstring 이 대부분 동작 설명이라, 모듈 docstring · 주석 · 「실측 · 공식 · 녹화 · 문서 · macOS · Playwright · CLI · launchd」가 든 줄을 먼저 본다
+  - 넣을 자리: claude CLI → §3.1 ~ §3.5, 외부 API(검색광고 · 데이터랩 · 검색 · ECOS) → §4, kiwi · 남의 블로그 글 화면 → §5.1 ~ §5.3, 크롬 렌더 · matplotlib · 폰트 → §6.1, 텔레그램 · launchd → §8.1 · §8.4, SQLite · pydantic-settings → §9, 마스킹 → §11
+  - 줄의 꼴은 13-5a 가 정한 DESIGN 머리말대로 — 사실 뒤에 출처(공식 문서 이름 · 녹화 응답 · `[실측] 날짜`). 주석에 날짜가 없으면 `git log -S '<주석 글자>' --format=%ad --date=short` 로 그 주석이 들어온 커밋 날짜. D · P번호는 쓰지 않는다
 - [ ] 그 사실마다 그 동작을 고정하는 테스트가 있는지 본다 — 주석이 없어진 «이상해 보이는 코드»를 다음 사람이 「단순화」해 깨뜨리지 않게 막는 것은 이제 테스트뿐이다. 없는 것은 목록으로 사용자에게 보이고, 테스트를 더할지 묻는다. 13-3 표본 6개 중 없음 2: `browser/chrome.py` 가 자동화 옵션(`--enable-automation`)을 붙이지 않음, `publisher/editor.py` 가 스티커를 넣은 뒤 2초 쉼
-- [ ] 검증: 전체 검사 + 문서 참조 점검 0
+  - 목록은 「사실 · 넣은 DESIGN 절 · 고정하는 테스트 이름(없으면 「없음」)」 표로 대화에 보인다. 테스트를 더하는 것은 소스 변경이라 계획 → 승인 뒤에 — 더하면 변형 확인(코드를 일부러 깨서 그 테스트가 실패하는지)까지
+- [ ] 검증: 전체 검사 + 문서 참조 점검 0 + `git diff docs/DESIGN.md` 가 더한 줄뿐인지(지운 줄 0)
 
 ### 13-6 문서 C — 설계 통합 ② (나머지 절 · EDITOR_NOTES) · 옛 문서 지움
 
@@ -167,8 +173,8 @@
 - [ ] `docs/EDITOR_NOTES.md` → ⑦ 임시저장 절의 「네이버 에디터 사실」로
   - 옮길 것: 지금도 참인 이름표 · 셀렉터 · 입력 방식 · 동작 특이점(§3 ~ §7 의 사실)
   - 버릴 것: PoC 경위(머리말의 `poc/` 문장 · §7 의 05 E2E 세부 · §8 PoC 대기 값 표 · §9 PoC 확인 절차), 운영과 다른 문장(§9-3 「불러와 다시 대조」 — 운영은 하지 않음, §1 「이동 1회 재시도를 검토」 — 이미 함), 끝난 미확인(§10 의 태그 · 인용구 모양)
-  - DESIGN §7.6 과 겹치는 사실은 하나로
-  - `8866103` 의 `publisher/` · `style/` 주석과 `a780aea` 의 `tests/test_guard.py` · `tests/test_publisher_*.py` docstring · 주석에 있던 에디터 사실도 함께(「도구」의 주석 뽑기) — 고정하는 테스트가 있는지도 13-5 와 같이 본다
+  - DESIGN §7(§7.1 ~ §7.4)과 겹치는 사실은 하나로
+  - `8866103` 의 `publisher/` · `style/` 주석과 `a780aea` 의 `tests/test_guard.py` · `tests/test_publisher_*.py` docstring · 주석에 있던 에디터 사실도 함께(「도구」의 주석 뽑기) — 고정하는 테스트가 있는지도 13-5b 와 같이 본다
 - [ ] `docs/POC.md` — DESIGN 의 「왜」 · BACKLOG 가 기대던 수치 중 지금도 필요한 것을 옮겼는지 본다
 - [ ] 「대응표」가 다 찼는지 확인 → 사용자에게 「지움」으로 적은 결정 목록을 보이고 확인 → `docs/DECISIONS.md` · `docs/POC.md` · `docs/EDITOR_NOTES.md` 지움
 - [ ] 남은 D · P번호를 걷어 낸다 — CLAUDE.md · GLOSSARY · BACKLOG · SETUP · COMMANDS · README · `agent/` · `style_packs/`
@@ -195,11 +201,11 @@
 | 묶음 | 상태 | 날짜 | 메모 (멈춘 자리 · 커밋 여부) |
 | --- | --- | --- | --- |
 | 13-1 버그 · 데드코드 · 결정 반영 | ✅ | 2026-11-24 | 커밋 `ad03209`. 결정 D142 ~ D145. 데이터: 스키마 v7 적용(백업 `data/backups/blog-20261124-173021.db`), `runs/` 35개 이관(원본 `data/backups/runs-old-packages-20261124.tar.gz`) — 70 / 70 읽힘. 알림 줄은 원고가 남으면 `--keep-draft`, 「저장됐을 수 있음」은 글 수 +1 을 본 뒤의 실패 모두, 기록은 그대로(FAILED · SAVE_FAILED). `style/stickers.py` `_wait` 는 테스트하려고 `wait_for_panel` 로 공개. 발견(목록 밖 · 손대지 않음): `collector/naver_search.py` `NewsItem.raw` 도 읽는 곳 0 |
-| 13-2 구조 | ✅ | 2026-11-24 | 세션 끝에 커밋 전(staged) — 다음 세션은 커밋됐는지 먼저 본다(「이어 받는 법」 2). 순환 0(점검 스크립트), 테스트 단언 변경 0줄, `gate.json` 은 C 전후 64개 같음(`variation` 제외 — 시드 없는 테스트). 계획과 달라진 곳: 스티커 매핑은 `style/packs.py` 가 publisher ↔ style 순환을 새로 만들어 최상위 `style_packs.py` 로, `writer/command.py` `_write` 는 합치면 안의 `return` 이 「다 쓴 뒤 임시저장」을 건너뛰어 인자를 keyword-only 로만. 정한 것(사용자 추천대로): `gate.json` 모양 그대로 · JSON 쓰기는 3벌만 · 키 파일 검사는 상수만 · `OTHER_RETRY_WAIT_SECONDS` 그대로. 발견(손대지 않음): `publisher/editor.py` `_normalize` 가 `str(값)` 이라 페이지 값이 null 이면 「None」과 대조됨(대조가 달라 멈추는 안전한 쪽) |
+| 13-2 구조 | ✅ | 2026-11-24 | 커밋 `8866103`. 순환 0(점검 스크립트), 테스트 단언 변경 0줄, `gate.json` 은 C 전후 64개 같음(`variation` 제외 — 시드 없는 테스트). 계획과 달라진 곳: 스티커 매핑은 `style/packs.py` 가 publisher ↔ style 순환을 새로 만들어 최상위 `style_packs.py` 로, `writer/command.py` `_write` 는 합치면 안의 `return` 이 「다 쓴 뒤 임시저장」을 건너뛰어 인자를 keyword-only 로만. 정한 것(사용자 추천대로): `gate.json` 모양 그대로 · JSON 쓰기는 3벌만 · 키 파일 검사는 상수만 · `OTHER_RETRY_WAIT_SECONDS` 그대로. 발견(손대지 않음): `publisher/editor.py` `_normalize` 가 `str(값)` 이라 페이지 값이 null 이면 「None」과 대조됨(대조가 달라 멈추는 안전한 쪽) |
 | 13-3 주석 · docstring 근거 표기 | ✅ | 2026-11-24 | 커밋 `1bec78a`. 그 뒤 같은 세션에서 주석 · 문서 규칙을 전역 · ghg 쪽에 반영하고 절대 규칙 「전역 `~/.claude` 를 수정하지 않는다」를 지움(D147, 「마무리」의 두 항목) — 원본 백업은 그 세션 스크래치패드(재부팅 시 사라짐), `ghg-docs` 는 git 으로 diff 를 본다. CLAUDE.md 「코드 규칙」 주석 줄 · DECISIONS D146 · SETUP 109줄(콘솔 한도) · ROADMAP 13 줄도 고침. 계획과 달라진 곳: 근거 표기만이 아니라 src 주석 · docstring 을 모두 지움(사용자 결정, D146). 정한 것(추천대로): tests 의 문서 참조도 지움 · `profile.json` 한 줄 손으로 · `write.md` 「2 ~ 4줄」 그대로. 발견: pydantic 모델 docstring 이 `--json-schema` 의 `description` 이 되어 AI 에게 간다 — 그 4개는 글자를 그대로 둠(13-6 에서 D번호를 물음) |
 | 13-3b 테스트 주석 0 | ✅ | 2026-11-24 | 커밋 `782569e`. 시작 커밋 `a780aea`(지운 tests docstring · 주석의 출처 — 주석 뽑기 804줄). 전체 검사 892 통과 · AST 대조 같음 37 / 다름 18(이름을 바꾼 17 파일 + `test_publisher_stickers.py` JS 주석) — 새 이름을 옛 이름으로 되돌리고 `ids=` · JS 주석 줄을 빼면 차이 0 · tests 주석 · docstring · 근거 표기 0. 바꾼 이름 26: 반드시 3(`test_tags_without_spaces_or_hash_pass` · `test_entry_is_unknown_unless_login_host_or_own_editor_with_title` · `test_endings_are_classified_ignoring_trailing_laughs_and_tildes`) + 기대를 말하지 않던 23(cli 2 · collector_clients 3 · doctor · failures(DESIGN §9 를 가리키던 이름) · gates_research · gates_similarity · gates_structure · gates_svg · images · notify · notify_message 2 · publisher_editor 2 · publisher_plan · scoring · style_analyze 2 · style_extract 2). 정한 것(추천대로): 26개 전부 · `test_scoring.py` 경우 설명은 `ids=` · 픽스처 HTML 머리 주석 4줄(`poc/out` 경로 · POC P13 출처) 지움 — 13-6 에서 POC 를 지우면 죽는 참조이고 「문서 참조 점검」은 `tests/fixtures` 를 보지 않는다. 보류(이름이 무엇을 재는지는 말함): `test_caption_table_link_and_sticker` · `test_sticker_counts_positions_and_identity` · `test_font_facts_are_read` · `test_blank_line_between_blocks` |
-| 13-4 문서 A — 색인 · 규칙 · 안내 | ✅ | 2026-11-24 | 세션 끝에 커밋 전. 전체 검사 904 통과(새 `test_docs` 12 — ② 가 문서마다 돈다) · 문서 참조 점검 0 · 지운 문서 이름은 이 파일에만. `test_docs` 변형 확인: 색인 밖 문서 · 색인만 있는 행 · 없는 경로 · 절 번호 · 절 이름을 깨면 실패, 「### 8.」 번호만 지우면 통과(「## 7~9.」 가 남아 「§7 ~ 9」가 가리키는 절이 그대로 — 등가 변형). 정한 것(추천대로): 할 일이 아닌 두 줄 정리(13-4 체크 아래) · SETUP §6 자리에 「설정 파일과 .env」 · ② 에 걸리던 5곳을 지금 고침. 묻고 답을 못 받은 것: 08 시험 글을 지웠는지 — BACKLOG 「남은 일」에 둠. 발견(손대지 않음): `doctor.py` 의 「파일 없음 — 비밀값이 필요한 단계 전에 만든다」 — 단계 말이 남은 src 문구 |
-| 13-5a 문서 B — 설계 통합 ① (골격 · 앞 일곱 묶음) | ✅ | 2026-11-24 | 세션 끝에 커밋 전. 13-5 를 둘로 나눔(사용자 결정 — 읽을 양 DESIGN 79KB · DECISIONS 85KB · 지운 주석 310KB). 전체 검사 904 통과 · 문서 참조 점검 0 · 대응표 13-5 묶음 80/80 · DESIGN 1 ~ 6절에 13-5 묶음 D번호 0 · P번호 0. 옮김 대조: 옛 DESIGN 줄 중 새 문서에 그대로 없는 222줄을 모두 보고 분류(번호 · 제목 바뀜 · D/P/단계 표시 뺌 · 가리키기로 바꿈 · 낡아서 지움 · 쪼개 옮김) — 빠진 내용 없음. DESIGN 안 § 참조 59개를 주변 글과 함께 봄. 계획과 달라진 곳: SETUP 의 D75 를 13-6 대신 지금 §4 로(그 「왜」가 이제 DESIGN 에 있음), 대응표 줄 수는 147 이 아니라 138(번호 사이 빈 번호). 정한 것(추천대로): 배치 표대로 — 설정 · 글 패키지 모델은 ⑨, 말투 팩은 ⑤ 하위 절, AI 를 쓰는 자리는 ③ |
+| 13-4 문서 A — 색인 · 규칙 · 안내 | ✅ | 2026-11-24 | 커밋 `88b8260`. 전체 검사 904 통과(새 `test_docs` 12 — ② 가 문서마다 돈다) · 문서 참조 점검 0 · 지운 문서 이름은 이 파일에만. `test_docs` 변형 확인: 색인 밖 문서 · 색인만 있는 행 · 없는 경로 · 절 번호 · 절 이름을 깨면 실패, 「### 8.」 번호만 지우면 통과(「## 7~9.」 가 남아 「§7 ~ 9」가 가리키는 절이 그대로 — 등가 변형). 정한 것(추천대로): 할 일이 아닌 두 줄 정리(13-4 체크 아래) · SETUP §6 자리에 「설정 파일과 .env」 · ② 에 걸리던 5곳을 지금 고침. 묻고 답을 못 받은 것: 08 시험 글을 지웠는지 — BACKLOG 「남은 일」에 둠. 발견(손대지 않음): `doctor.py` 의 「파일 없음 — 비밀값이 필요한 단계 전에 만든다」 — 단계 말이 남은 src 문구 |
+| 13-5a 문서 B — 설계 통합 ① (골격 · 앞 일곱 묶음) | ✅ | 2026-11-24 | 커밋 `e9f0439`. 13-5 를 둘로 나눔(사용자 결정 — 읽을 양 DESIGN 79KB · DECISIONS 85KB · 지운 주석 310KB). 전체 검사 904 통과 · 문서 참조 점검 0 · 대응표 13-5 묶음 80/80 · DESIGN 1 ~ 6절에 13-5 묶음 D번호 0 · P번호 0. 옮김 대조: 옛 DESIGN 줄 중 새 문서에 그대로 없는 222줄을 모두 보고 분류(번호 · 제목 바뀜 · D/P/단계 표시 뺌 · 가리키기로 바꿈 · 낡아서 지움 · 쪼개 옮김) — 빠진 내용 없음. DESIGN 안 § 참조 59개를 주변 글과 함께 봄. 계획과 달라진 곳: SETUP 의 D75 를 13-6 대신 지금 §4 로(그 「왜」가 이제 DESIGN 에 있음), 대응표 줄 수는 147 이 아니라 138(번호 사이 빈 번호). 정한 것(추천대로): 배치 표대로 — 설정 · 글 패키지 모델은 ⑨, 말투 팩은 ⑤ 하위 절, AI 를 쓰는 자리는 ③ |
 | 13-5b 문서 B — 지운 주석의 외부 사실 | ⬜ | | |
 | 13-6 문서 C — 설계 통합 ② · 옛 문서 지움 | ⬜ | | |
 | 마무리 | ⬜ | | |
@@ -404,6 +410,8 @@ EOF
 ```
 
 에이전트 셸은 `VIRTUAL_ENV` 가 다른 프로젝트를 가리킬 수 있다 — `uv run` · `scripts/check.sh` 는 `env -u VIRTUAL_ENV` 로 부른다.
+
+이 파일처럼 상태 기호(⬜ · 🟨 · ✅)가 든 마크다운을 Bash(heredoc · python)로 고치면서 같은 명령에 코드 파일 이름(`tests/…py` 등)이 들어 있으면 전역 이모지 훅이 명령을 막는다(`[실측] 2026-11-24`) — 마크다운 편집은 Edit 도구로, 검사 실행은 따로 부른다. 셸은 zsh 라 `set -- $변수` 가 낱말로 나뉘지 않는다 — 아래 도구를 반복문으로 여러 번 돌릴 때는 `REV=… ROOT=…` 를 한 줄씩 따로 쓴다.
 
 주석 뽑기 (13-5 · 13-6 — 지운 주석 · docstring 을 그 커밋에서 파일마다 줄 번호와 함께. src 는 `REV=8866103 ROOT=src/`, tests 는 `REV=a780aea ROOT=tests/`. 픽스처 HTML 머리 주석은 `git show a780aea:tests/fixtures/<경로> | sed -n 2p`):
 
