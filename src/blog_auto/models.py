@@ -138,7 +138,7 @@ Block = (
 
 class PostDraft(BaseModel):
     """작성 · 재작성 단계 응답. 블록의 source_ids 는 리서치 출처 id 를 가리킨다 — 출처 목록은 코드가
-    리서치에서 채운다 (옮겨 적기 방지, D23)."""
+    리서치에서 채운다 (옮겨 적기 방지)."""
 
     title: str
     title_candidates: list[str]
@@ -198,7 +198,7 @@ class FactCheck(BaseModel):
 
 
 class Decision(BaseModel):
-    """AI 마무리가 남은 지적 하나를 어떻게 했는지 — 반드시 고칠 것은 언제나 fixed (D136)."""
+    """AI 마무리가 남은 지적 하나를 어떻게 했는지 — 반드시 고칠 것은 언제나 fixed."""
 
     id: str
     verdict: Literal["fixed", "kept"]
@@ -206,7 +206,7 @@ class Decision(BaseModel):
 
 
 class FinalDraft(PostDraft):
-    """AI 마무리 응답 — 최종본과 지적마다의 판정 (D136)."""
+    """AI 마무리 응답 — 최종본과 지적마다의 판정."""
 
     decisions: list[Decision]
 

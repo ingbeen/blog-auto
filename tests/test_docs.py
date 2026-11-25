@@ -16,6 +16,22 @@ REPO_PATH = re.compile(
 )
 SETUP_POINTER = re.compile(r"docs/SETUP\.md`? (?:§(\d+)(?: ~ (\d+))?|「([^」]+)」)")
 SETUP_HEADING = re.compile(r"^#{2,3} (?:(\d+)(?:~(\d+))?\. )?(.+)$", re.M)
+DESIGN = REPO_ROOT / "docs" / "DESIGN.md"
+DESIGN_HEADING = re.compile(r"^#{2,3} (\d+(?:\.\d+)?)\.? ", re.M)
+SECTION_IN_DESIGN = re.compile(r"(SETUP(?:\.md)?`?\s*)?§\s*(\d+(?:\.\d+)?)")
+DESIGN_POINTER = re.compile(r"DESIGN(?:\.md)?`?\s*§\s*(\d+(?:\.\d+)?)")
+OLD_NUMBER = re.compile(r"\b(?:D\d{2,3}|P\d{1,2})\b")
+REPO_TEXTS = [
+    *DOCS_WITH_LINKS,
+    REPO_ROOT / ".gitignore",
+    REPO_ROOT / "config" / "config.toml",
+    *MESSAGE_SOURCES,
+    *sorted((REPO_ROOT / "agent").rglob("*.md")),
+    *sorted((REPO_ROOT / "style_packs").rglob("*.md")),
+    *sorted((REPO_ROOT / "style_packs").glob("*/profile.json")),
+    *sorted((REPO_ROOT / "templates").glob("*.html")),
+    *sorted((REPO_ROOT / "tests").glob("*.py")),
+]
 
 
 def index_section() -> str:
@@ -64,3 +80,28 @@ def test_setup_sections_pointed_to_by_messages_and_docs_exist() -> None:
 
     assert any(name.endswith(".py") for name, _ in pointers)
     assert missing == []
+
+
+def test_no_decision_or_poc_numbers_are_left_in_the_repo() -> None:
+    found = [
+        (path.relative_to(REPO_ROOT).as_posix(), number)
+        for path in REPO_TEXTS
+        for number in OLD_NUMBER.findall(path.read_text(encoding="utf-8"))
+    ]
+
+    assert found == []
+
+
+def test_design_sections_pointed_to_exist() -> None:
+    design = DESIGN.read_text(encoding="utf-8")
+    sections = set(DESIGN_HEADING.findall(design))
+    pointed = {section for other, section in SECTION_IN_DESIGN.findall(design) if not other} | {
+        section
+        for path in REPO_TEXTS
+        if path != DESIGN
+        for section in DESIGN_POINTER.findall(path.read_text(encoding="utf-8"))
+    }
+
+    assert sections
+    assert pointed
+    assert sorted(pointed - sections) == []
