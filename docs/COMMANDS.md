@@ -17,6 +17,8 @@
 | 계정 쉬게 하기 · 다시 쓰기 | `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |
 | 계정 추가 · 토큰 만료 | `docs/SETUP.md` §3 대로 토큰을 저장한 뒤 `[agent] accounts` 에 넣기 | 다음 실행부터 |
 | 계정 지우기 | 아래 「계정 지우기」 | 순서를 거꾸로 하면 `blog run` 이 시작을 거부한다 |
+| 댓글 대상 넣기 | 설정 `[comment] targets_file` 의 파일에 주소 한 줄 — 글 주소면 그 글, 블로그 주소면 그 블로그의 최신 글 | 다음 댓글 실행부터. 시도한 줄은 프로그램이 지운다 |
+| 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
 
 ### 계정 지우기
 
@@ -56,6 +58,13 @@ uv run blog write --pick 1                                      # 쌓인 후보�
 uv run blog rewrite --post-dir runs/<실행 키>/<글 폴더>           # 그 글의 선정 · 리서치로 작성부터 다시 → 임시저장 (리서치 사용량을 아낌)
 uv run blog rewrite --post-dir runs/<실행 키>/<글 폴더> --keep-draft   # 저장된 원고(한도로 멈춘 글은 마지막 원고)를 둔 채 검증 · 검토 재작성만 → 임시저장
 uv run blog save --post-dir runs/<실행 키>/<글 폴더> --confirm    # post.json 을 고친 뒤 다시 임시저장 — 누르기 직전 y 를 받는다
+```
+
+### 댓글 · 공감
+
+```bash
+uv run blog comment --dry-run    # 목록의 글을 로그인 안 된 임시 프로필로 읽어 댓글만 만든다 — 등록 · 공감 · 목록 · 댓글 기록은 그대로
+uv run blog comment --confirm    # 목록의 글에 댓글 · 공감 — 「등록」을 누르기 직전마다 y 를 받는다
 ```
 
 ### 점검

@@ -172,6 +172,29 @@ _V7_STATEMENTS = (
 )
 
 
+_V8_STATEMENTS = (
+    """
+    CREATE TABLE comments (
+        ID INTEGER PRIMARY KEY,
+        RUN_ID INTEGER NOT NULL REFERENCES runs (ID),
+        TARGET_LINE TEXT NOT NULL,
+        BLOG_ID TEXT NOT NULL,
+        LOG_NO TEXT,
+        TITLE TEXT,
+        COMMENT TEXT,
+        STARTED_AT TEXT NOT NULL,
+        CLICKED_AT TEXT,
+        FINISHED_AT TEXT,
+        RESULT TEXT,
+        REASON TEXT,
+        LIKED INTEGER
+    )
+    """,
+    "CREATE INDEX idx_comments_clicked_at ON comments (CLICKED_AT)",
+    "CREATE INDEX idx_comments_post ON comments (BLOG_ID, LOG_NO)",
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -180,6 +203,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V5_STATEMENTS,
     _V6_STATEMENTS,
     _V7_STATEMENTS,
+    _V8_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

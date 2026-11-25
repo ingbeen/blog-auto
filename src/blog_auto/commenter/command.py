@@ -1,0 +1,114 @@
+import random
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from blog_auto.agent.billing_guard import ensure_no_api_key
+from blog_auto.agent.failures import FailureKind
+from blog_auto.clock import iso, now_kst
+from blog_auto.commenter.flow import CommentReport, Confirm, DriverFactory, run_comments
+from blog_auto.commenter.page import chrome_comment_driver, preview_driver
+from blog_auto.config import Settings
+from blog_auto.db.connection import connect
+from blog_auto.db.runs import Trigger, finish_run, start_run
+from blog_auto.masking import mask_secrets
+from blog_auto.runlog import RunLog, new_run_key
+from blog_auto.writer.command import CallerFactory, claude_caller
+
+COMMAND_COMMENT = "COMMENT"
+
+
+@dataclass(frozen=True)
+class CommentCommandOutcome:
+    exit_code: int
+    report: CommentReport
+    run_dir: Path
+
+
+def run_comment(
+    settings: Settings,
+    *,
+    dry_run: bool,
+    confirm: Confirm | None,
+    trigger_type: Trigger,
+    environ: Mapping[str, str],
+    driver_factory: DriverFactory | None = None,
+    caller_factory: CallerFactory | None = None,
+    now: Callable[[], datetime] = now_kst,
+    rng: random.Random | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> CommentCommandOutcome:
+    ensure_no_api_key(environ)
+    connection = connect(settings.paths.db_file)
+    try:
+        started = now()
+        run_key = new_run_key(started)
+        run_log = RunLog(settings.paths.runs_dir, run_key, known_secrets=settings.secret_values(), now=now)
+        run_id = start_run(
+            connection, run_key=run_key, command=COMMAND_COMMENT, trigger_type=trigger_type, started_at=iso(started)
+        )
+        run_log.event("comment", "start", dry_run=dry_run, confirm=confirm is not None)
+        report = CommentReport(dry_run=dry_run)
+        error: str | None = None
+        try:
+            report = run_comments(
+                settings,
+                connection,
+                run_id=run_id,
+                run_log=run_log,
+                caller=(caller_factory or claude_caller(settings))(connection, run_id, run_log),
+                driver_factory=driver_factory or (preview_driver if dry_run else chrome_comment_driver),
+                dry_run=dry_run,
+                confirm=confirm,
+                now=now,
+                rng=rng,
+                sleep=sleep,
+            )
+        except BaseException as exc:
+            error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
+            run_log.event("comment", "crashed", error=error)
+            raise
+        finally:
+            exit_code = 1 if error is not None else comment_exit_code(report)
+            finish_run(
+                connection, run_id, finished_at=iso(now()), exit_code=exit_code, summary=comment_summary(report, error)
+            )
+            run_log.event("comment", "finish", exit_code=exit_code)
+        return CommentCommandOutcome(exit_code=exit_code, report=report, run_dir=run_log.run_dir)
+    finally:
+        connection.close()
+
+
+def comment_exit_code(report: CommentReport) -> int:
+    if any(outcome.result in ("FAILED", "STOPPED") for outcome in report.outcomes):
+        return 1
+    if report.stop_kind is not None and report.stop_kind is not FailureKind.LIMIT:
+        return 1
+    return 0
+
+
+def comment_summary(report: CommentReport, error: str | None) -> dict[str, Any]:
+    return {
+        "dry_run": report.dry_run,
+        "list_missing": report.list_missing,
+        "invalid": [line for line, _ in report.invalid],
+        "stopped": report.stopped,
+        "stop_kind": report.stop_kind,
+        "remaining": report.remaining,
+        "outcomes": [
+            {
+                "blog_id": outcome.blog_id,
+                "log_no": outcome.log_no,
+                "title": outcome.title,
+                "result": outcome.result,
+                "reason": outcome.reason,
+                "comment": outcome.comment,
+                "liked": outcome.liked,
+            }
+            for outcome in report.outcomes
+        ],
+        "error": error,
+    }

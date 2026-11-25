@@ -155,6 +155,33 @@ def test_v6_db_drops_the_count_columns_keeping_runs(tmp_path: Path) -> None:
     assert tuple(row) == ("RUN", 1, '{"count": 2}')
 
 
+def test_v7_db_gains_the_comments_table_keeping_saves(tmp_path: Path) -> None:
+    path = tmp_path / "blog.db"
+    old = sqlite3.connect(path, autocommit=True)
+    for statements in MIGRATIONS[:7]:
+        apply_migration(old, statements)
+    old.execute("PRAGMA user_version = 7")
+    old.execute(
+        "INSERT INTO runs (RUN_KEY, COMMAND, TRIGGER_TYPE, STARTED_AT) VALUES"
+        " ('20261125-0030-aaaa', 'RUN', 'SCHEDULE', '2026-11-25T00:30:00+09:00')"
+    )
+    old.execute(
+        "INSERT INTO saves (RUN_ID, POST_DIR, TITLE, STARTED_AT, CLICKED_AT, RESULT) VALUES"
+        " (1, 'r1/post-01-k1', '제목', '2026-11-25T00:40:00+09:00', '2026-11-25T00:41:00+09:00', 'SAVED')"
+    )
+    old.close()
+
+    opened = connect(path)
+    version = schema_version(opened)
+    tables = {row[0] for row in opened.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    saved = opened.execute("SELECT TITLE, RESULT FROM saves").fetchall()
+    opened.close()
+
+    assert version == SCHEMA_VERSION
+    assert "comments" in tables
+    assert [tuple(row) for row in saved] == [("제목", "SAVED")]
+
+
 def test_reopening_keeps_data_and_version(tmp_path: Path) -> None:
     path = tmp_path / "blog.db"
     first = connect(path)

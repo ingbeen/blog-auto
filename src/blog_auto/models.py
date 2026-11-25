@@ -174,6 +174,17 @@ class Illustration(BaseModel):
     alt: str
 
 
+CommentSkipReason = Literal["heavy", "thin"]
+
+
+class CommentDraft(BaseModel):
+    """댓글 단계 응답. 댓글을 쓰면 comment 에 댓글, skip_reason 은 null. 쓰지 않을 글이면 comment 는 null 이고
+    skip_reason 에 코드 — heavy: 부고 · 투병 · 사고처럼 무거운 글, thin: 본문이 거의 없어 짚을 내용이 없는 글."""
+
+    comment: str | None
+    skip_reason: CommentSkipReason | None
+
+
 class Finding(BaseModel):
     block_index: int
     quote: str

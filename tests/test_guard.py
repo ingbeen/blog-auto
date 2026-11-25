@@ -8,13 +8,17 @@ from blog_auto.config import PublisherConfig, load_settings
 from blog_auto.publisher.editor import Editor, EditorError
 from blog_auto.publisher.guard import (
     PublishGuardError,
+    like_state,
     safe_click,
     safe_click_text,
+    safe_open_comment_box,
     safe_open_publish_layer,
+    safe_press_like,
     safe_select_image,
     safe_select_quote,
     safe_select_sticker,
     safe_set_quote_bubble,
+    safe_submit_comment,
     safe_toggle_ai_mark,
 )
 
@@ -475,3 +479,148 @@ def test_publish_layer_mismatch_stops(page: Page, rules: PublisherConfig, layer:
         _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금", "자녀장려금"])
 
     assert "confirm" not in _clicked(page)
+
+
+def _comment_box(*buttons: str, box_id: str = "naverComment_201_224491003158") -> str:
+    return f'<div id="{box_id}"><div contenteditable="true">댓글</div>{"".join(buttons)}</div>'
+
+
+def _submit(data_id: str, label: str = "등록", attrs: str = "") -> str:
+    return (
+        f'<button type="button" class="u_cbox_btn_upload" data-action="write#request" data-id="{data_id}" {attrs}'
+        f' onclick="window.clicked.push(this.dataset.id)"><span class="u_cbox_txt_upload">{label}</span></button>'
+    )
+
+
+def _like_area(*mine: str, area_id: str = "area_sympathy224491003158") -> str:
+    others = (
+        '<span class="u_likeit_button _face off" role="button" aria-pressed="false" data-id="others"'
+        ' onclick="window.clicked.push(this.dataset.id)">공감 52</span>'
+    )
+    return f'<div id="{area_id}" class="area_sympathy"><div class="my_reaction">{"".join(mine)}</div>{others}</div>'
+
+
+def _my_like(state: str = "off", pressed: str = "false") -> str:
+    return (
+        f'<a href="#" class="u_likeit_button _face {state}" role="button" aria-pressed="{pressed}" data-id="mine"'
+        ' style="display:inline-block;width:20px;height:20px"'
+        ' onclick="window.clicked.push(this.dataset.id); return false;"></a>'
+    )
+
+
+def test_comment_submit_is_clicked_when_the_box_has_exactly_one_visible_submit(page: Page) -> None:
+    _show(page, _comment_box(_submit("hidden", attrs='style="display:none"'), _submit("visible")))
+
+    safe_submit_comment(page.locator("#naverComment_201_224491003158"))
+
+    assert _clicked(page) == ["visible"]
+
+
+@pytest.mark.parametrize(
+    ("box", "message"),
+    [
+        (_comment_box(_submit("a"), _submit("b")), "2개"),
+        (_comment_box(_submit("edit", label="수정")), "글자"),
+        (_comment_box(), "0개"),
+    ],
+    ids=["two_submits", "not_the_submit_label", "no_submit"],
+)
+def test_comment_submit_is_refused_unless_it_is_the_one_submit_labelled_register(
+    page: Page, box: str, message: str
+) -> None:
+    _show(page, box)
+
+    with pytest.raises(PublishGuardError, match=message):
+        safe_submit_comment(page.locator("#naverComment_201_224491003158"))
+
+    assert _clicked(page) == []
+
+
+def test_comment_submit_outside_a_comment_box_is_refused(page: Page) -> None:
+    _show(page, _comment_box(_submit("target"), box_id="se-publish-layer"))
+
+    with pytest.raises(PublishGuardError, match="댓글 상자"):
+        safe_submit_comment(page.locator("#se-publish-layer"))
+
+    assert _clicked(page) == []
+
+
+def test_register_is_still_blocked_for_the_ordinary_click_guard(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _comment_box(_submit("target")))
+
+    with pytest.raises(PublishGuardError, match="금지 패턴"):
+        safe_click(page, "등록", rules)
+
+    assert _clicked(page) == []
+
+
+def test_my_like_is_pressed_and_the_others_display_is_left_alone(page: Page) -> None:
+    _show(page, _like_area(_my_like()))
+
+    safe_press_like(page.locator("#area_sympathy224491003158"))
+
+    assert _clicked(page) == ["mine"]
+
+
+@pytest.mark.parametrize(
+    ("area", "message"),
+    [
+        (_like_area(_my_like("on", "true")), "이미 눌린"),
+        (_like_area(_my_like(), _my_like()), "2개"),
+        (_like_area(), "0개"),
+        (_like_area(_my_like(), area_id="sympathy-list"), "공감 영역"),
+    ],
+    ids=["already_on", "two_buttons", "no_button", "not_a_like_area"],
+)
+def test_like_is_refused_unless_it_is_my_one_unpressed_button(page: Page, area: str, message: str) -> None:
+    _show(page, area)
+    area_id = "sympathy-list" if "sympathy-list" in area else "area_sympathy224491003158"
+
+    with pytest.raises(PublishGuardError, match=message):
+        safe_press_like(page.locator(f"#{area_id}"))
+
+    assert _clicked(page) == []
+
+
+@pytest.mark.parametrize(
+    ("state", "pressed", "expected"),
+    [("off", "false", "off"), ("on", "true", "on"), ("on", "false", "unknown"), ("", "false", "unknown")],
+)
+def test_like_state_needs_the_class_and_aria_pressed_to_agree(
+    page: Page, state: str, pressed: str, expected: str
+) -> None:
+    _show(page, _like_area(_my_like(state, pressed)))
+
+    assert like_state(page.locator("#area_sympathy224491003158 .my_reaction a.u_likeit_button")) == expected
+
+
+def _comment_button(data_id: str, label: str) -> str:
+    return (
+        f'<a href="#" role="button" id="Comi224491003158" class="btn_comment" data-id="{data_id}"'
+        f' onclick="window.clicked.push(this.dataset.id); return false;">{label}</a>'
+    )
+
+
+@pytest.mark.parametrize("label", ["댓글 쓰기 이 글에 댓글 단 블로거 열고 닫기", "댓글 45 새 댓글"])
+def test_comment_box_button_starting_with_comment_is_clicked(page: Page, rules: PublisherConfig, label: str) -> None:
+    _show(page, _comment_button("open", label))
+
+    safe_open_comment_box(page.locator("#Comi224491003158"), rules)
+
+    assert _clicked(page) == ["open"]
+
+
+@pytest.mark.parametrize(
+    ("label", "message"),
+    [("댓글 삭제", "금지 패턴"), ("공감 52", "「댓글」"), ("", "읽지 못했습니다")],
+    ids=["forbidden_word", "not_a_comment_button", "no_text"],
+)
+def test_comment_box_button_is_refused_unless_it_reads_as_the_comment_button(
+    page: Page, rules: PublisherConfig, label: str, message: str
+) -> None:
+    _show(page, _comment_button("open", label))
+
+    with pytest.raises(PublishGuardError, match=message):
+        safe_open_comment_box(page.locator("#Comi224491003158"), rules)
+
+    assert _clicked(page) == []

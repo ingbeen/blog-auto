@@ -122,6 +122,7 @@ class AgentStepsConfig(_Section):
     illustration: StepConfig
     news_keywords: StepConfig
     keyword_review: StepConfig
+    comment: StepConfig
 
 
 class AgentConfig(_Section):
@@ -303,6 +304,30 @@ class PublisherConfig(_Section):
         return value
 
 
+class CommentConfig(_Section):
+    targets_file: RepoPath
+    daily_limit: NonNegativeInt
+    max_visits: PositiveInt
+    chars_min: PositiveInt
+    chars_max: PositiveInt
+    read_chars_per_minute: PositiveInt
+    read_seconds_min: NonNegativeFloat
+    read_seconds_max: NonNegativeFloat
+    typing_ms_min: NonNegativeInt
+    typing_ms_max: NonNegativeInt
+    gap_seconds_min: NonNegativeFloat
+    gap_seconds_max: NonNegativeFloat
+    recent_count: NonNegativeInt
+
+    @model_validator(mode="after")
+    def _check_ranges(self) -> Self:
+        _require_not_greater(self.chars_min, self.chars_max, "chars_min", "chars_max")
+        _require_not_greater(self.read_seconds_min, self.read_seconds_max, "read_seconds_min", "read_seconds_max")
+        _require_not_greater(self.typing_ms_min, self.typing_ms_max, "typing_ms_min", "typing_ms_max")
+        _require_not_greater(self.gap_seconds_min, self.gap_seconds_max, "gap_seconds_min", "gap_seconds_max")
+        return self
+
+
 class NotifyConfig(_Section):
     enabled: bool
     weekday_quiet: tuple[time, time]
@@ -337,6 +362,7 @@ class Settings(BaseSettings):
     images: ImagesConfig
     browser: BrowserConfig
     publisher: PublisherConfig
+    comment: CommentConfig
     notify: NotifyConfig
 
     naver_client_id: SecretStr | None = None

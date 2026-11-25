@@ -1,0 +1,51 @@
+# 댓글 금지 표현 — 댓글 프롬프트와 댓글 검사가 «같이» 읽는다. 글 쪽 목록(banned_phrases.toml)과는 따로 둔다.
+# 패턴은 파이썬 정규식. 운영하며 오탐 · 누락을 보고 고친다 (고친 이유를 커밋에 남긴다).
+
+[fabricated_experience]
+description = "가 본 것처럼 · 써 본 것처럼 쓴 표현"
+severity = "fail"
+patterns = [
+    '(가|와|먹어|다녀와|방문해|들러|써|사용해|발라|이용해|입어|신어|구매해|사|타|해)\s?(봤|보니)',
+    '또\s?(가고|먹고|오고|방문하고|들르고|쓰고|사고)\s?싶',
+    '재방문|단골',
+    '저도|저희도',
+    '(제|저의|내)\s?(경험|후기|체험)',
+]
+
+[family]
+description = "가족 · 지인을 언급한 표현"
+severity = "fail"
+patterns = [
+    '아드님|따님|아들|딸(?!기)|남편|아내|와이프|어머님|아버님|어머니|아버지|엄마|아빠|부모님|시어머님|시부모님|장모님|장인어른|조카',
+    '남자\s?친구|여자\s?친구|남친|여친|친구|지인|동생|언니|누나|오빠|형님',
+]
+
+[laughter]
+description = "웃음 표시 (ㅎㅎ · ㅋㅋ · ^^)"
+severity = "count"
+max_count = 1
+phrases = ["ㅎㅎ", "ㅋㅋ", "^^"]
+
+[mention_link]
+description = "소환(@) · 링크"
+severity = "fail"
+patterns = [
+    '@',
+    'https?://|www\.|\.com\b|\.co\.kr\b|naver\.me',
+]
+
+[promotion]
+description = "내 블로그 홍보 · 이웃 요청"
+severity = "fail"
+patterns = [
+    '서이추|서로\s?이웃|맞방|맞팔|이웃\s?(추가|신청)|놀러\s?(오세요|와\s?주세요)|(제|저희|우리)\s?블로그',
+]
+
+[dated]
+description = "날짜 · 마감 같은 시점 표현"
+severity = "fail"
+patterns = [
+    '오늘(?!\d)|어제|내일|모레|지금|이번\s?주|마감',
+    '\d{1,2}\s?월\s?\d{1,2}\s?일',
+    '\d{1,2}일\s?까지',
+]

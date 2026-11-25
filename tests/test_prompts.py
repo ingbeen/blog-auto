@@ -6,6 +6,7 @@ import pytest
 from jinja2 import Environment, meta
 
 from blog_auto.agent.prompts import PROMPTS_DIR, render_prompt
+from blog_auto.commenter.drafting import PostText, comment_variables
 from blog_auto.config import REPO_ROOT, WriterConfig, load_settings
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.models import Fact, ParagraphBlock, PostDraft, Research
@@ -118,10 +119,20 @@ def _builders() -> dict[str, dict[str, Any]]:
             topic_policy="정책",
             flagged=number_ids([NumberFlag("블록 0(paragraph)", "13", "13일")]),
         ),
+        "comment.md": comment_variables(
+            PostText(title="제목", body="본문"),
+            recent=["앞 댓글"],
+            chars_min=40,
+            chars_max=150,
+            banned="- 금지",
+            retry_feedback=["길이 30자"],
+        ),
     }
 
 
-@pytest.mark.parametrize("name", ["select.md", "research.md", "write.md", "factcheck.md", "illustration.md"])
+@pytest.mark.parametrize(
+    "name", ["select.md", "research.md", "write.md", "factcheck.md", "illustration.md", "comment.md"]
+)
 def test_code_passes_exactly_the_header_variables(name: str) -> None:
     variables = _builders()[name]
 

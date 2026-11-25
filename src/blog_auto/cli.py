@@ -20,6 +20,8 @@ from blog_auto.agent.isolation import probe_isolation
 from blog_auto.browser import chrome
 from blog_auto.clock import now_kst
 from blog_auto.collector.command import run_collect
+from blog_auto.commenter.command import run_comment
+from blog_auto.commenter.flow import CommentReport
 from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Settings, Topic, as_topic, load_settings
 from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
@@ -440,6 +442,73 @@ def save(
 def _ask_in_terminal(summary: str) -> bool:
     Console().print(Text(summary))
     return _confirm("「저장」을 누를까요? y 를 입력하면 누릅니다 [y/N] ")
+
+
+COMMENT_RESULTS = {
+    "COMMENTED": "등록",
+    "SKIPPED": "건너뜀",
+    "FAILED": "실패",
+    "DECLINED": "누르지 않음",
+    "DRAFTED": "미리보기",
+    "STOPPED": "멈춤",
+}
+
+
+@app.command()
+def comment(
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="로그인 안 된 임시 프로필로 글을 읽어 댓글만 만든다 — 등록 · 공감 · 목록 · 댓글 기록은 그대로",
+        ),
+    ] = False,
+    confirm: Annotated[
+        bool, typer.Option("--confirm", help="「등록」을 누르기 직전 댓글 · 화면 폴더를 보이고 y 를 받아야 누른다")
+    ] = False,
+) -> None:
+    """댓글 대상 목록의 이웃 글에 댓글을 달고 공감을 누른다 — 목록 · 하루 상한 · 간격은 설정 [comment]."""
+    console = Console()
+    if dry_run and confirm:
+        console.print("--dry-run 은 「등록」을 누르지 않아 --confirm 과 함께 쓸 수 없습니다")
+        raise typer.Exit(code=2)
+    with _exit_on(console, ConfigError, DatabaseError, LockError, BillingGuardError, AccountError):
+        settings = load_settings()
+        with run_lock(lock_path(settings.paths.home_dir)):
+            outcome = run_comment(
+                settings,
+                dry_run=dry_run,
+                confirm=_ask_comment if confirm else None,
+                trigger_type="MANUAL",
+                environ=os.environ,
+            )
+    _print_comments(console, outcome.report)
+    console.print(Text(f"실행 폴더: {outcome.run_dir}"))
+    raise typer.Exit(code=outcome.exit_code)
+
+
+def _ask_comment(summary: str) -> bool:
+    Console().print(Text(summary))
+    return _confirm("「등록」을 누를까요? y 를 입력하면 누릅니다 [y/N] ")
+
+
+def _print_comments(console: Console, report: CommentReport) -> None:
+    if report.list_missing:
+        console.print("댓글 대상 목록 파일이 없습니다 — 설정 [comment] targets_file 의 자리에 만드세요")
+    table = Table("블로그 · 글", "결과", "제목", Column("댓글 · 사유", overflow="fold"))
+    for outcome in report.outcomes:
+        detail = outcome.comment if outcome.result in ("COMMENTED", "DRAFTED") else outcome.reason
+        if outcome.result == "COMMENTED" and not outcome.liked:
+            detail = f"{detail} (공감은 눌림 표시를 확인하지 못함)"
+        cells = (f"{outcome.blog_id}/{outcome.log_no or '-'}", COMMENT_RESULTS[outcome.result], outcome.title or "-")
+        table.add_row(*(Text(cell) for cell in (*cells, detail or "-")))
+    console.print(table)
+    for _line, reason in report.invalid:
+        console.print(Text(f"[읽지 못한 줄] {reason}"))
+    if report.stopped is not None:
+        console.print(Text(f"[멈춤] {report.stopped}"))
+    if report.remaining is not None:
+        console.print(Text(f"목록에 남은 줄: {report.remaining}"))
 
 
 def _percent(value: float | None) -> str:

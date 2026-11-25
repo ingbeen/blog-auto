@@ -9,6 +9,7 @@
 
 ## 남은 일
 
+- **예약 실행 쉬는 중** — 사용자 요청으로 `config/config.toml` `[run] daily_drafts = 0`(2026-11-25). 밤마다 예약 실행이 시작을 거부하고 텔레그램에 거부 알림이 한 통 온다. 다시 켤 때 2 로 되돌린다(`docs/COMMANDS.md` 「설정 바꾸기」)
 - **내 글에 댓글 단 사람의 블로그에 댓글 · 공감** — 지금은 사람이 만든 목록(`data/comment_targets.txt`)만 대상이다. 관리자 댓글 목록(`admin.blog.naver.com/<블로그 ID>/userfilter/commentlist`)에서 읽어 목록보다 먼저 달기로 했다. 14 가 끝난 뒤 할지 묻는다 — `[실측] 2026-11-25` 그 목록의 다른 사람 댓글은 2024-08-02 가 마지막이다(사용자가 보낸 화면)
 
 - **계정 고르기 — 예약 실행에서 확인** (`docs/DESIGN.md` §3.5) — 이어 쓰기 실행에서 거부된 계정을 건너뛰는 것은 처음 돌았다(dbzoqltm3 → dbzoqltm1, `[실측] 2026-11-24`). 다음 예약 실행(설정 `[run] schedule_time` · `daily_drafts`, 계정은 `[agent] accounts` 순서) 뒤 읽기만 해서 본다: 2편째가 글 시작 때 다른 계정으로 갔는지(`agent_calls.ACCOUNT` · `run.jsonl` 의 `account` 줄), 알림의 「계정:」 줄 · 계정별 한도 사용률, 거부 뒤 같은 호출을 다시 했다면 그 글이 끝까지 저장됐는지. 켜 둔 크롬 끄기(`docs/DESIGN.md` §7.1)는 아직 돌지 않았다(`[실측] 2026-11-24`)

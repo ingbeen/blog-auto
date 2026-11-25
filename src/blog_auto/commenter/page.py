@@ -1,0 +1,337 @@
+import random
+import re
+import time
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from playwright.sync_api import BrowserContext, Dialog, Frame, Locator, Page, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+from blog_auto.agent.failures import FailureKind
+from blog_auto.browser import chrome
+from blog_auto.commenter.flow import CommentDriver, CommentStop, CommentsView, Confirm, LikeView, Posted, PostView
+from blog_auto.config import Settings
+from blog_auto.publisher.guard import (
+    MY_LIKE,
+    PublishGuardError,
+    like_state,
+    safe_open_comment_box,
+    safe_press_like,
+    safe_submit_comment,
+)
+from blog_auto.publisher.session import logged_in
+from blog_auto.style.extract import (
+    EXTRACT_JS,
+    RSS_URL,
+    ChromeReader,
+    ExtractStop,
+    PostRef,
+    chrome_reader,
+    component_from_raw,
+    is_read_host,
+    parse_rss,
+)
+
+DESKTOP_POST_URL = "https://blog.naver.com/{blog_id}/{log_no}"
+BLOG_PAGE_PREFIX = "https://blog.naver.com/"
+MAIN_FRAME = "mainFrame"
+PAGE_SETTLE_SECONDS = 3
+FRAME_SETTLE_SECONDS = 2
+COMMENT_BUTTON = "#Comi{log_no}"
+COMMENT_BOX = '[id^="naverComment_"][id$="_{log_no}"]'
+WRITE_WRAP = ".u_cbox_write_wrap"
+LOGGED_IN_BOX = ".u_cbox_write_box.u_cbox_type_logged_in"
+COMMENT_INPUT = '.u_cbox_text[contenteditable="true"]'
+COUNTER = ".u_cbox_count_num"
+SECRET_CHECK = "input.u_cbox_secret_check"
+LIKE_AREA = "#area_sympathy{log_no}"
+CAPTCHA_FRAME = "#captchalayeredframe"
+BOX_TIMEOUT_MS = 10000
+POSTED_TIMEOUT_SECONDS = 12
+LIKE_TIMEOUT_SECONDS = 5
+POLL_SECONDS = 0.5
+PAUSE_SECONDS = (1.5, 3.5)
+SCROLL_PAUSE_SECONDS = (2.0, 6.0)
+SCROLL_PIXELS = (250, 700)
+ACTIVE_ID_JS = "() => document.activeElement ? document.activeElement.id : null"
+VIEWPORT_JS = "() => [window.innerWidth, window.innerHeight]"
+RSS_NOT_FOUND = 404
+COMMENT_COUNT = re.compile(r"^댓글\s*(\d+)")
+COMMENTS_JS = """
+(box) => Array.from(box.querySelectorAll('li.u_cbox_comment')).map((li) => ({
+  mine: (li.getAttribute('data-info') || '').includes('mine:true'),
+  contents: ((li.querySelector('.u_cbox_contents') || {}).innerText || '').replace(/\\s+/g, ' ').trim(),
+}))
+"""
+
+
+def _comment_count(label: str) -> int:
+    match = COMMENT_COUNT.match(" ".join(label.split()))
+    return int(match.group(1)) if match else 0
+
+
+def post_text(data: Mapping[str, Any]) -> tuple[str, str, bool]:
+    title = " ".join(str(data.get("title") or "").split())
+    lines = [line.text for raw in data.get("components") or [] for line in component_from_raw(raw).lines if line.text]
+    return title, "\n".join(lines), data.get("containerCount") == 1
+
+
+class ChromeCommentDriver:
+    def __init__(self, context: BrowserContext, settings: Settings, rng: random.Random) -> None:
+        self._context = context
+        self._settings = settings
+        self._rng = rng
+        self._page: Page | None = None
+        self._frame: Frame | None = None
+        self._log_no: str | None = None
+        self._dialogs: list[str] = []
+
+    def latest_log_no(self, blog_id: str) -> str | None:
+        page = self._tab()
+        response = page.goto(RSS_URL.format(blog_id=blog_id), wait_until="load")
+        if not is_read_host(page.url):
+            raise CommentStop(FailureKind.AUTH, self._not_blog(page))
+        if response is not None and response.status == RSS_NOT_FOUND:
+            return None
+        if response is None or not response.ok:
+            status = None if response is None else response.status
+            raise RuntimeError(
+                f"RSS 를 받지 못했습니다 (상태 {status}) — 이 줄은 지웁니다. 다시 달려면 목록에 다시 넣으세요"
+            )
+        refs = parse_rss(response.text(), blog_id)
+        return refs[0].log_no if refs else None
+
+    def open_post(self, blog_id: str, log_no: str, *, shots_dir: Path) -> PostView:
+        page = self._tab()
+        self._dialogs.clear()
+        self._frame, self._log_no = None, None
+        page.goto(DESKTOP_POST_URL.format(blog_id=blog_id, log_no=log_no), wait_until="load")
+        time.sleep(PAGE_SETTLE_SECONDS)
+        if not (page.url or "").startswith(BLOG_PAGE_PREFIX):
+            raise CommentStop(FailureKind.AUTH, self._not_blog(page))
+        if not logged_in(self._context):
+            raise CommentStop(
+                FailureKind.AUTH,
+                "네이버 로그인 쿠키가 없습니다 — 로그인이 풀렸습니다. 아무것도 누르지 않았습니다"
+                " → uv run blog chrome login",
+            )
+        frame = page.frame(name=MAIN_FRAME)
+        if frame is None:
+            raise RuntimeError("글 프레임(mainFrame)이 없습니다 — 글 주소가 아니거나 화면이 바뀌었습니다")
+        frame.wait_for_load_state("load")
+        time.sleep(FRAME_SETTLE_SECONDS)
+        self._frame, self._log_no = frame, log_no
+        title, body, readable = post_text(frame.evaluate(EXTRACT_JS))
+        shots_dir.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=shots_dir / "post.png")
+        return PostView(title=title, body=body, readable=readable, like=self._like_view(frame, log_no))
+
+    def dwell(self, seconds: float) -> None:
+        page = self._tab()
+        width, height = page.evaluate(VIEWPORT_JS)
+        page.mouse.move(width / 2, height / 2)
+        deadline = time.monotonic() + seconds
+        while (left := deadline - time.monotonic()) > 0:
+            page.mouse.wheel(0, self._rng.randint(*SCROLL_PIXELS))
+            time.sleep(min(left, self._rng.uniform(*SCROLL_PAUSE_SECONDS)))
+
+    def open_comments(self) -> CommentsView:
+        frame, log_no = self._current()
+        box = frame.locator(COMMENT_BOX.format(log_no=log_no))
+        button = frame.locator(COMMENT_BUTTON.format(log_no=log_no))
+        if button.count() != 1:
+            raise RuntimeError(f"「댓글」 버튼이 {button.count()}개 — 댓글을 막은 글이거나 화면이 바뀌었을 수 있습니다")
+        expected = _comment_count(button.inner_text())
+        if box.locator(WRITE_WRAP).filter(visible=True).count() == 0:
+            button.scroll_into_view_if_needed()
+            self._pause()
+            self._guarded(lambda: safe_open_comment_box(button, self._settings.publisher))
+            try:
+                box.locator(WRITE_WRAP).first.wait_for(state="visible", timeout=BOX_TIMEOUT_MS)
+            except PlaywrightTimeoutError as exc:
+                raise RuntimeError(
+                    "「댓글」을 눌러도 쓰기 상자가 뜨지 않았습니다 — 화면이 바뀌었을 수 있습니다"
+                ) from exc
+        if box.count() != 1:
+            raise RuntimeError(f"댓글 상자가 {box.count()}개 — 정확히 1개일 때만 씁니다")
+        if box.locator(LOGGED_IN_BOX).count() != 1:
+            raise RuntimeError(
+                "댓글 쓰기 상자에 로그인 표시가 없습니다 (로그인 쿠키는 있음)"
+                " — 이웃만 댓글을 받는 글이거나 화면이 바뀌었을 수 있습니다"
+            )
+        if box.locator(COMMENT_INPUT).count() != 1:
+            raise RuntimeError("댓글 입력칸을 찾지 못했습니다 — 댓글을 막은 글이거나 화면이 바뀌었을 수 있습니다")
+        return CommentsView(mine=any(item["mine"] for item in self._loaded_comments(box, expected)))
+
+    def _loaded_comments(self, box: Locator, expected: int) -> list[dict[str, Any]]:
+        deadline = time.monotonic() + BOX_TIMEOUT_MS / 1000
+        while True:
+            items: list[dict[str, Any]] = box.evaluate(COMMENTS_JS)
+            if items or expected == 0:
+                return items
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"댓글 {expected}개가 있다는데 목록이 뜨지 않았습니다 — 화면이 바뀌었을 수 있습니다")
+            time.sleep(POLL_SECONDS)
+
+    def post_comment(
+        self, text: str, *, shots_dir: Path, before_click: Callable[[], None], confirm: Confirm | None
+    ) -> Posted:
+        frame, log_no = self._current()
+        page = self._tab()
+        box = frame.locator(COMMENT_BOX.format(log_no=log_no))
+        field = box.locator(COMMENT_INPUT)
+        if box.count() != 1 or field.count() != 1:
+            raise RuntimeError(f"댓글 상자 {box.count()}개 · 입력칸 {field.count()}개 — 정확히 1개일 때만 씁니다")
+        field.scroll_into_view_if_needed()
+        self._pause()
+        field.focus()
+        field_id = field.get_attribute("id")
+        if not field_id or frame.evaluate(ACTIVE_ID_JS) != field_id:
+            raise RuntimeError("포커스가 댓글 입력칸이 아니라 치지 않았습니다")
+        config = self._settings.comment
+        for char in text:
+            page.keyboard.type(char)
+            time.sleep(self._rng.randint(config.typing_ms_min, config.typing_ms_max) / 1000)
+        time.sleep(1)
+        problems = self._before_submit(frame, box, field, field_id, text)
+        shots_dir.mkdir(parents=True, exist_ok=True)
+        box.locator(WRITE_WRAP).first.screenshot(path=shots_dir / "before-submit.png")
+        if problems:
+            raise RuntimeError("「등록」을 누르지 않았습니다 — " + " · ".join(problems))
+        if confirm is not None and not confirm(f"댓글 ({len(text)}자): {text}\n화면: {shots_dir}"):
+            return Posted(declined=True, liked=None)
+        self._pause()
+        before_click()
+        self._guarded(lambda: safe_submit_comment(box))
+        self._wait_posted(frame, text)
+        box.screenshot(path=shots_dir / "after-submit.png")
+        self._pause()
+        return Posted(declined=False, liked=self._like(frame, log_no, shots_dir))
+
+    def _before_submit(self, frame: Frame, box: Locator, field: Locator, field_id: str, text: str) -> list[str]:
+        problems = []
+        typed = " ".join(field.inner_text().split())
+        if typed != text:
+            problems.append(f"입력칸 글자가 댓글과 다릅니다 ({typed!r})")
+        counter = box.locator(COUNTER).first.inner_text().strip()
+        if counter != str(len(text)):
+            problems.append(f"글자 수 표시가 {counter} 라 댓글 길이 {len(text)} 와 다릅니다")
+        secret = box.locator(SECRET_CHECK)
+        if secret.count() != 1 or secret.is_checked():
+            problems.append("비밀댓글 체크가 1개가 아니거나 켜져 있습니다")
+        if frame.evaluate(ACTIVE_ID_JS) != field_id:
+            problems.append("포커스가 입력칸을 벗어났습니다")
+        if self._dialogs:
+            problems.append(f"확인창이 떴습니다: {self._dialogs}")
+        return problems
+
+    def _wait_posted(self, frame: Frame, text: str) -> None:
+        deadline = time.monotonic() + POSTED_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            if self._dialogs:
+                raise CommentStop(FailureKind.OTHER, f"「등록」 뒤 확인창이 떴습니다: {self._dialogs}")
+            if frame.locator(CAPTCHA_FRAME).is_visible():
+                raise CommentStop(FailureKind.AUTH, "「등록」 뒤 자동등록방지(캡차)가 떴습니다 — 사람이 확인하세요")
+            box = frame.locator(COMMENT_BOX.format(log_no=self._log_no))
+            if any(item["mine"] and item["contents"] == text for item in box.evaluate(COMMENTS_JS)):
+                return
+            time.sleep(POLL_SECONDS)
+        raise RuntimeError(
+            f"「등록」 뒤 {POSTED_TIMEOUT_SECONDS}초 안에 내 댓글이 보이지 않았습니다 — 등록됐을 수 있습니다"
+        )
+
+    def _like(self, frame: Frame, log_no: str, shots_dir: Path) -> bool:
+        area = frame.locator(LIKE_AREA.format(log_no=log_no))
+        area.scroll_into_view_if_needed()
+        self._pause()
+        self._guarded(lambda: safe_press_like(area))
+        deadline = time.monotonic() + LIKE_TIMEOUT_SECONDS
+        liked = False
+        while time.monotonic() < deadline and not liked:
+            time.sleep(POLL_SECONDS)
+            liked = like_state(area.locator(MY_LIKE)) == "on"
+        area.screenshot(path=shots_dir / "like.png")
+        return liked
+
+    def _like_view(self, frame: Frame, log_no: str) -> LikeView:
+        area = frame.locator(LIKE_AREA.format(log_no=log_no))
+        if area.count() == 0:
+            return "none" if frame.locator(COMMENT_BUTTON.format(log_no=log_no)).count() == 1 else "unknown"
+        button = area.locator(MY_LIKE)
+        return like_state(button) if button.count() == 1 else "unknown"
+
+    def _guarded(self, click: Callable[[], None]) -> None:
+        try:
+            click()
+        except PublishGuardError as exc:
+            raise CommentStop(FailureKind.AUTH, f"가드가 누르지 않았습니다 — {exc}") from exc
+
+    def _current(self) -> tuple[Frame, str]:
+        if self._frame is None or self._log_no is None:
+            raise RuntimeError("내부 불변조건 위반: 글을 열기 전에 댓글 상자를 찾음")
+        return self._frame, self._log_no
+
+    def _tab(self) -> Page:
+        if self._page is None or self._page.is_closed():
+            self._page = self._context.new_page()
+            self._page.on("dialog", self._on_dialog)
+        return self._page
+
+    def _on_dialog(self, dialog: Dialog) -> None:
+        self._dialogs.append(f"{dialog.type}: {dialog.message}")
+        dialog.dismiss()
+
+    def _pause(self) -> None:
+        time.sleep(self._rng.uniform(*PAUSE_SECONDS))
+
+    @staticmethod
+    def _not_blog(page: Page) -> str:
+        return (
+            f"블로그가 아닌 화면({page.url})으로 넘어가 멈췄습니다 — 로그인 · 보안 확인일 수 있습니다."
+            " 아무것도 누르지 않았습니다 → uv run blog chrome login"
+        )
+
+
+class PreviewDriver:
+    def __init__(self, reader: ChromeReader) -> None:
+        self._reader = reader
+
+    def latest_log_no(self, blog_id: str) -> str | None:
+        try:
+            refs = parse_rss(self._reader.rss(blog_id), blog_id)
+        except ExtractStop as exc:
+            raise CommentStop(FailureKind.OTHER, str(exc)) from exc
+        return refs[0].log_no if refs else None
+
+    def open_post(self, blog_id: str, log_no: str, *, shots_dir: Path) -> PostView:
+        try:
+            raw = self._reader.read(PostRef(blog_id=blog_id, log_no=log_no))
+        except ExtractStop as exc:
+            raise CommentStop(FailureKind.OTHER, str(exc)) from exc
+        title, body, readable = post_text(raw.data)
+        return PostView(title=title, body=body, readable=readable, like="off")
+
+    def dwell(self, seconds: float) -> None:
+        return None
+
+    def open_comments(self) -> CommentsView:
+        return CommentsView(mine=False)
+
+    def post_comment(
+        self, text: str, *, shots_dir: Path, before_click: Callable[[], None], confirm: Confirm | None
+    ) -> Posted:
+        raise RuntimeError("내부 불변조건 위반: 미리보기 드라이버로 댓글을 등록하려 함")
+
+
+@contextmanager
+def chrome_comment_driver(settings: Settings) -> Iterator[CommentDriver]:
+    with sync_playwright() as playwright, chrome.chrome_session(playwright, settings.browser) as browser:
+        yield ChromeCommentDriver(browser.contexts[0], settings, random.Random())
+
+
+@contextmanager
+def preview_driver(settings: Settings) -> Iterator[CommentDriver]:
+    with chrome_reader(settings) as reader:
+        yield PreviewDriver(reader)

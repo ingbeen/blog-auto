@@ -24,6 +24,13 @@ BUBBLE_GROUP = "propertyToolbar"
 BUBBLE_VALUE = "quotation_bubble"
 PUBLISH_LABEL = "발행"
 TAG_INPUT = "#tag-input"
+COMMENT_OPEN_PREFIX = "댓글"
+COMMENT_BOX_ID = re.compile(r"naverComment_\d+_\d+")
+COMMENT_SUBMIT = 'button.u_cbox_btn_upload[data-action="write#request"]'
+COMMENT_SUBMIT_LABEL = "등록"
+LIKE_AREA_ID = re.compile(r"area_sympathy\d+")
+MY_LIKE = ".my_reaction a.u_likeit_button._face"
+LikeState = Literal["on", "off", "unknown"]
 PUBLISH_LAYER_TIMEOUT_SECONDS = 10
 PUBLISH_LAYER_SETTLE_SECONDS = 0.5
 POLL_SECONDS = 0.25
@@ -85,6 +92,57 @@ def _publish_layer_settled(page: Page, buttons: Locator, timeout_seconds: float)
                 return True
         time.sleep(POLL_SECONDS)
     return False
+
+
+def safe_open_comment_box(button: Locator, rules: PublisherConfig) -> None:
+    _require_one(button, "「댓글」 버튼")
+    texts = _read_texts(button)
+    reason = blocked_reason(texts, rules)
+    if reason is not None:
+        raise PublishGuardError(f"「댓글」 버튼을 누르지 않았습니다 — {reason}")
+    if not texts[0].startswith(COMMENT_OPEN_PREFIX):
+        raise PublishGuardError(
+            f"버튼 글자가 「{COMMENT_OPEN_PREFIX}」로 시작하지 않아 누르지 않았습니다: {texts[0]!r}"
+        )
+    button.click()
+
+
+def safe_submit_comment(box: Locator) -> None:
+    _require_one(box, "댓글 상자")
+    box_id = box.get_attribute("id") or ""
+    if not COMMENT_BOX_ID.fullmatch(box_id):
+        raise PublishGuardError(f"id 가 「{box_id}」라 댓글 상자가 아니어서 「등록」을 누르지 않았습니다")
+    buttons = box.locator(COMMENT_SUBMIT).filter(visible=True)
+    _require_one(buttons, f"댓글 상자 안 보이는 「{COMMENT_SUBMIT_LABEL}」")
+    label = " ".join(buttons.inner_text().split())
+    if label != COMMENT_SUBMIT_LABEL:
+        raise PublishGuardError(f"「{COMMENT_SUBMIT_LABEL}」 자리의 버튼 글자가 「{label}」라 누르지 않았습니다")
+    buttons.click()
+
+
+def like_state(button: Locator) -> LikeState:
+    classes = (button.get_attribute("class") or "").split()
+    pressed = button.get_attribute("aria-pressed")
+    if "on" in classes and pressed == "true":
+        return "on"
+    if "off" in classes and pressed == "false":
+        return "off"
+    return "unknown"
+
+
+def safe_press_like(area: Locator) -> None:
+    _require_one(area, "공감 영역")
+    area_id = area.get_attribute("id") or ""
+    if not LIKE_AREA_ID.fullmatch(area_id):
+        raise PublishGuardError(f"id 가 「{area_id}」라 글의 공감 영역이 아니어서 누르지 않았습니다")
+    button = area.locator(MY_LIKE)
+    _require_one(button, "내 공감 버튼")
+    state = like_state(button)
+    if state != "off":
+        raise PublishGuardError(
+            f"이미 눌린 공감이거나 상태를 모르는 버튼({state})이라 누르지 않았습니다 — 누르면 취소된다"
+        )
+    button.click()
 
 
 def safe_toggle_ai_mark(image: Locator, rules: PublisherConfig) -> None:

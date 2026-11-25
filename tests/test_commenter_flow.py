@@ -1,0 +1,560 @@
+import contextlib
+import random
+import sqlite3
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel
+
+from blog_auto.agent.calls import AgentStepError
+from blog_auto.agent.failures import FailureKind
+from blog_auto.clock import KST
+from blog_auto.commenter.flow import (
+    CommentReport,
+    CommentStop,
+    CommentsView,
+    Confirm,
+    LikeView,
+    Posted,
+    PostView,
+    run_comments,
+)
+from blog_auto.config import Settings, StepConfig, load_settings
+from blog_auto.db import comments as comment_db
+from blog_auto.db.connection import connect
+from blog_auto.db.runs import start_run
+from blog_auto.models import CommentDraft
+from blog_auto.runlog import RunLog
+
+WriteConfig = Callable[[dict[str, str]], Path]
+NOW = datetime(2026, 11, 26, 0, 50, tzinfo=KST)
+BODY = "창가 쪽 개별룸으로 안내해 주셔서 유모차도 방 안에 둘 수 있었어요. " * 20
+
+
+def _line(blog_id: str, log_no: str | None = None) -> str:
+    return f"https://blog.naver.com/{blog_id}" + ("" if log_no is None else f"/{log_no}")
+
+
+@dataclass
+class FakePost:
+    readable: bool = True
+    like: LikeView = "off"
+    comment_box_found: bool = True
+    mine: bool = False
+    stop_on_open: bool = False
+    fail_on_open: bool = False
+    stop_after_click: bool = False
+    fail_after_click: bool = False
+    interrupt_after_click: bool = False
+    break_list_before_click: bool = False
+
+
+@dataclass
+class FakeDriver:
+    posts: dict[tuple[str, str], FakePost] = field(default_factory=dict)
+    latest: dict[str, str] = field(default_factory=dict)
+    opened: list[tuple[str, str]] = field(default_factory=list)
+    dwelled: list[float] = field(default_factory=list)
+    posted: list[str] = field(default_factory=list)
+    current: FakePost = field(default_factory=FakePost)
+    targets: Path | None = None
+
+    def latest_log_no(self, blog_id: str) -> str | None:
+        return self.latest.get(blog_id)
+
+    def open_post(self, blog_id: str, log_no: str, *, shots_dir: Path) -> PostView:
+        self.opened.append((blog_id, log_no))
+        self.current = self.posts.get((blog_id, log_no), FakePost())
+        if self.current.stop_on_open:
+            raise CommentStop(FailureKind.AUTH, "로그인 화면으로 넘어갔습니다")
+        if self.current.fail_on_open:
+            raise RuntimeError("화면이 바뀌었습니다")
+        return PostView(title=f"{blog_id} 글", body=BODY, readable=self.current.readable, like=self.current.like)
+
+    def dwell(self, seconds: float) -> None:
+        self.dwelled.append(seconds)
+
+    def open_comments(self) -> CommentsView:
+        if not self.current.comment_box_found:
+            raise RuntimeError("댓글 쓰기 칸을 찾지 못했습니다")
+        return CommentsView(mine=self.current.mine)
+
+    def post_comment(
+        self, text: str, *, shots_dir: Path, before_click: Callable[[], None], confirm: Confirm | None
+    ) -> Posted:
+        if confirm is not None and not confirm(text):
+            return Posted(declined=True, liked=None)
+        if self.current.break_list_before_click and self.targets is not None:
+            self.targets.write_bytes(self.targets.read_bytes() + b"\xff\xfe\n")
+        before_click()
+        self.posted.append(text)
+        if self.current.stop_after_click:
+            raise CommentStop(FailureKind.AUTH, "캡차가 떴습니다")
+        if self.current.interrupt_after_click:
+            raise KeyboardInterrupt
+        if self.current.fail_after_click:
+            raise RuntimeError("「등록」 뒤 내 댓글이 보이지 않았습니다 — 등록됐을 수 있습니다")
+        return Posted(declined=False, liked=True)
+
+
+def _good(number: int) -> str:
+    return (
+        f"{number}번째로 읽은 글인데 창가 룸이라니 아기 동반으로 가기 편하겠어요."
+        " 방 번호만 알려 주면 된다는 점도 센스 있네요."
+    )
+
+
+@dataclass
+class FakeCaller:
+    answers: list[CommentDraft | AgentStepError] = field(default_factory=list)
+    prompts: list[str] = field(default_factory=list)
+
+    def call[T: BaseModel](
+        self,
+        step_name: str,
+        step: StepConfig,
+        prompt: str,
+        output_model: type[T],
+        *,
+        raw_dir: Path,
+        post_id: int | None = None,
+    ) -> tuple[T, str]:
+        self.prompts.append(prompt)
+        answer = (
+            self.answers.pop(0) if self.answers else CommentDraft(comment=_good(len(self.prompts)), skip_reason=None)
+        )
+        if isinstance(answer, AgentStepError):
+            raise answer
+        assert isinstance(answer, output_model)
+        return answer, "session"
+
+
+@dataclass
+class World:
+    settings: Settings
+    connection: sqlite3.Connection
+    run_log: RunLog
+    run_id: int
+    targets: Path
+    driver: FakeDriver = field(default_factory=FakeDriver)
+    caller: FakeCaller = field(default_factory=FakeCaller)
+    slept: list[float] = field(default_factory=list)
+
+    def write_targets(self, *lines: str) -> None:
+        self.driver.targets = self.targets
+        self.targets.write_text("# 목록\n" + "".join(f"{line}\n" for line in lines), encoding="utf-8")
+
+    def remaining(self) -> list[str]:
+        return [line for line in self.targets.read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
+
+    def run(self, *, dry_run: bool = False, confirm: Confirm | None = None) -> CommentReport:
+        return run_comments(
+            self.settings,
+            self.connection,
+            run_id=self.run_id,
+            run_log=self.run_log,
+            caller=self.caller,
+            driver_factory=lambda _settings: contextlib.nullcontext(self.driver),
+            dry_run=dry_run,
+            confirm=confirm,
+            now=lambda: NOW,
+            rng=random.Random(7),
+            sleep=self.slept.append,
+        )
+
+    def rows(self) -> list[tuple[str, str | None, str | None, str | None]]:
+        rows = self.connection.execute("SELECT BLOG_ID, LOG_NO, RESULT, CLICKED_AT FROM comments ORDER BY ID")
+        return [tuple(row) for row in rows]
+
+
+@contextlib.contextmanager
+def _world(write_config: WriteConfig, tmp_path: Path, **config: str) -> Iterator[World]:
+    targets = tmp_path / "targets.txt"
+    replacements = {'targets_file = "data/comment_targets.txt"': f'targets_file = "{targets}"'}
+    replacements |= {f"{key} = {default}": f"{key} = {value}" for key, (default, value) in _defaults(config).items()}
+    settings = load_settings(write_config(replacements), tmp_path / ".env")
+    connection = connect(tmp_path / "blog.db")
+    run_id = start_run(connection, run_key="r1", command="COMMENT", trigger_type="MANUAL", started_at=NOW.isoformat())
+    run_log = RunLog(tmp_path / "runs", "r1", known_secrets=(), now=lambda: NOW)
+    try:
+        yield World(settings, connection, run_log, run_id, targets)
+    finally:
+        connection.close()
+
+
+def _defaults(config: dict[str, str]) -> dict[str, tuple[str, str]]:
+    defaults = {"daily_limit": "10", "max_visits": "20"}
+    return {key: (defaults[key], value) for key, value in config.items()}
+
+
+@pytest.fixture
+def world(write_config: WriteConfig, tmp_path: Path) -> Iterator[World]:
+    with _world(write_config, tmp_path) as opened:
+        yield opened
+
+
+def test_commented_post_is_recorded_liked_and_its_line_removed(world: World) -> None:
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["COMMENTED", "COMMENTED"]
+    assert all(outcome.liked for outcome in report.outcomes)
+    assert [(blog, log, result) for blog, log, result, _ in world.rows()] == [
+        ("a_blog", "1", "COMMENTED"),
+        ("b_blog", "2", "COMMENTED"),
+    ]
+    assert all(clicked is not None for *_, clicked in world.rows())
+    assert world.remaining() == []
+
+
+def test_other_lines_of_a_blog_just_commented_are_removed_without_a_visit(world: World) -> None:
+    world.write_targets(_line("same", "1"), _line("other", "5"), _line("same", "2"), _line("same"))
+
+    world.run()
+
+    assert world.driver.opened == [("same", "1"), ("other", "5")]
+    assert world.remaining() == []
+
+
+def test_a_skipped_post_lets_the_next_line_of_the_same_blog_be_tried(world: World) -> None:
+    world.driver.posts[("same", "1")] = FakePost(like="on")
+    world.write_targets(_line("same", "1"), _line("same", "2"))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["SKIPPED", "COMMENTED"]
+    assert world.driver.opened == [("same", "1"), ("same", "2")]
+
+
+@pytest.mark.parametrize(
+    ("post", "reason"),
+    [
+        (FakePost(like="none"), "공감"),
+        (FakePost(like="on"), "이미 공감"),
+        (FakePost(mine=True), "이미 내 댓글"),
+    ],
+    ids=["no_like_button", "already_liked", "mine_already"],
+)
+def test_posts_that_cannot_take_a_comment_are_skipped_and_removed_without_posting(
+    world: World, post: FakePost, reason: str
+) -> None:
+    world.driver.posts[("a_blog", "1")] = post
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "SKIPPED"
+    assert reason in (report.outcomes[0].reason or "")
+    assert world.driver.posted == []
+    assert world.remaining() == []
+
+
+@pytest.mark.parametrize(
+    "post",
+    [FakePost(readable=False), FakePost(like="unknown"), FakePost(comment_box_found=False)],
+    ids=["unreadable_body", "unknown_like_state", "comment_box_not_found"],
+)
+def test_unclear_page_states_fail_so_two_in_a_row_stop_the_run(world: World, post: FakePost) -> None:
+    for blog_id in ("a_blog", "b_blog"):
+        world.driver.posts[(blog_id, "1")] = post
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "1"), _line("c_blog", "1"))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "FAILED"]
+    assert world.driver.posted == []
+    assert world.remaining() == [_line("c_blog", "1")]
+
+
+def test_failure_after_clicking_still_counts_the_blog_as_commented(world: World) -> None:
+    world.driver.posts[("same", "1")] = FakePost(fail_after_click=True)
+    world.write_targets(_line("same", "1"), _line("same", "2"), _line("other", "3"))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "COMMENTED"]
+    assert world.driver.opened == [("same", "1"), ("other", "3")]
+    assert world.remaining() == []
+
+
+def test_stop_after_clicking_removes_every_line_of_that_blog(world: World) -> None:
+    world.driver.posts[("same", "1")] = FakePost(stop_after_click=True)
+    world.write_targets(_line("same", "1"), _line("same", "2"), _line("other", "3"))
+
+    world.run()
+
+    assert world.remaining() == [_line("other", "3")]
+
+
+def test_comment_posted_in_this_run_reaches_the_next_prompt_once(world: World) -> None:
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    world.run()
+
+    assert world.caller.prompts[1].count(_good(1)) == 1
+
+
+def test_unreadable_list_file_stops_without_crashing(world: World) -> None:
+    world.targets.write_bytes(b"https://blog.naver.com/a_blog/1\n\xff\xfe broken\n")
+
+    report = world.run()
+
+    assert report.stopped is not None and "읽지 못했습니다" in report.stopped
+    assert world.driver.opened == []
+
+
+def test_post_without_a_like_button_costs_no_ai_call(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(like="none")
+    world.write_targets(_line("a_blog", "1"))
+
+    world.run()
+
+    assert world.caller.prompts == []
+
+
+def test_post_already_clicked_in_the_records_is_skipped_without_opening(world: World) -> None:
+    earlier = comment_db.start_comment(
+        world.connection, run_id=world.run_id, target_line="x", blog_id="a_blog", log_no="1", started_at="t"
+    )
+    comment_db.mark_clicked(world.connection, earlier, clicked_at="2026-11-20T01:00:00+09:00", comment="앞 댓글")
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "SKIPPED"
+    assert world.driver.opened == []
+    assert world.remaining() == []
+
+
+def test_blog_address_is_commented_on_its_latest_post(world: World) -> None:
+    world.driver.latest["a_blog"] = "77"
+    world.write_targets(_line("a_blog"))
+
+    report = world.run()
+
+    assert world.driver.opened == [("a_blog", "77")]
+    assert (report.outcomes[0].log_no, report.outcomes[0].result) == ("77", "COMMENTED")
+
+
+def test_blog_without_a_findable_latest_post_is_skipped(world: World) -> None:
+    world.write_targets(_line("a_blog"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "SKIPPED"
+    assert world.remaining() == []
+
+
+def test_daily_limit_counts_todays_clicks_and_leaves_the_rest_of_the_list(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    with _world(write_config, tmp_path, daily_limit="2") as world:
+        earlier = comment_db.start_comment(
+            world.connection, run_id=world.run_id, target_line="x", blog_id="z", log_no="9", started_at="t"
+        )
+        comment_db.mark_clicked(world.connection, earlier, clicked_at="2026-11-26T00:10:00+09:00", comment="오늘 앞")
+        world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"), _line("c_blog", "3"))
+
+        report = world.run()
+
+        assert [outcome.blog_id for outcome in report.outcomes] == ["a_blog"]
+        assert report.stop_kind is FailureKind.LIMIT
+        assert world.remaining() == [_line("b_blog", "2"), _line("c_blog", "3")]
+
+
+def test_daily_limit_zero_comments_on_nothing(write_config: WriteConfig, tmp_path: Path) -> None:
+    with _world(write_config, tmp_path, daily_limit="0") as world:
+        world.write_targets(_line("a_blog", "1"))
+
+        report = world.run()
+
+        assert (report.outcomes, world.driver.opened) == ([], [])
+        assert world.remaining() == [_line("a_blog", "1")]
+
+
+def test_visit_cap_stops_the_run_and_keeps_the_rest(write_config: WriteConfig, tmp_path: Path) -> None:
+    with _world(write_config, tmp_path, max_visits="2") as world:
+        for blog_id in ("a_blog", "b_blog"):
+            world.driver.posts[(blog_id, "1")] = FakePost(like="on")
+        world.write_targets(_line("a_blog", "1"), _line("b_blog", "1"), _line("c_blog", "1"))
+
+        report = world.run()
+
+        assert len(world.driver.opened) == 2
+        assert report.stopped is not None
+        assert world.remaining() == [_line("c_blog", "1")]
+
+
+def test_stop_before_clicking_keeps_the_current_and_later_lines(world: World) -> None:
+    world.driver.posts[("b_blog", "2")] = FakePost(stop_on_open=True)
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"), _line("c_blog", "3"))
+
+    report = world.run()
+
+    assert report.stop_kind is FailureKind.AUTH
+    assert world.remaining() == [_line("b_blog", "2"), _line("c_blog", "3")]
+    assert ("c_blog", "3") not in world.driver.opened
+
+
+def test_stop_after_clicking_removes_the_current_line_and_keeps_the_click_record(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(stop_after_click=True)
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    report = world.run()
+
+    assert report.stop_kind is FailureKind.AUTH
+    assert world.remaining() == [_line("b_blog", "2")]
+    assert comment_db.clicked_before(world.connection, "a_blog", "1")
+
+
+def test_two_unknown_failures_in_a_row_stop_the_run_before_the_list_is_emptied(world: World) -> None:
+    for blog_id in ("a_blog", "b_blog"):
+        world.driver.posts[(blog_id, "1")] = FakePost(fail_on_open=True)
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "1"), _line("c_blog", "1"))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "FAILED"]
+    assert report.stopped is not None
+    assert world.remaining() == [_line("c_blog", "1")]
+
+
+def test_a_failure_followed_by_a_success_does_not_stop_the_run(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(fail_on_open=True)
+    world.driver.posts[("c_blog", "1")] = FakePost(fail_on_open=True)
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "1"), _line("c_blog", "1"), _line("d_blog", "1"))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "COMMENTED", "FAILED", "COMMENTED"]
+
+
+def test_ai_skip_removes_the_line_without_posting(world: World) -> None:
+    world.caller.answers = [CommentDraft(comment=None, skip_reason="heavy")]
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "SKIPPED"
+    assert world.driver.posted == []
+    assert world.remaining() == []
+
+
+def test_usage_limit_from_the_ai_stops_the_run_and_keeps_the_line(world: World) -> None:
+    world.caller.answers = [AgentStepError("COMMENT", FailureKind.LIMIT, "여유 있는 계정이 없습니다")]
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    report = world.run()
+
+    assert report.stop_kind is FailureKind.LIMIT
+    assert world.remaining() == [_line("a_blog", "1"), _line("b_blog", "2")]
+
+
+def test_declined_comment_keeps_its_line_and_is_not_counted(world: World) -> None:
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run(confirm=lambda _summary: False)
+
+    assert report.outcomes[0].result == "DECLINED"
+    assert world.remaining() == [_line("a_blog", "1")]
+    assert comment_db.count_clicks_since(world.connection, "2026-11-26T00:00:00+09:00") == 0
+
+
+def test_dry_run_drafts_without_posting_recording_or_touching_the_list(world: World) -> None:
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    report = world.run(dry_run=True)
+
+    assert [outcome.result for outcome in report.outcomes] == ["DRAFTED", "DRAFTED"]
+    assert all(outcome.comment for outcome in report.outcomes)
+    assert (world.driver.posted, world.driver.dwelled, world.rows()) == ([], [], [])
+    assert world.remaining() == [_line("a_blog", "1"), _line("b_blog", "2")]
+
+
+def test_dry_run_passes_its_own_earlier_drafts_as_recent_comments(world: World) -> None:
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    world.run(dry_run=True)
+
+    assert _good(1) in world.caller.prompts[1]
+
+
+def test_recent_clicked_comments_reach_the_prompt(world: World) -> None:
+    earlier = comment_db.start_comment(
+        world.connection, run_id=world.run_id, target_line="x", blog_id="z", log_no="9", started_at="t"
+    )
+    comment_db.mark_clicked(world.connection, earlier, clicked_at="2026-11-20T01:00:00+09:00", comment="지난번 댓글")
+    world.write_targets(_line("a_blog", "1"))
+
+    world.run()
+
+    assert "- 지난번 댓글" in world.caller.prompts[0]
+
+
+def test_pauses_fall_between_visits_and_reading_time_stays_in_range(world: World) -> None:
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"), _line("c_blog", "3"))
+    config = world.settings.comment
+
+    world.run()
+
+    assert len(world.slept) == 2
+    assert all(config.gap_seconds_min <= seconds <= config.gap_seconds_max for seconds in world.slept)
+    assert len(world.driver.dwelled) == 3
+    assert all(config.read_seconds_min <= seconds <= config.read_seconds_max for seconds in world.driver.dwelled)
+
+
+def test_missing_list_file_does_nothing(world: World) -> None:
+    report = world.run()
+
+    assert (report.list_missing, report.outcomes, world.driver.opened) == (True, [], [])
+
+
+def test_lines_of_the_blog_are_gone_before_the_click_so_an_interrupted_run_cannot_comment_twice(
+    world: World,
+) -> None:
+    world.driver.posts[("same", "1")] = FakePost(interrupt_after_click=True)
+    world.write_targets(_line("same", "1"), _line("same", "2"), _line("other", "3"))
+
+    with pytest.raises(KeyboardInterrupt):
+        world.run()
+
+    assert world.remaining() == [_line("other", "3")]
+    assert comment_db.clicked_before(world.connection, "same", "1")
+
+
+def test_list_that_breaks_mid_run_stops_before_clicking(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(break_list_before_click=True)
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["STOPPED"]
+    assert report.stopped is not None and "누르지 않았습니다" in report.stopped
+    assert world.driver.posted == []
+    assert not comment_db.clicked_before(world.connection, "a_blog", "1")
+
+
+def test_comment_posted_before_a_stop_still_appears_in_the_report(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(stop_after_click=True)
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert [(outcome.result, outcome.clicked) for outcome in report.outcomes] == [("STOPPED", True)]
+    assert report.outcomes[0].comment == _good(1)
+
+
+def test_empty_list_does_not_read_the_banned_expression_rules(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken_rules() -> None:
+        raise ValueError("금지 표현 파일을 읽지 못했습니다")
+
+    monkeypatch.setattr("blog_auto.commenter.flow.load_comment_rules", broken_rules)
+    world.write_targets()
+
+    report = world.run()
+
+    assert (report.stopped, report.remaining) == (None, 0)
