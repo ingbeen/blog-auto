@@ -1,9 +1,53 @@
 # 실행 명령어
 
-> 실행 명령어는 이 파일에만 둔다 — README · CLAUDE.md 는 이 파일을 가리킨다. 평상시 반복해서 쓰는 명령만 싣고, 처음 한 번 하는 준비는 `docs/SETUP.md` 에 둔다.
+> 실행 명령어는 이 파일에만 둔다 — README · CLAUDE.md 는 이 파일을 가리킨다. 「사람이 하는 것」은 사람이 직접 하는 일, 「Claude 가 돌리는 것」은 말로 부탁하면 Claude 가 골라 돌리는 명령이다. 새 PC · 계정 추가 · 키 만료 때 할 것은 `docs/SETUP.md` 에 둔다.
 > 명령과 한 줄 주석만 둔다. 옵션 전체는 `uv run blog <명령> --help`, 동작은 `docs/DESIGN.md` §8.
 
-## 글 쓰기 · 임시저장
+## 사람이 하는 것
+
+### 설정 바꾸기 — `config/config.toml` 한 줄
+
+말로 부탁해도 된다. 설정은 실행이 시작할 때 읽는다 — 이미 돌고 있는 실행에는 반영되지 않는다.
+
+| 하고 싶은 것 | 고칠 곳 | 반영 |
+| --- | --- | --- |
+| 예약 시각 | `[run] schedule_time` | `uv run blog schedule install` 로 다시 등록한다(plist 를 보이고 y 를 받는다). 안 하면 `blog schedule status` 가 「설정과 다릅니다」 |
+| 하루 편수 | `[run] daily_drafts` | 다음 예약 실행부터. 0 이면 예약 실행이 시작하지 않고 그 까닭을 알린다 |
+| 계정 우선순위 | `[agent] accounts` 의 순서 | 다음 실행부터 — 앞 계정부터 여유 기준 안인지 본다 |
+| 계정 쉬게 하기 · 다시 쓰기 | `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |
+| 계정 추가 · 토큰 만료 | `docs/SETUP.md` §3 대로 토큰을 저장한 뒤 `[agent] accounts` 에 넣기 | 다음 실행부터 |
+| 계정 지우기 | 아래 「계정 지우기」 | 순서를 거꾸로 하면 `blog run` 이 시작을 거부한다 |
+
+### 계정 지우기
+
+1. `config/config.toml` 의 `[agent] accounts` 에서 그 이름을 뺀다 — 목록에 남은 이름의 토큰이 없으면 `blog run` 이 시작을 거부한다
+2. 아래를 차례로 친다
+
+```bash
+uv run blog account list                     # 「지금 계정」이 지울 계정이면 다음 줄을 먼저
+uv run blog account use <남길 계정 이름>       # 지금 계정(doctor · usage 가 쓰는 계정)을 다른 계정으로
+rm ~/.blog-auto/keys/claude/<지울 계정 이름>   # 토큰 파일 삭제
+```
+
+### 알림이 시킬 때
+
+```bash
+uv run blog chrome login       # 「blog chrome login 으로 다시 로그인하세요」 — 「로그인 상태 유지」로 로그인한 뒤 ⌘Q, 그다음 Claude 에게 다시 저장을 부탁한다
+```
+
+### 확인
+
+```bash
+uv run blog schedule status    # 예약 시각 · 등록 상태 · 마지막 종료 코드
+uv run blog account list       # 우선순위 · 쉬는 계정 · 지금 계정 — 우선순위의 계정이 blog run 시작을 막으면 [문제] 와 종료 코드 1
+uv run blog usage --all        # 계정마다 5시간 · 7일 사용률 · 다시 차는 시각 (계정마다 짧은 호출 1번)
+```
+
+## Claude 가 돌리는 것
+
+말로 부탁하면 Claude 가 여기서 골라 돌린다.
+
+### 글 쓰기 · 임시저장
 
 ```bash
 uv run blog run --count 1 --trigger manual                      # 수집 → 선정 → 작성 → 임시저장 → 텔레그램 요약 (수동 실행)
@@ -14,48 +58,36 @@ uv run blog rewrite --post-dir runs/<실행 키>/<글 폴더> --keep-draft   # �
 uv run blog save --post-dir runs/<실행 키>/<글 폴더> --confirm    # post.json 을 고친 뒤 다시 임시저장 — 누르기 직전 y 를 받는다
 ```
 
-## 로그인
-
-```bash
-uv run blog chrome login       # 전용 크롬으로 네이버 로그인(「로그인 상태 유지」) — 끝나면 ⌘Q
-```
-
-## 점검
+### 점검
 
 ```bash
 uv run blog doctor             # 환경 점검 — Claude 인증 · 격리는 짧은 실제 호출 1번
-uv run blog schedule status    # 예약 실행 상태 · 마지막 종료 코드
 uv run blog notify test        # 텔레그램 시험 한 통 — 지금 무음인지도 보여 준다
 uv run blog trends             # 최근 7일 후보 (--topic policy · economy · finance)
 ```
 
-## 사용 한도 · 계정
+### 사용 한도 · 계정
 
 ```bash
 uv run blog usage                   # 지금 계정의 5시간 · 7일 사용률 · 다시 차는 시각 (짧은 호출 1번)
-uv run blog usage --all             # 저장된 계정마다
-uv run blog account list            # 저장된 계정 (* 지금 계정)
-uv run blog account use <계정 이름>  # 지금 계정(doctor · usage)을 바꾸고 사용률을 잰다 — 실행은 [agent] accounts 순서로 고름, 계정 추가는 docs/SETUP.md §3
+uv run blog account use <계정 이름>  # 지금 계정(doctor · usage)을 바꾸고 사용률을 잰다 — 실행은 [agent] accounts 순서로 고름
 ```
 
-## 예약 실행
+### 예약 실행
 
 ```bash
 uv run blog schedule install   # plist 를 보이고 y 를 받아야 등록 — 시각은 설정 [run] schedule_time
 uv run blog schedule remove    # 해제 — bootout · disable · plist 삭제
 ```
 
-## 가끔
+### 가끔
 
 ```bash
-uv run blog collect                                         # 수집만
-uv run blog db backup                                       # DB 백업 — blog run 도 주 1회 한다
-uv run blog style extract --name <팩> --blog-id <ID> --count 30   # 남의 글 추출 (로그인 없는 임시 프로필)
-uv run blog style analyze --name <팩>                       # 추출한 샘플 수치 → profile.json
-uv run blog style stickers --name <팩>                      # 매핑한 스티커가 내 패널에 있는지
+uv run blog collect            # 수집만
+uv run blog db backup          # DB 백업 — blog run 도 주 1회 한다
 ```
 
-## 개발
+### 개발
 
 ```bash
 scripts/check.sh               # 전체 검사 — 단계를 마치기 전에 통과해야 한다

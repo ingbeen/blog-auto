@@ -14,7 +14,7 @@ from rich.table import Column, Table
 from rich.text import Text
 
 from blog_auto import doctor as doctor_checks
-from blog_auto.agent.accounts import AccountError, active_account, list_accounts, use_account
+from blog_auto.agent.accounts import AccountError, account_overview, active_account, list_accounts, use_account
 from blog_auto.agent.billing_guard import BillingGuardError
 from blog_auto.agent.isolation import probe_isolation
 from blog_auto.browser import chrome
@@ -141,18 +141,27 @@ def usage(
 
 @account_app.command("list")
 def account_list() -> None:
-    """저장된 계정 — 지금 쓰는 계정에 * 표시."""
+    """우선순위(설정의 agent.accounts) · 쉬는 계정 · 지금 계정 — 우선순위에 문제가 있으면 종료 코드 1."""
     console = Console()
     with _exit_on(console, ConfigError):
         settings = load_settings()
     token_file = settings.agent.token_file
-    accounts = list_accounts(token_file)
-    for account in accounts:
-        console.print(Text(f"{'*' if account.active else ' '} {account.name}"))
-    if not accounts:
-        console.print("저장된 계정이 없습니다 → docs/SETUP.md §3")
-    if active_account(token_file) is None and token_file.exists():
+    overview = account_overview(token_file, settings.agent.accounts)
+    if overview.order:
+        console.print(Text("우선순위 (설정 [agent] accounts)"))
+        for number, account in enumerate(overview.order, 1):
+            problem = "" if account.problem is None else f"  [문제] {account.problem}"
+            console.print(Text(f"  {number}. {account.name}{problem}"))
+        console.print(Text(f"쉬는 계정 (토큰은 있고 우선순위에 없음): {', '.join(overview.resting) or '없음'}"))
+    else:
+        console.print(Text("우선순위 (설정 [agent] accounts): 비어 있음 — 실행은 지금 계정 하나로 한다"))
+        console.print(Text(f"저장된 계정: {', '.join(overview.resting) or '없음 → docs/SETUP.md §3'}"))
+    console.print(Text(f"지금 계정 (doctor · usage): {overview.active or '없음'}"))
+    if overview.active is None and token_file.exists():
         console.print(Text(f"[주의] 키 파일이 계정 링크가 아닙니다: {token_file} → docs/SETUP.md §3"))
+    if any(account.problem is not None for account in overview.order):
+        console.print(Text("이대로면 blog run 이 시작을 거부합니다 → 위 [문제] 를 고치세요"))
+        raise typer.Exit(code=1)
 
 
 @account_app.command("use")
@@ -199,7 +208,7 @@ def login() -> None:
         chrome.open_for_login(load_settings().browser)
     console.print(
         "전용 프로필로 크롬을 열었습니다 → 네이버에 로그인(「로그인 상태 유지」 선택)한 뒤 ⌘Q 로 크롬을 종료하세요. "
-        "창만 닫으면 크롬이 남아 임시저장 · PoC 가 크롬을 띄우지 못합니다"
+        "창만 닫으면 크롬이 남아 임시저장 · 스티커 확인이 크롬을 띄우지 못합니다"
     )
 
 

@@ -51,8 +51,9 @@ def account_token(token_file: Path, name: str) -> Path:
     if not path.is_file():
         saved = ", ".join(account.name for account in list_accounts(token_file)) or "없음"
         raise AccountError(
-            f"저장된 계정이 아닙니다: {name} (저장된 계정: {saved}) → scripts/save-claude-token.sh {name} 로 먼저 "
-            "토큰을 저장하세요 (docs/SETUP.md §3)"
+            f"저장된 계정이 아닙니다: {name} (저장된 계정: {saved}) → 새 계정이면 "
+            f"scripts/save-claude-token.sh {name} 로 토큰을 저장하고, 지운 계정이면 config/config.toml 의 "
+            "[agent] accounts 에서 빼세요 (docs/SETUP.md §3)"
         )
     info = path.stat()
     if info.st_size == 0:
@@ -67,6 +68,35 @@ def account_token(token_file: Path, name: str) -> Path:
 
 def account_tokens(token_file: Path, names: Sequence[str]) -> list[tuple[str, Path]]:
     return [(name, account_token(token_file, name)) for name in names]
+
+
+@dataclass(frozen=True)
+class OrderedAccount:
+    name: str
+    problem: str | None
+
+
+@dataclass(frozen=True)
+class AccountOverview:
+    order: tuple[OrderedAccount, ...]
+    resting: tuple[str, ...]
+    active: str | None
+
+
+def account_overview(token_file: Path, order: Sequence[str]) -> AccountOverview:
+    return AccountOverview(
+        order=tuple(OrderedAccount(name, _token_problem(token_file, name)) for name in order),
+        resting=tuple(account.name for account in list_accounts(token_file) if account.name not in order),
+        active=active_account(token_file),
+    )
+
+
+def _token_problem(token_file: Path, name: str) -> str | None:
+    try:
+        account_token(token_file, name)
+    except AccountError as exc:
+        return str(exc)
+    return None
 
 
 def use_account(token_file: Path, name: str) -> Path:

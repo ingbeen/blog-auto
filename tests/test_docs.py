@@ -21,6 +21,7 @@ DESIGN_HEADING = re.compile(r"^#{2,3} (\d+(?:\.\d+)?)\.? ", re.M)
 SECTION_IN_DESIGN = re.compile(r"(SETUP(?:\.md)?`?\s*)?§\s*(\d+(?:\.\d+)?)")
 DESIGN_POINTER = re.compile(r"DESIGN(?:\.md)?`?\s*§\s*(\d+(?:\.\d+)?)")
 OLD_NUMBER = re.compile(r"\b(?:D\d{2,3}|P\d{1,2})\b")
+DECISION_DATE = re.compile(r"\d{4}-\d{2}-\d{2} 확정")
 REPO_TEXTS = [
     *DOCS_WITH_LINKS,
     REPO_ROOT / ".gitignore",
@@ -87,6 +88,16 @@ def test_no_decision_or_poc_numbers_are_left_in_the_repo() -> None:
         (path.relative_to(REPO_ROOT).as_posix(), number)
         for path in REPO_TEXTS
         for number in OLD_NUMBER.findall(path.read_text(encoding="utf-8"))
+    ]
+
+    assert found == []
+
+
+def test_no_decision_dates_are_left_in_the_repo() -> None:
+    found = [
+        (path.relative_to(REPO_ROOT).as_posix(), date)
+        for path in REPO_TEXTS
+        for date in DECISION_DATE.findall(path.read_text(encoding="utf-8"))
     ]
 
     assert found == []

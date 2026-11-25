@@ -520,3 +520,48 @@ def test_usage_without_rates_fails_with_the_problem(
 
     assert result.exit_code == 1
     assert "[문제] 키 파일이 비어 있습니다" in result.output
+
+
+def _with_priority(loaded: Settings, *order: str) -> Settings:
+    return loaded.model_copy(update={"agent": loaded.agent.model_copy(update={"accounts": list(order)})})
+
+
+def test_account_list_shows_priority_resting_and_current_account(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loaded = _with_priority(_accounts_settings(write_config, tmp_path, "main", "sub", "rest"), "sub", "main")
+    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
+
+    result = runner.invoke(cli.app, ["account", "list"], env={"COLUMNS": "400"})
+
+    assert result.exit_code == 0, result.output
+    assert "  1. sub\n  2. main\n" in result.output
+    assert "쉬는 계정 (토큰은 있고 우선순위에 없음): rest" in result.output
+    assert "지금 계정 (doctor · usage): main" in result.output
+
+
+def test_account_list_exits_one_when_an_account_in_the_priority_would_stop_the_run(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loaded = _with_priority(_accounts_settings(write_config, tmp_path, "main"), "main", "gone")
+    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
+
+    result = runner.invoke(cli.app, ["account", "list"], env={"COLUMNS": "400"})
+
+    assert result.exit_code == 1
+    assert "  2. gone  [문제] 저장된 계정이 아닙니다: gone" in result.output
+    assert "blog run 이 시작을 거부합니다" in result.output
+
+
+def test_account_list_with_an_empty_priority_says_runs_use_the_current_account(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loaded = _accounts_settings(write_config, tmp_path, "main", "sub")
+    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
+
+    result = runner.invoke(cli.app, ["account", "list"], env={"COLUMNS": "400"})
+
+    assert result.exit_code == 0, result.output
+    assert "우선순위 (설정 [agent] accounts): 비어 있음 — 실행은 지금 계정 하나로 한다" in result.output
+    assert "저장된 계정: main, sub" in result.output
+    assert "지금 계정 (doctor · usage): main" in result.output
