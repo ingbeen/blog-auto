@@ -4,9 +4,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from playwright.sync_api import Page
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import PROFILE_LOCK_NAME, ChromeError
@@ -26,6 +27,9 @@ from blog_auto.publisher.save import (
     SaveStop,
     SaveTarget,
     TargetError,
+    check_still_writing,
+    entry_near,
+    list_entries,
     load_target,
     resume_note,
     save_posts,
@@ -530,3 +534,85 @@ def test_broken_post_json_is_refused(settings: Settings, db: sqlite3.Connection,
 
     with pytest.raises(TargetError, match="글 패키지 모양"):
         load_target(post_dir, runs_dir=settings.paths.runs_dir, connection=db)
+
+
+@dataclass
+class AddressPage:
+    url: str
+
+
+def test_still_on_the_editor_after_save_passes_even_with_a_category_number() -> None:
+    page = AddressPage("https://blog.naver.com/myblog/postwrite?categoryNo=8")
+
+    check_still_writing(cast(Page, page), "myblog")
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://blog.naver.com/myblog/224000000001", "https://blog.naver.com/other/postwrite"],
+    ids=["published_post", "another_blog_editor"],
+)
+def test_leaving_the_editor_after_save_stops_everything_as_possibly_published(url: str) -> None:
+    with pytest.raises(SaveStop, match="발행됐을 수 있습니다") as caught:
+        check_still_writing(cast(Page, AddressPage(url)), "myblog")
+
+    assert caught.value.kind is FailureKind.AUTH
+    assert caught.value.input_started
+
+
+@pytest.mark.parametrize(
+    ("stamp", "near"),
+    [
+        ("2026.11.25 10:00", True),
+        ("2026.11.25 10:01", True),
+        ("2026.11.25 10:02", False),
+        ("2026.11.25 09:59", False),
+        ("2026.11.24 10:00", False),
+    ],
+    ids=["clicked_minute", "next_minute", "two_minutes_later", "minute_before", "same_time_yesterday"],
+)
+def test_only_the_clicked_or_next_minute_counts_as_this_save(stamp: str, near: bool) -> None:
+    clicked_at = datetime(2026, 11, 25, 10, 0, 59, tzinfo=KST)
+
+    assert entry_near([f"연말정산 정리 {stamp}"], "연말정산 정리", clicked_at) is near
+
+
+DRAFT_LIST_SNAPSHOT = "\n".join(
+    [
+        r'- button "청년 \"월세\" 지원 2026.11.25 10:00"',
+        r'- button "경로 C:\\자료 정리 2026.11.25 10:00"',
+        r'- button "따옴표 \\\" 섞임 2026.11.25 10:00"',
+        r'- button "연말정산 정리 2026.11.25 10:00"',
+    ]
+)
+
+
+@dataclass
+class SnapshotPage:
+    snapshot: str
+
+    def locator(self, selector: str) -> "SnapshotPage":
+        return self
+
+    def aria_snapshot(self) -> str:
+        return self.snapshot
+
+
+@pytest.mark.parametrize(
+    "title",
+    ['청년 "월세" 지원', "경로 C:\\자료 정리", '따옴표 \\" 섞임', "연말정산 정리"],
+    ids=["double_quotes", "backslash", "backslash_then_quote", "plain"],
+)
+def test_title_with_quotes_or_backslashes_is_confirmed_in_the_draft_list(title: str) -> None:
+    page = SnapshotPage(DRAFT_LIST_SNAPSHOT)
+
+    entries = list_entries(cast(Page, page), title)
+
+    assert entries == [f"{title} 2026.11.25 10:00"]
+    assert entry_near(entries, title, datetime(2026, 11, 25, 10, 0, 30, tzinfo=KST))
+
+
+def test_unreadable_entry_time_is_not_this_save() -> None:
+    clicked_at = datetime(2026, 11, 25, 10, 0, tzinfo=KST)
+
+    assert not entry_near(["연말정산 정리 작성중", "다른 제목 2026.11.25 10:00"], "연말정산 정리", clicked_at)

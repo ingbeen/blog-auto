@@ -1,10 +1,17 @@
 from dataclasses import dataclass
 from typing import Any, cast
 
+import pytest
 from playwright.sync_api import Page
 
 from blog_auto.models import ImageBlock, ParagraphBlock, TableBlock
-from blog_auto.publisher.editor import compare, snapshot_from_components, wait_for_match
+from blog_auto.publisher.editor import (
+    EditorError,
+    check_paste,
+    compare,
+    snapshot_from_components,
+    wait_for_match,
+)
 from blog_auto.publisher.plan import Expected, plan_editor
 
 TITLE = "근로장려금 신청 정리"
@@ -62,6 +69,23 @@ def _editor(**changes: Any) -> list[dict[str, Any]]:
         _text("끝"),
     ]
     return [component for component in components if component["kind"] not in changes.get("drop", ())]
+
+
+def test_paste_the_editor_took_passes() -> None:
+    check_paste({"defaultPrevented": True}, "붙여넣기")
+
+
+@pytest.mark.parametrize(
+    ("result", "word"),
+    [
+        ({"defaultPrevented": False}, "받지 않았습니다"),
+        ({"error": "active element is not the input buffer", "active": "BODY#"}, "입력 칸"),
+    ],
+    ids=["editor_ignored_the_paste", "focus_outside_the_input_buffer"],
+)
+def test_paste_the_editor_did_not_take_stops(result: dict[str, Any], word: str) -> None:
+    with pytest.raises(EditorError, match=word):
+        check_paste(result, "붙여넣기")
 
 
 def test_editor_as_planned_has_no_differences() -> None:

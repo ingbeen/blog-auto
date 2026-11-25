@@ -64,6 +64,7 @@ SAVE_TIMEOUT_SECONDS = 20
 LIST_TIMEOUT_SECONDS = 10
 POLL_SECONDS = 0.5
 ENTRY_TIME_FORMAT = "%Y.%m.%d %H:%M"
+SNAPSHOT_ESCAPE = re.compile(r"\\(.)")
 
 Result = Literal["SAVED", "FAILED", "DECLINED", "NOT_STARTED"]
 Confirm = Callable[[str], bool]
@@ -467,7 +468,7 @@ class ChromeDriver:
             try:
                 after = _wait_for_count(page, before)
             finally:
-                _check_still_writing(page, blog.blog_id)
+                check_still_writing(page, blog.blog_id)
             counted = True
             write_bytes_atomic(shots_dir / "after-save.png", page.screenshot())
             entries = self._read_list(page, after, package.title)
@@ -477,7 +478,7 @@ class ChromeDriver:
             )
             self._pause()
             safe_click(page, LIST_CLOSE, rules)
-            if not _entry_near(entries, package.title, clicked_at):
+            if not entry_near(entries, package.title, clicked_at):
                 raise SaveStop(
                     FailureKind.OTHER,
                     f"「저장」을 눌렀지만 목록에서 이 글(누른 시각 {clicked_at:%H:%M})을 찾지 못했습니다"
@@ -542,10 +543,10 @@ class ChromeDriver:
         self._pause()
         safe_click(page, f"임시저장된 글 보기, {count}개", self._settings.publisher)
         deadline = time.monotonic() + LIST_TIMEOUT_SECONDS
-        entries = _entries(page, title)
+        entries = list_entries(page, title)
         while not entries and time.monotonic() < deadline:
             time.sleep(POLL_SECONDS)
-            entries = _entries(page, title)
+            entries = list_entries(page, title)
         return entries
 
     def _pause(self) -> None:
@@ -583,7 +584,7 @@ def _check_entry(entry: Entry, page: Page) -> None:
         )
 
 
-def _check_still_writing(page: Page, blog_id: str) -> None:
+def check_still_writing(page: Page, blog_id: str) -> None:
     if not page.url.startswith(editor_url(blog_id)):
         raise SaveStop(
             FailureKind.AUTH,
@@ -608,13 +609,13 @@ def _wait_for_count(page: Page, before: int) -> int:
     return after
 
 
-def _entries(page: Page, title: str) -> list[str]:
+def list_entries(page: Page, title: str) -> list[str]:
     quoted = title.replace("\\", "\\\\").replace('"', '\\"')
     pattern = re.compile(r'button "(' + re.escape(quoted) + r' \d{4}\.\d{2}\.\d{2} \d{2}:\d{2})"')
-    return pattern.findall(page.locator("body").aria_snapshot())
+    return [SNAPSHOT_ESCAPE.sub(r"\1", entry) for entry in pattern.findall(page.locator("body").aria_snapshot())]
 
 
-def _entry_near(entries: Sequence[str], title: str, clicked_at: datetime) -> bool:
+def entry_near(entries: Sequence[str], title: str, clicked_at: datetime) -> bool:
     minutes = {clicked_at.replace(second=0, microsecond=0, tzinfo=None) + timedelta(minutes=step) for step in (0, 1)}
     for entry in entries:
         stamp = entry.removeprefix(title).strip()

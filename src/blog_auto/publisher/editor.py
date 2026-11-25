@@ -295,7 +295,7 @@ class Editor:
         self._ensure_typing_target()
         self._pause()
         payload = base64.b64encode(path.read_bytes()).decode("ascii")
-        self._check_paste(self._page.evaluate(PASTE_FILE_JS, [payload, path.name]), f"이미지 {key}")
+        check_paste(self._page.evaluate(PASTE_FILE_JS, [payload, path.name]), f"이미지 {key}")
         uploaded = self._page.locator(f"{IMAGE_COMPONENTS} {UPLOADED_IMAGE}")
         self._wait(
             lambda: self._count(IMAGE) == before + 1 and uploaded.count() == before + 1,
@@ -310,7 +310,7 @@ class Editor:
             self._press(LEFT_ALIGN)
         self._ensure_typing_target()
         self._pause()
-        self._check_paste(self._page.evaluate(PASTE_JS, [action.html, action.text]), "붙여넣기")
+        check_paste(self._page.evaluate(PASTE_JS, [action.html, action.text]), "붙여넣기")
         if action.heading_last:
             self._make_heading()
 
@@ -451,12 +451,6 @@ class Editor:
         if on_control:
             raise EditorError("포커스가 버튼 · 링크에 있어 키 입력을 멈춥니다")
 
-    def _check_paste(self, result: dict[str, Any], what: str) -> None:
-        if "error" in result:
-            raise EditorError(f"{what}: 붙여넣을 입력 칸을 찾지 못했습니다 — {result}")
-        if not result.get("defaultPrevented"):
-            raise EditorError(f"{what}: 에디터가 붙여넣기를 받지 않았습니다")
-
     def _image(self, ordinal: int) -> Locator:
         images = self._page.locator(IMAGE_COMPONENTS)
         if images.count() <= ordinal:
@@ -486,6 +480,13 @@ class Editor:
     def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> None:
         if not self._appears(ready, timeout):
             raise EditorError(f"{what} — {timeout:g}초 안에 되지 않았습니다")
+
+
+def check_paste(result: dict[str, Any], what: str) -> None:
+    if "error" in result:
+        raise EditorError(f"{what}: 붙여넣을 입력 칸을 찾지 못했습니다 — {result}")
+    if not result.get("defaultPrevented"):
+        raise EditorError(f"{what}: 에디터가 붙여넣기를 받지 않았습니다")
 
 
 def _scroll_to_center(image: Locator) -> None:

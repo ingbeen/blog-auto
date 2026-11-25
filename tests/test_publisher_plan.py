@@ -1,4 +1,5 @@
 import itertools
+import re
 from collections.abc import Callable
 
 import pytest
@@ -117,6 +118,15 @@ def test_table_caption_and_following_paragraph_in_one_paste() -> None:
     assert plan.expected is not None
     assert plan.expected.lines == ("앞", "항목", "내용", "대상", "청년", "표 설명", "뒤")
     assert plan.expected.components["se-table"] == 1
+
+
+def test_every_table_cell_carries_its_own_border_style() -> None:
+    plan = plan_editor(TITLE, [_p("앞"), _table(), _p("뒤")])
+
+    group = [action for action in plan.actions if isinstance(action, PasteHtml)][-1]
+    cells = re.findall(r"<t[hd]\b[^>]*>", group.html)
+    assert len(cells) == 4
+    assert all(re.search(r'style="[^"]*border:\s*1px solid', cell) for cell in cells)
 
 
 def test_table_right_after_heading_has_no_blank_line_before_it() -> None:
