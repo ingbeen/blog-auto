@@ -1,3 +1,4 @@
+import math
 import random
 import sqlite3
 import time
@@ -5,6 +6,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -205,6 +207,8 @@ def _visit_all(
     config = settings.comment
     done_blogs: set[str] = set()
     visits = failures = 0
+    remaining = config.daily_limit if dry_run else max(config.daily_limit - _clicks_today(connection, now), 0)
+    max_visits = visit_cap(config, remaining)
     try:
         with driver_factory(settings) as driver:
             run = _Run(settings, connection, run_id, run_log, caller, driver, rules, dry_run, confirm, now, rng)
@@ -217,9 +221,9 @@ def _visit_all(
                     )
                     report.stop_kind = FailureKind.LIMIT
                     break
-                if visits >= config.max_visits:
+                if visits >= max_visits:
                     report.stopped = (
-                        f"한 실행에서 여는 글 상한({config.max_visits}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
+                        f"한 실행에서 여는 글 상한({max_visits}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
                     )
                     break
                 if visits:
@@ -252,6 +256,11 @@ def _visit_all(
         report.stop_kind = FailureKind.OTHER
     if report.stopped is not None:
         run_log.event("comment", "stopped", kind=report.stop_kind, reason=report.stopped)
+
+
+def visit_cap(config: CommentConfig, remaining: int) -> int:
+    margin = math.ceil(Decimal(str(config.visits_extra_ratio)) * remaining)
+    return remaining + max(config.visits_extra_min, margin)
 
 
 def _drop_after(config: CommentConfig, target: Target, outcome: CommentOutcome, done_blogs: set[str]) -> None:
@@ -326,6 +335,8 @@ def _check_post(view: PostView) -> None:
         raise _Skip("이미 공감한 글입니다 — 댓글을 단 글로 봅니다")
     if view.like == "unknown":
         raise RuntimeError("공감 버튼의 상태를 읽지 못했습니다 — 화면이 바뀌었을 수 있습니다")
+    if not view.body.strip():
+        raise RuntimeError("본문 글자를 읽지 못했습니다 — 사진만 있는 글이거나 화면이 바뀌었을 수 있습니다")
 
 
 def _draft(run: _Run, view: PostView, shots_dir: Path) -> str:

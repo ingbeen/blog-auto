@@ -18,7 +18,7 @@
 | 계정 추가 · 토큰 만료 | `docs/SETUP.md` §3 대로 토큰을 저장한 뒤 `[agent] accounts` 에 넣기 | 다음 실행부터 |
 | 계정 지우기 | 아래 「계정 지우기」 | 순서를 거꾸로 하면 `blog run` 이 시작을 거부한다 |
 | 댓글 대상 넣기 | 설정 `[comment] targets_file` 의 파일에 주소 한 줄 — 글 주소면 그 글, 블로그 주소면 그 블로그의 최신 글 | 다음 댓글 실행부터. 시도한 줄은 프로그램이 지운다 |
-| 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
+| 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `visits_extra_*`(한 실행에서 여는 글 수 = 오늘 남은 등록 수 + 여유) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
 
 ### 계정 지우기
 

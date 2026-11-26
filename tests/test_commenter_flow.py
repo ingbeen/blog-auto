@@ -21,6 +21,7 @@ from blog_auto.commenter.flow import (
     Posted,
     PostView,
     run_comments,
+    visit_cap,
 )
 from blog_auto.config import Settings, StepConfig, load_settings
 from blog_auto.db import comments as comment_db
@@ -52,6 +53,7 @@ class FakePost:
     break_list_before_click: bool = False
     fail_after_posted: bool = False
     stop_after_posted: bool = False
+    body: str | None = None
 
 
 @dataclass
@@ -74,7 +76,8 @@ class FakeDriver:
             raise CommentStop(FailureKind.AUTH, "로그인 화면으로 넘어갔습니다")
         if self.current.fail_on_open:
             raise RuntimeError("화면이 바뀌었습니다")
-        return PostView(title=f"{blog_id} 글", body=BODY, readable=self.current.readable, like=self.current.like)
+        body = BODY if self.current.body is None else self.current.body
+        return PostView(title=f"{blog_id} 글", body=body, readable=self.current.readable, like=self.current.like)
 
     def dwell(self, seconds: float) -> None:
         self.dwelled.append(seconds)
@@ -199,7 +202,7 @@ def _world(write_config: WriteConfig, tmp_path: Path, **config: str) -> Iterator
 
 
 def _defaults(config: dict[str, str]) -> dict[str, tuple[str, str]]:
-    defaults = {"daily_limit": "10", "max_visits": "20"}
+    defaults = {"daily_limit": "10", "visits_extra_min": "10", "visits_extra_ratio": "0.4"}
     return {key: (defaults[key], value) for key, value in config.items()}
 
 
@@ -329,6 +332,43 @@ def test_post_without_a_like_button_costs_no_ai_call(world: World) -> None:
     assert world.caller.prompts == []
 
 
+def test_post_whose_comment_box_is_not_ready_fails_without_an_ai_call(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(comment_box_found=False)
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "FAILED"
+    assert world.caller.prompts == []
+
+
+def test_posts_without_body_text_fail_without_an_ai_call_so_two_in_a_row_stop_the_run(world: World) -> None:
+    blogs = ("a_blog", "b_blog", "c_blog")
+    for blog_id in blogs:
+        world.driver.posts[(blog_id, "1")] = FakePost(body=" \n ")
+    world.write_targets(*(_line(blog_id, "1") for blog_id in blogs))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "FAILED"]
+    assert report.stopped is not None
+    assert world.caller.prompts == []
+    assert world.remaining() == [_line("c_blog", "1")]
+
+
+@pytest.mark.parametrize(
+    ("like", "reason"), [("on", "이미 공감한"), ("none", "공감 버튼이 없는")], ids=["already_liked", "no_like_button"]
+)
+def test_like_state_skip_reason_comes_before_the_missing_body_text(world: World, like: LikeView, reason: str) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(like=like, body="")
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "SKIPPED"
+    assert reason in (report.outcomes[0].reason or "")
+
+
 def test_post_already_clicked_in_the_records_is_skipped_without_opening(world: World) -> None:
     earlier = comment_db.start_comment(
         world.connection, run_id=world.run_id, target_line="x", blog_id="a_blog", log_no="1", started_at="t"
@@ -389,17 +429,59 @@ def test_daily_limit_zero_comments_on_nothing(write_config: WriteConfig, tmp_pat
         assert world.remaining() == [_line("a_blog", "1")]
 
 
+@pytest.mark.parametrize(
+    ("remaining", "cap"),
+    [(0, 10), (10, 20), (30, 42), (50, 70), (100, 140)],
+    ids=["none_left", "ten", "thirty", "fifty", "hundred"],
+)
+def test_visit_cap_is_the_remaining_clicks_plus_the_larger_of_the_minimum_and_ratio_margin(
+    world: World, remaining: int, cap: int
+) -> None:
+    config = world.settings.comment.model_copy(update={"visits_extra_min": 10, "visits_extra_ratio": 0.4})
+
+    assert visit_cap(config, remaining) == cap
+
+
+@pytest.mark.parametrize(
+    ("ratio", "remaining", "cap"),
+    [(0.07, 100, 107), (0.14, 50, 57), (0.4, 1, 2)],
+    ids=["float_product_above_seven", "float_product_above_seven_again", "fraction_rounds_up"],
+)
+def test_visit_cap_margin_is_the_exact_decimal_product_rounded_up(
+    world: World, ratio: float, remaining: int, cap: int
+) -> None:
+    config = world.settings.comment.model_copy(update={"visits_extra_min": 0, "visits_extra_ratio": ratio})
+
+    assert visit_cap(config, remaining) == cap
+
+
 def test_visit_cap_stops_the_run_and_keeps_the_rest(write_config: WriteConfig, tmp_path: Path) -> None:
-    with _world(write_config, tmp_path, max_visits="2") as world:
-        for blog_id in ("a_blog", "b_blog"):
+    with _world(write_config, tmp_path, daily_limit="2", visits_extra_min="1", visits_extra_ratio="0.0") as world:
+        for blog_id in ("a_blog", "b_blog", "c_blog"):
             world.driver.posts[(blog_id, "1")] = FakePost(like="on")
-        world.write_targets(_line("a_blog", "1"), _line("b_blog", "1"), _line("c_blog", "1"))
+        world.write_targets(_line("a_blog", "1"), _line("b_blog", "1"), _line("c_blog", "1"), _line("d_blog", "1"))
 
         report = world.run()
 
-        assert len(world.driver.opened) == 2
+        assert len(world.driver.opened) == 3
         assert report.stopped is not None
-        assert world.remaining() == [_line("c_blog", "1")]
+        assert world.remaining() == [_line("d_blog", "1")]
+
+
+def test_visit_cap_shrinks_with_the_clicks_already_made_today(write_config: WriteConfig, tmp_path: Path) -> None:
+    with _world(write_config, tmp_path, daily_limit="3", visits_extra_min="1", visits_extra_ratio="0.0") as world:
+        earlier = comment_db.start_comment(
+            world.connection, run_id=world.run_id, target_line="x", blog_id="z", log_no="9", started_at="t"
+        )
+        comment_db.mark_clicked(world.connection, earlier, clicked_at="2026-11-26T00:10:00+09:00", comment="오늘 앞")
+        blogs = ("a_blog", "b_blog", "c_blog", "d_blog")
+        for blog_id in blogs:
+            world.driver.posts[(blog_id, "1")] = FakePost(like="on")
+        world.write_targets(*(_line(blog_id, "1") for blog_id in blogs))
+
+        world.run()
+
+        assert len(world.driver.opened) == 3
 
 
 def test_stop_before_clicking_keeps_the_current_and_later_lines(world: World) -> None:

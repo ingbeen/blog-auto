@@ -307,7 +307,8 @@ class PublisherConfig(_Section):
 class CommentConfig(_Section):
     targets_file: RepoPath
     daily_limit: NonNegativeInt
-    max_visits: PositiveInt
+    visits_extra_min: NonNegativeInt
+    visits_extra_ratio: UnitInterval
     chars_min: PositiveInt
     chars_max: PositiveInt
     read_chars_per_minute: PositiveInt

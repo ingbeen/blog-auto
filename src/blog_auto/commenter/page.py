@@ -2,7 +2,7 @@ import random
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,9 @@ from blog_auto.browser import chrome
 from blog_auto.commenter.flow import CommentDriver, CommentStop, CommentsView, Confirm, LikeView, Posted, PostView
 from blog_auto.config import Settings
 from blog_auto.publisher.guard import (
+    COMMENT_BOX_ID,
+    COMMENT_SUBMIT,
+    COMMENT_SUBMIT_LABEL,
     MY_LIKE,
     PublishGuardError,
     like_state,
@@ -56,6 +59,7 @@ PAUSE_SECONDS = (1.5, 3.5)
 SCROLL_PAUSE_SECONDS = (2.0, 6.0)
 SCROLL_PIXELS = (250, 700)
 ACTIVE_ID_JS = "() => document.activeElement ? document.activeElement.id : null"
+FOCUS_TRY_JS = "(el) => { el.focus(); return document.activeElement === el; }"
 VIEWPORT_JS = "() => [window.innerWidth, window.innerHeight]"
 RSS_NOT_FOUND = 404
 COMMENT_COUNT = re.compile(r"^댓글\s*(\d+)")
@@ -70,6 +74,35 @@ COMMENTS_JS = """
 def _comment_count(label: str) -> int:
     match = COMMENT_COUNT.match(" ".join(label.split()))
     return int(match.group(1)) if match else 0
+
+
+def require_write_box_ready(box: Locator, field: Locator, *, wait_ms: int) -> None:
+    if wait_ms <= 0:
+        raise ValueError(f"wait_ms 는 1 이상이어야 합니다 (0 은 끝없이 기다림): {wait_ms}")
+    problems = []
+    box_id = box.get_attribute("id") or ""
+    if not COMMENT_BOX_ID.fullmatch(box_id):
+        problems.append(f"댓글 상자 id 가 「{box_id}」")
+    if not field.get_attribute("id"):
+        problems.append("입력칸에 id 가 없음")
+    submits = box.locator(COMMENT_SUBMIT).filter(visible=True)
+    with suppress(PlaywrightTimeoutError):
+        submits.first.wait_for(state="visible", timeout=wait_ms)
+    if submits.count() != 1:
+        problems.append(f"보이는 「{COMMENT_SUBMIT_LABEL}」 버튼이 {submits.count()}개")
+    elif (label := " ".join(submits.inner_text().split())) != COMMENT_SUBMIT_LABEL:
+        problems.append(f"「{COMMENT_SUBMIT_LABEL}」 자리의 버튼 글자가 「{label}」")
+    secret = box.locator(SECRET_CHECK)
+    if secret.count() != 1 or secret.is_checked():
+        problems.append("비밀댓글 체크가 1개가 아니거나 켜져 있음")
+    if box.locator(COUNTER).count() == 0:
+        problems.append("글자 수 표시가 없음")
+    if not field.evaluate(FOCUS_TRY_JS):
+        problems.append("입력칸에 포커스가 가지 않음")
+    if problems:
+        raise RuntimeError(
+            "댓글 쓰기 상자가 등록할 수 있는 상태가 아니라 AI 를 부르지 않았습니다 — " + " · ".join(problems)
+        )
 
 
 def post_text(data: Mapping[str, Any]) -> tuple[str, str, bool]:
@@ -163,6 +196,9 @@ class ChromeCommentDriver:
             )
         if box.locator(COMMENT_INPUT).count() != 1:
             raise RuntimeError("댓글 입력칸을 찾지 못했습니다 — 댓글을 막은 글이거나 화면이 바뀌었을 수 있습니다")
+        if self._dialogs:
+            raise RuntimeError(f"확인창이 떴습니다: {self._dialogs} — AI 를 부르지 않았습니다")
+        require_write_box_ready(box, box.locator(COMMENT_INPUT), wait_ms=BOX_TIMEOUT_MS)
         return CommentsView(mine=any(item["mine"] for item in self._loaded_comments(box, expected)))
 
     def _loaded_comments(self, box: Locator, expected: int) -> list[dict[str, Any]]:
