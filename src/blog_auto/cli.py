@@ -500,7 +500,11 @@ def _print_comments(console: Console, report: CommentReport) -> None:
         detail = outcome.comment if outcome.result in ("COMMENTED", "DRAFTED") else outcome.reason
         if outcome.result == "COMMENTED" and not outcome.liked:
             detail = f"{detail} (공감은 눌림 표시를 확인하지 못함)"
-        cells = (f"{outcome.blog_id}/{outcome.log_no or '-'}", COMMENT_RESULTS[outcome.result], outcome.title or "-")
+        label = COMMENT_RESULTS[outcome.result]
+        if outcome.clicked and outcome.result != "COMMENTED":
+            label = f"{label} · {'등록됨' if outcome.posted else '등록 확인 못 함'}"
+            detail = "\n".join(part for part in (outcome.comment, outcome.reason) if part)
+        cells = (f"{outcome.blog_id}/{outcome.log_no or '-'}", label, outcome.title or "-")
         table.add_row(*(Text(cell) for cell in (*cells, detail or "-")))
     console.print(table)
     for _line, reason in report.invalid:

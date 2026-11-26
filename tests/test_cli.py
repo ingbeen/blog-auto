@@ -12,6 +12,8 @@ from blog_auto.agent.invoke import RateLimit
 from blog_auto.agent.isolation import ProbeReport
 from blog_auto.browser import chrome
 from blog_auto.clock import KST
+from blog_auto.commenter.command import CommentCommandOutcome
+from blog_auto.commenter.flow import CommentOutcome, CommentReport, Result
 from blog_auto.config import AgentConfig, BrowserConfig, Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
@@ -284,6 +286,75 @@ def test_save_refused_package_shows_why(settings: Settings, monkeypatch: pytest.
     assert result.exit_code == 1
     assert "그림 파일이 없습니다" in result.output
     assert received["confirm"] is None
+
+
+@pytest.mark.parametrize(
+    ("result", "clicked", "posted", "label"),
+    [
+        ("FAILED", True, True, "실패 · 등록됨"),
+        ("STOPPED", True, False, "멈춤 · 등록 확인 못 함"),
+    ],
+    ids=["posted", "unconfirmed"],
+)
+def test_comment_table_marks_a_clicked_comment_that_ended_badly_and_shows_its_text(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    result: Result,
+    clicked: bool,
+    posted: bool,
+    label: str,
+) -> None:
+    text = "와 웨이팅 11팀이라니 진짜 맛집인가 봐요ㅎㅎ"
+    outcome = CommentOutcome(
+        line="https://blog.naver.com/a_blog/1",
+        blog_id="a_blog",
+        log_no="1",
+        title="칼국수 후기",
+        result=result,
+        reason="공감 버튼을 기다리다 시간이 다 됐습니다",
+        comment=text,
+        clicked=clicked,
+        posted=posted,
+    )
+    report = CommentReport(outcomes=[outcome])
+    monkeypatch.setattr(
+        cli,
+        "run_comment",
+        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=1, report=report, run_dir=tmp_path / "runs" / "r"),
+    )
+
+    shown = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
+
+    assert label in shown.output
+    assert text in shown.output
+    assert "공감 버튼을 기다리다" in shown.output
+
+
+def test_comment_table_adds_no_posting_mark_to_a_failure_before_clicking(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    outcome = CommentOutcome(
+        line="https://blog.naver.com/a_blog/1",
+        blog_id="a_blog",
+        log_no="1",
+        title="칼국수 후기",
+        result="FAILED",
+        reason="본문을 읽지 못했습니다",
+        comment="누르기 전에 멈춘 초안",
+    )
+    report = CommentReport(outcomes=[outcome])
+    monkeypatch.setattr(
+        cli,
+        "run_comment",
+        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=1, report=report, run_dir=tmp_path / "runs" / "r"),
+    )
+
+    shown = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
+
+    assert "본문을 읽지 못했습니다" in shown.output
+    assert "등록" not in shown.output
+    assert "누르기 전에 멈춘 초안" not in shown.output
 
 
 def test_db_backup_does_not_migrate_before_copying(

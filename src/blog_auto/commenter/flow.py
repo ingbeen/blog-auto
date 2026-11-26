@@ -69,7 +69,13 @@ class CommentDriver(Protocol):
     def open_comments(self) -> CommentsView: ...
 
     def post_comment(
-        self, text: str, *, shots_dir: Path, before_click: Callable[[], None], confirm: Confirm | None
+        self,
+        text: str,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        after_posted: Callable[[], None],
+        confirm: Confirm | None,
     ) -> Posted: ...
 
 
@@ -88,6 +94,7 @@ class CommentOutcome:
     liked: bool | None = None
     notes: tuple[str, ...] = ()
     clicked: bool = False
+    posted: bool = False
 
 
 @dataclass
@@ -280,7 +287,11 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
             return _outcome(target, log_no, title, "DRAFTED", comment=text)
         drafted_text = text
         posted = run.driver.post_comment(
-            text, shots_dir=shots_dir, before_click=lambda: record.clicked(drafted_text), confirm=run.confirm
+            text,
+            shots_dir=shots_dir,
+            before_click=lambda: record.clicked(drafted_text),
+            after_posted=record.posted,
+            confirm=run.confirm,
         )
     except _Skip as skip:
         return record.finish(_outcome(target, log_no, title, "SKIPPED", reason=str(skip)))
@@ -296,7 +307,9 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
     except BillingGuardError:
         raise
     except Exception as exc:
-        return record.finish(_outcome(target, log_no, title, "FAILED", reason=f"{type(exc).__name__}: {exc}"))
+        return record.finish(
+            _outcome(target, log_no, title, "FAILED", reason=f"{type(exc).__name__}: {exc}", comment=text)
+        )
     if posted.declined:
         return record.finish(_outcome(target, log_no, title, "DECLINED", reason="누르지 않기로 함", comment=text))
     return record.finish(
@@ -375,6 +388,7 @@ class _Record:
         self._run = run
         self._target = target
         self.was_clicked = False
+        self.was_posted = False
         self._id: int | None = None
         if not run.dry_run:
             self._id = comment_db.start_comment(
@@ -403,8 +417,11 @@ class _Record:
         comment_db.mark_clicked(self._run.connection, self._id, clicked_at=iso(self._run.now()), comment=text)
         self.was_clicked = True
 
+    def posted(self) -> None:
+        self.was_posted = True
+
     def finish(self, outcome: CommentOutcome) -> CommentOutcome:
-        outcome = replace(outcome, clicked=self.was_clicked)
+        outcome = replace(outcome, clicked=self.was_clicked, posted=self.was_posted)
         if self._id is not None:
             comment_db.finish_comment(
                 self._run.connection,

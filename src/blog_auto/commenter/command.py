@@ -107,6 +107,8 @@ def comment_summary(report: CommentReport, error: str | None) -> dict[str, Any]:
                 "reason": outcome.reason,
                 "comment": outcome.comment,
                 "liked": outcome.liked,
+                "clicked": outcome.clicked,
+                "posted": outcome.posted,
             }
             for outcome in report.outcomes
         ],

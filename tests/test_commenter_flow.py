@@ -50,6 +50,8 @@ class FakePost:
     fail_after_click: bool = False
     interrupt_after_click: bool = False
     break_list_before_click: bool = False
+    fail_after_posted: bool = False
+    stop_after_posted: bool = False
 
 
 @dataclass
@@ -83,7 +85,13 @@ class FakeDriver:
         return CommentsView(mine=self.current.mine)
 
     def post_comment(
-        self, text: str, *, shots_dir: Path, before_click: Callable[[], None], confirm: Confirm | None
+        self,
+        text: str,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        after_posted: Callable[[], None],
+        confirm: Confirm | None,
     ) -> Posted:
         if confirm is not None and not confirm(text):
             return Posted(declined=True, liked=None)
@@ -97,6 +105,11 @@ class FakeDriver:
             raise KeyboardInterrupt
         if self.current.fail_after_click:
             raise RuntimeError("「등록」 뒤 내 댓글이 보이지 않았습니다 — 등록됐을 수 있습니다")
+        after_posted()
+        if self.current.stop_after_posted:
+            raise CommentStop(FailureKind.AUTH, "가드가 누르지 않았습니다 — 이미 눌린 공감입니다")
+        if self.current.fail_after_posted:
+            raise RuntimeError("공감 버튼을 기다리다 시간이 다 됐습니다")
         return Posted(declined=False, liked=True)
 
 
@@ -546,6 +559,40 @@ def test_comment_posted_before_a_stop_still_appears_in_the_report(world: World) 
 
     assert [(outcome.result, outcome.clicked) for outcome in report.outcomes] == [("STOPPED", True)]
     assert report.outcomes[0].comment == _good(1)
+
+
+@pytest.mark.parametrize(
+    ("post", "result"),
+    [(FakePost(fail_after_posted=True), "FAILED"), (FakePost(stop_after_posted=True), "STOPPED")],
+    ids=["failed", "stopped"],
+)
+def test_comment_seen_on_the_page_before_the_like_step_broke_is_reported_as_posted_with_its_text(
+    world: World, post: FakePost, result: str
+) -> None:
+    world.driver.posts[("a_blog", "1")] = post
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    outcome = report.outcomes[0]
+    assert (outcome.result, outcome.clicked, outcome.posted, outcome.comment) == (result, True, True, _good(1))
+
+
+@pytest.mark.parametrize(
+    ("post", "result"),
+    [(FakePost(fail_after_click=True), "FAILED"), (FakePost(stop_after_click=True), "STOPPED")],
+    ids=["failed", "stopped"],
+)
+def test_clicked_comment_not_yet_seen_on_the_page_is_not_reported_as_posted(
+    world: World, post: FakePost, result: str
+) -> None:
+    world.driver.posts[("a_blog", "1")] = post
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    outcome = report.outcomes[0]
+    assert (outcome.result, outcome.clicked, outcome.posted, outcome.comment) == (result, True, False, _good(1))
 
 
 def test_empty_list_does_not_read_the_banned_expression_rules(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

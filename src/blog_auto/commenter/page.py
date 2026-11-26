@@ -176,7 +176,13 @@ class ChromeCommentDriver:
             time.sleep(POLL_SECONDS)
 
     def post_comment(
-        self, text: str, *, shots_dir: Path, before_click: Callable[[], None], confirm: Confirm | None
+        self,
+        text: str,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        after_posted: Callable[[], None],
+        confirm: Confirm | None,
     ) -> Posted:
         frame, log_no = self._current()
         page = self._tab()
@@ -206,6 +212,7 @@ class ChromeCommentDriver:
         before_click()
         self._guarded(lambda: safe_submit_comment(box))
         self._wait_posted(frame, text)
+        after_posted()
         box.screenshot(path=shots_dir / "after-submit.png")
         self._pause()
         return Posted(declined=False, liked=self._like(frame, log_no, shots_dir))
@@ -320,7 +327,13 @@ class PreviewDriver:
         return CommentsView(mine=False)
 
     def post_comment(
-        self, text: str, *, shots_dir: Path, before_click: Callable[[], None], confirm: Confirm | None
+        self,
+        text: str,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        after_posted: Callable[[], None],
+        confirm: Confirm | None,
     ) -> Posted:
         raise RuntimeError("내부 불변조건 위반: 미리보기 드라이버로 댓글을 등록하려 함")
 

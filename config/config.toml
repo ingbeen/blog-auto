@@ -248,7 +248,7 @@ targets_file = "data/comment_targets.txt"      # 댓글 대상 목록 — 한 �
 daily_limit = 10                                # 하루 등록 상한 (KST 날짜, 「등록」을 누른 수). 0 이면 댓글을 달지 않는다
 max_visits = 20                                 # 한 실행에서 여는 글 수 상한
 chars_min = 40                                  # 댓글 글자 수 (공백 포함)
-chars_max = 150
+chars_max = 100
 read_chars_per_minute = 1200                    # 글에 머무는 시간 = 본문 글자 수 ÷ 이 값 (분), 아래 범위로 자른다
 read_seconds_min = 40
 read_seconds_max = 180
