@@ -99,7 +99,7 @@ uv run blog db backup          # DB 백업 — blog run 도 주 1회 한다
 ### 개발
 
 ```bash
-scripts/check.sh               # 전체 검사 — 단계를 마치기 전에 통과해야 한다
+scripts/check.sh               # 전체 검사 — 단계를 마칠 때 · 세션을 끝낼 때 통과해야 한다
 uv run ruff format .           # 포맷 적용
 uv sync                        # uv.lock 대로 의존성 맞추기 — 잠금 파일이 바뀐 뒤
 ```

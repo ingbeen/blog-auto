@@ -12,7 +12,7 @@ DOCS_WITH_LINKS = [INDEX, REPO_ROOT / "README.md", *DOCS]
 MESSAGE_SOURCES = [*sorted((REPO_ROOT / "src").rglob("*.py")), *sorted((REPO_ROOT / "scripts").glob("*.sh"))]
 INDEX_ROW = re.compile(r"^\| `(docs/[\w-]+\.md)` \|", re.M)
 REPO_PATH = re.compile(
-    r"(?<![\w/~.])(?:docs|src|agent|config|scripts|style_packs|templates|tests|prompts)/[\w./-]*\w\.(?:md|py|toml|sh|json|html)"
+    r"(?<![\w/~.])(?:docs|src|agent|config|scripts|style_packs|templates|tests|prompts|handoff)/[\w./-]*\w\.(?:md|py|toml|sh|json|html)"
 )
 SETUP_POINTER = re.compile(r"docs/SETUP\.md`? (?:§(\d+)(?: ~ (\d+))?|「([^」]+)」)")
 SETUP_HEADING = re.compile(r"^#{2,3} (?:(\d+)(?:~(\d+))?\. )?(.+)$", re.M)
