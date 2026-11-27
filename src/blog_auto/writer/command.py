@@ -393,7 +393,7 @@ def _saves_summary(report: SaveReport) -> dict[str, Any]:
     }
 
 
-def claude_caller(settings: Settings) -> CallerFactory:
+def claude_caller(settings: Settings, *, five_hour_max: float | None = None) -> CallerFactory:
     def build(connection: sqlite3.Connection, run_id: int, run_log: RunLog) -> StepCaller:
         return step_caller(
             settings.agent,
@@ -403,6 +403,7 @@ def claude_caller(settings: Settings) -> CallerFactory:
             environ=os.environ,
             known_secrets=settings.secret_values(),
             now=now_kst,
+            five_hour_max=five_hour_max,
         )
 
     return build

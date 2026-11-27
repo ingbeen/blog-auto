@@ -16,11 +16,13 @@ from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import PROFILE_LOCK_NAME
 from blog_auto.clock import KST
+from blog_auto.commenter.flow import CommentDriver, CommentStop, CommentsView, Confirm, Posted, PostView
 from blog_auto.config import BrowserConfig, Settings, StepConfig, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.lock import lock_path, run_lock
 from blog_auto.models import (
+    CommentDraft,
     Fact,
     FactCheck,
     HeadingBlock,
@@ -45,8 +47,14 @@ NAVER_ENV = {
     "NAVER_AD_API_KEY": "ad-access-license-0001",
     "NAVER_AD_SECRET_KEY": "ad-secret-key-0001",
 }
-SCHEDULE = RunRequest(count=None, save=True, trigger="SCHEDULE")
-MANUAL_ONE = RunRequest(count=1, save=True, trigger="MANUAL")
+SCHEDULE = RunRequest(count=None, save=True, trigger="SCHEDULE", comments=True)
+MANUAL_ONE = RunRequest(count=1, save=True, trigger="MANUAL", comments=False)
+RUN_ONE = RunRequest(count=1, save=True, trigger="MANUAL", comments=True)
+COMMENT = CommentDraft(
+    comment="창가 룸이라니 아기 동반으로 가기 정말 편하겠어요. 방 번호만 알려 주면 된다는 점도 센스 있네요 ㅎㅎ",
+    skip_reason=None,
+)
+COMMENT_BODY = "창가 쪽 개별룸으로 안내해 주셔서 유모차도 방 안에 둘 수 있었어요. " * 20
 
 
 @dataclass
@@ -95,6 +103,7 @@ class FakePainter:
 class FakeDriver:
     stop: FailureKind | None = None
     saved: list[str] = field(default_factory=list)
+    events: list[str] = field(default_factory=list)
 
     def save(
         self,
@@ -109,6 +118,7 @@ class FakeDriver:
             raise SaveStop(self.stop, "로그인 화면으로 넘어갔습니다", input_started=False)
         before_click(3)
         self.saved.append(target.package.title)
+        self.events.append("save")
         return DriverResult(declined=False, draft_count_before=3, draft_count_after=4, notes=())
 
 
@@ -138,6 +148,46 @@ class FakeQuitter:
 class NoPhrases:
     def top_phrases(self, titles: Iterable[str], queries: Sequence[str], top_n: int) -> list[str]:
         return []
+
+
+@dataclass
+class FakeCommentDriver:
+    events: list[str]
+    fail_on_open: BaseException | None = None
+    opened: list[tuple[str, str]] = field(default_factory=list)
+
+    def latest_log_no(self, blog_id: str) -> str | None:
+        return None
+
+    def open_post(self, blog_id: str, log_no: str, *, shots_dir: Path) -> PostView:
+        self.events.append("comment")
+        self.opened.append((blog_id, log_no))
+        if self.fail_on_open is not None:
+            raise self.fail_on_open
+        return PostView(title=f"{blog_id} 글", body=COMMENT_BODY, readable=True, like="off", comment_count=0)
+
+    def dwell(self, seconds: float) -> None:
+        pass
+
+    def open_comments(self) -> CommentsView:
+        return CommentsView(mine=False)
+
+    def post_comment(
+        self,
+        text: str,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        after_posted: Callable[[], None],
+        confirm: Confirm | None,
+    ) -> Posted:
+        before_click()
+        after_posted()
+        return Posted(declined=False, liked=True)
+
+
+def _targets(settings: Settings, *lines: str) -> None:
+    settings.comment.targets_file.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
 
 
 def _naver(request: httpx.Request) -> httpx.Response:
@@ -227,6 +277,7 @@ def _settings(write_config: WriteConfig, tmp_path: Path, *, env: dict[str, str],
         'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
         'home_dir = "~/.blog-auto"': f'home_dir = "{home}"',
         'token_file = "~/.blog-auto/keys/claude-oauth-token"': f'token_file = "{token}"',
+        'targets_file = "data/comment_targets.txt"': f'targets_file = "{tmp_path / "comment_targets.txt"}"',
         "length_min = 1500": "length_min = 20",
         **lines,
     }
@@ -273,11 +324,18 @@ def _run(
     environ: dict[str, str] | None = None,
     painter_factory: Callable[..., Any] | None = None,
     quitter: FakeQuitter | None = None,
+    comment_driver: FakeCommentDriver | None = None,
+    comment_factory: Callable[[Settings], contextlib.AbstractContextManager[CommentDriver]] | None = None,
 ) -> RunOutcome:
     used_driver = driver or FakeDriver()
 
     def open_driver(_: Settings) -> contextlib.AbstractContextManager[PostDriver]:
         return contextlib.nullcontext(used_driver)
+
+    def open_comment_driver(_: Settings) -> contextlib.AbstractContextManager[CommentDriver]:
+        if comment_driver is None:
+            pytest.fail("이 시험에서는 댓글 브라우저가 열리면 안 됩니다")
+        return contextlib.nullcontext(comment_driver)
 
     deps = RunDeps(
         chrome_quitter=quitter or FakeQuitter(),
@@ -290,6 +348,7 @@ def _run(
         caller_factory=lambda *_: caller or _one_post(),
         painter_factory=painter_factory or (lambda *_: FakePainter()),
         driver_factory=open_driver,
+        comment_driver_factory=comment_factory or open_comment_driver,
         link_transport=httpx.MockTransport(lambda _: httpx.Response(200)),
     )
     return run_pipeline(settings, request, environ=environ or {}, deps=deps)
@@ -309,7 +368,8 @@ def _runs(settings: Settings) -> list[sqlite3.Row]:
         return connection.execute("SELECT * FROM runs ORDER BY ID").fetchall()
 
 
-def test_scheduled_run_collects_writes_saves_and_notifies_once(settings: Settings) -> None:
+def test_scheduled_run_collects_writes_saves_and_notifies_once(write_config: WriteConfig, tmp_path: Path) -> None:
+    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_drafts = 2": "daily_drafts = 1"})
     sender, driver = FakeSender(), FakeDriver()
 
     outcome = _run(settings, SCHEDULE, sender=sender, driver=driver)
@@ -327,7 +387,7 @@ def test_scheduled_run_collects_writes_saves_and_notifies_once(settings: Setting
     text, silent = sender.sent[0]
     assert silent is True
     assert text.splitlines()[0].endswith("예약 실행")
-    assert text.splitlines()[1] == "임시저장 1 / 목표 2편"
+    assert text.splitlines()[1] == "임시저장 1 / 목표 1편"
 
 
 @pytest.mark.parametrize(("request_", "closes"), [(SCHEDULE, True), (MANUAL_ONE, False)], ids=["schedule", "manual"])
@@ -387,7 +447,11 @@ def test_limit_stops_remaining_posts_and_is_reported(no_keys: Settings) -> None:
     sender, driver = FakeSender(), FakeDriver()
 
     outcome = _run(
-        no_keys, RunRequest(count=2, save=True, trigger="MANUAL"), caller=caller, sender=sender, driver=driver
+        no_keys,
+        RunRequest(count=2, save=True, trigger="MANUAL", comments=False),
+        caller=caller,
+        sender=sender,
+        driver=driver,
     )
 
     text = sender.sent[0][0]
@@ -442,7 +506,7 @@ def test_schedule_with_zero_daily_drafts_is_refused_and_notified(
     settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_drafts = 2": "daily_drafts = 0"})
     sender = FakeSender()
 
-    outcome = _run(settings, RunRequest(count=count, save=True, trigger="SCHEDULE"), sender=sender)
+    outcome = _run(settings, RunRequest(count=count, save=True, trigger="SCHEDULE", comments=True), sender=sender)
 
     assert outcome.exit_code == 1
     assert outcome.refused is not None and "예약 실행을 하지 않습니다" in outcome.refused
@@ -454,7 +518,7 @@ def test_manual_run_without_count_and_zero_drafts_is_refused_quietly(write_confi
     settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_drafts = 2": "daily_drafts = 0"})
     sender = FakeSender()
 
-    outcome = _run(settings, RunRequest(count=None, save=True, trigger="MANUAL"), sender=sender)
+    outcome = _run(settings, RunRequest(count=None, save=True, trigger="MANUAL", comments=True), sender=sender)
 
     assert outcome.refused is not None and "--count" in outcome.refused
     assert sender.sent == []
@@ -533,3 +597,101 @@ def test_lock_file_is_left_in_place(settings: Settings) -> None:
 
     assert lock_path(settings.paths.home_dir).is_file()
     assert os.access(lock_path(settings.paths.home_dir), os.R_OK)
+
+
+def _commenting_post() -> FakeCaller:
+    caller = _one_post()
+    caller.responses["COMMENT"] = [COMMENT]
+    return caller
+
+
+def _comment_rows(settings: Settings) -> list[tuple[Any, ...]]:
+    with _db(settings) as connection:
+        return [tuple(row) for row in connection.execute("SELECT RUN_ID, BLOG_ID, RESULT FROM comments ORDER BY ID")]
+
+
+def test_run_comments_after_every_planned_post_is_saved_in_the_same_run_record(settings: Settings) -> None:
+    _targets(settings, "https://blog.naver.com/a_blog/1")
+    events: list[str] = []
+    sender, driver, comments = FakeSender(), FakeDriver(events=events), FakeCommentDriver(events)
+
+    outcome = _run(settings, RUN_ONE, caller=_commenting_post(), sender=sender, driver=driver, comment_driver=comments)
+
+    run_row = _runs(settings)[0]
+    assert events == ["save", "comment"]
+    assert _comment_rows(settings) == [(run_row["ID"], "a_blog", "COMMENTED")]
+    assert "   등록 1 · 건너뜀 0 · 실패 0 · 남은 줄 0" in sender.sent[0][0].splitlines()
+    assert (run_row["COMMAND"], run_row["EXIT_CODE"], outcome.exit_code) == ("RUN", 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("request_", "driver", "reason"),
+    [
+        (RunRequest(count=2, save=True, trigger="MANUAL", comments=True), FakeDriver(), "2편 중 1편 저장"),
+        (RUN_ONE, FakeDriver(stop=FailureKind.AUTH), "1편 중 0편 저장"),
+        (RunRequest(count=1, save=False, trigger="MANUAL", comments=True), FakeDriver(), "임시저장하지 않는 실행"),
+    ],
+    ids=["fewer_picked_than_planned", "none_saved", "no_save"],
+)
+def test_run_does_not_comment_unless_every_planned_post_is_saved_and_fails_saying_why(
+    settings: Settings, request_: RunRequest, driver: FakeDriver, reason: str
+) -> None:
+    _targets(settings, "https://blog.naver.com/a_blog/1")
+    sender = FakeSender()
+
+    outcome = _run(settings, request_, sender=sender, driver=driver)
+
+    assert f"   댓글 안 함 — {reason}" in sender.sent[0][0].splitlines()
+    assert settings.comment.targets_file.read_text(encoding="utf-8") == "https://blog.naver.com/a_blog/1\n"
+    assert (outcome.exit_code, _runs(settings)[0]["EXIT_CODE"]) == (1, 1)
+
+
+def test_post_only_never_comments_and_is_recorded_as_its_own_command(settings: Settings) -> None:
+    _targets(settings, "https://blog.naver.com/a_blog/1")
+    sender = FakeSender()
+
+    outcome = _run(settings, MANUAL_ONE, sender=sender)
+
+    assert _runs(settings)[0]["COMMAND"] == "POST"
+    assert "댓글" not in sender.sent[0][0].splitlines()
+    assert outcome.exit_code == 0
+
+
+def test_unexpected_comment_error_keeps_the_post_summary_and_fails_the_run(settings: Settings) -> None:
+    _targets(settings, "https://blog.naver.com/a_blog/1")
+    sender = FakeSender()
+
+    def broken(_: Settings) -> contextlib.AbstractContextManager[CommentDriver]:
+        raise RuntimeError("댓글 쪽 고장")
+
+    outcome = _run(settings, RUN_ONE, caller=_commenting_post(), sender=sender, comment_factory=broken)
+
+    lines = sender.sent[0][0].splitlines()
+    row = _runs(settings)[0]
+    assert "1. 근로장려금 신청 정리" in lines
+    assert "   [오류] RuntimeError: 댓글 쪽 고장" in lines
+    assert json.loads(row["SUMMARY_JSON"])["comments"]["error"] == "RuntimeError: 댓글 쪽 고장"
+    assert (row["EXIT_CODE"], outcome.exit_code) == (1, 1)
+
+
+def test_comment_stop_on_a_login_screen_is_urgent_and_fails_the_run(settings: Settings) -> None:
+    _targets(settings, "https://blog.naver.com/a_blog/1")
+    sender = FakeSender()
+    comments = FakeCommentDriver([], fail_on_open=CommentStop(FailureKind.AUTH, "로그인 화면으로 넘어갔습니다"))
+
+    outcome = _run(settings, RUN_ONE, caller=_commenting_post(), sender=sender, comment_driver=comments)
+
+    assert "[긴급] 댓글: 로그인 화면으로 넘어갔습니다" in sender.sent[0][0].splitlines()
+    assert outcome.exit_code == 1
+
+
+def test_interrupted_comments_still_close_the_run_record_as_failed(settings: Settings) -> None:
+    _targets(settings, "https://blog.naver.com/a_blog/1")
+    sender, comments = FakeSender(), FakeCommentDriver([], fail_on_open=KeyboardInterrupt())
+
+    with pytest.raises(KeyboardInterrupt):
+        _run(settings, RUN_ONE, caller=_commenting_post(), sender=sender, comment_driver=comments)
+
+    row = _runs(settings)[0]
+    assert (row["FINISHED_AT"] is not None, row["EXIT_CODE"]) == (True, 1)
+    assert "   [오류] 댓글을 다는 중에 끊겼습니다" in sender.sent[0][0].splitlines()

@@ -320,6 +320,31 @@ def test_pooled_calls_use_each_accounts_own_token_and_record_the_account(
     assert os.readlink(agent.token_file) == str(Path("claude") / "a")
 
 
+def test_a_higher_five_hour_bar_keeps_an_account_the_post_bar_would_skip(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    agent = _agent(write_config, tmp_path, '["a", "b"]')
+    seen: list[tuple[str, bool]] = []
+    connection = connect(tmp_path / "blog.db")
+    run_log = RunLog(tmp_path / "runs", "20261125-0030-test", known_secrets=(), now=lambda: NOW)
+    caller = step_caller(
+        agent,
+        connection=connection,
+        run_id=None,
+        run_log=run_log,
+        environ={"PATH": "/bin:/usr/bin"},
+        known_secrets=(),
+        now=lambda: NOW,
+        runner=_runner({"tok-a": 0.6, "tok-b": 0.1}, seen),
+        five_hour_max=0.9,
+    )
+
+    caller.call("COMMENT", agent.steps.comment, "프롬프트", ProbeAck, raw_dir=run_log.run_dir / "raw" / "agent")
+
+    connection.close()
+    assert seen == [("tok-a", True), ("tok-a", False)]
+
+
 def test_without_account_order_the_key_file_account_is_called_and_recorded(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:

@@ -132,6 +132,7 @@ class AgentConfig(_Section):
     accounts: tuple[str, ...]
     start_five_hour_max: UnitInterval
     start_seven_day_max: UnitInterval
+    comment_start_five_hour_max: UnitInterval
     cwd: RepoPath
     system_prompt_file: RepoPath
     timeout_seconds: PositiveInt
@@ -310,6 +311,9 @@ class CommentConfig(_Section):
     visits_extra_min: NonNegativeInt
     visits_extra_ratio: UnitInterval
     existing_comments_below: PositiveInt
+    body_chars_min: PositiveInt
+    body_chars_max: PositiveInt
+    body_tail_chars: NonNegativeInt
     chars_min: PositiveInt
     chars_max: PositiveInt
     read_chars_per_minute: PositiveInt
@@ -323,6 +327,8 @@ class CommentConfig(_Section):
 
     @model_validator(mode="after")
     def _check_ranges(self) -> Self:
+        _require_not_greater(self.body_chars_min, self.body_chars_max, "body_chars_min", "body_chars_max")
+        _require_not_greater(self.body_tail_chars, self.body_chars_max, "body_tail_chars", "body_chars_max")
         _require_not_greater(self.chars_min, self.chars_max, "chars_min", "chars_max")
         _require_not_greater(self.read_seconds_min, self.read_seconds_max, "read_seconds_min", "read_seconds_max")
         _require_not_greater(self.typing_ms_min, self.typing_ms_max, "typing_ms_min", "typing_ms_max")

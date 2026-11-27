@@ -64,7 +64,7 @@ def _selected_pick(post_dir: Path) -> Pick:
     if named is None:
         raise RewriteSourceError(
             f"post.json 이 없고 글 폴더 이름이 post-NN-k<ID> 가 아닙니다: {post_dir}\n"
-            "→ blog write · blog run 이 만든 글 폴더를 주세요"
+            "→ blog write · blog post · blog run 이 만든 글 폴더를 주세요"
         )
     number, keyword_id = int(named[1]), int(named[2])
     select_file = post_dir.parent / "select.json"
@@ -73,7 +73,7 @@ def _selected_pick(post_dir: Path) -> Pick:
     except FileNotFoundError as exc:
         raise RewriteSourceError(
             f"post.json 도 그 실행의 select.json 도 없습니다: {post_dir}\n"
-            "→ blog write · blog run 이 만든 글 폴더를 주세요"
+            "→ blog write · blog post · blog run 이 만든 글 폴더를 주세요"
         ) from exc
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RewriteSourceError(f"{select_file} 를 읽지 못했습니다\n→ {exc}") from exc
@@ -109,7 +109,7 @@ def _read[T: BaseModel](path: Path, model: type[T]) -> T:
         return model.model_validate_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise RewriteSourceError(
-            f"{path.name} 이 없습니다: {path.parent}\n→ blog write · blog run 이 만든 글 폴더를 주세요"
+            f"{path.name} 이 없습니다: {path.parent}\n→ blog write · blog post · blog run 이 만든 글 폴더를 주세요"
         ) from exc
     except (OSError, UnicodeDecodeError, ValidationError) as exc:
         raise RewriteSourceError(f"{path} 를 읽지 못했습니다\n→ {exc}") from exc

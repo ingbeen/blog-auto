@@ -8,10 +8,12 @@ import pytest
 from blog_auto.agent.accounts import AccountError
 from blog_auto.agent.calls import StepCaller
 from blog_auto.clock import KST
+from blog_auto.commenter import command
 from blog_auto.commenter.command import run_comment
 from blog_auto.config import Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.runlog import RunLog
+from blog_auto.writer.command import CallerFactory
 
 WriteConfig = Callable[[dict[str, str]], Path]
 NOW = datetime(2026, 11, 26, 0, 50, tzinfo=KST)
@@ -26,6 +28,29 @@ def _settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
         'targets_file = "data/comment_targets.txt"': f'targets_file = "{targets}"',
     }
     return load_settings(write_config(replacements), tmp_path / ".env")
+
+
+def test_comment_ai_chooses_its_account_with_the_comment_five_hour_bar(
+    write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _settings(write_config, tmp_path)
+    bars: list[float | None] = []
+
+    def recording(_settings: Settings, *, five_hour_max: float | None = None) -> CallerFactory:
+        bars.append(five_hour_max)
+
+        def build(_connection: sqlite3.Connection, _run_id: int, _run_log: RunLog) -> StepCaller:
+            raise AccountError("계정을 만들지 않고 기준만 본다")
+
+        return build
+
+    monkeypatch.setattr(command, "claude_caller", recording)
+
+    with pytest.raises(AccountError):
+        run_comment(settings, dry_run=True, confirm=None, trigger_type="MANUAL", environ={}, now=lambda: NOW)
+
+    assert bars == [settings.agent.comment_start_five_hour_max]
+    assert settings.agent.comment_start_five_hour_max != settings.agent.start_five_hour_max
 
 
 def test_account_error_while_preparing_the_ai_still_closes_the_run_record(

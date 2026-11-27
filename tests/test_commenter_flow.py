@@ -214,6 +214,7 @@ def _defaults(config: dict[str, str]) -> dict[str, tuple[str, str]]:
         "visits_extra_min": "10",
         "visits_extra_ratio": "0.4",
         "existing_comments_below": "100",
+        "body_chars_min": "200",
     }
     return {key: (defaults[key], value) for key, value in config.items()}
 
@@ -354,18 +355,32 @@ def test_post_whose_comment_box_is_not_ready_fails_without_an_ai_call(world: Wor
     assert world.caller.prompts == []
 
 
-def test_posts_without_body_text_fail_without_an_ai_call_so_two_in_a_row_stop_the_run(world: World) -> None:
-    blogs = ("a_blog", "b_blog", "c_blog")
+def test_posts_without_body_text_are_skipped_without_an_ai_call_so_three_in_a_row_stop_the_run(world: World) -> None:
+    blogs = ("a_blog", "b_blog", "c_blog", "d_blog")
     for blog_id in blogs:
         world.driver.posts[(blog_id, "1")] = FakePost(body=" \n ")
     world.write_targets(*(_line(blog_id, "1") for blog_id in blogs))
 
     report = world.run()
 
-    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "FAILED"]
-    assert report.stopped is not None
+    assert [outcome.result for outcome in report.outcomes] == ["SKIPPED", "SKIPPED", "SKIPPED"]
+    assert report.stopped is not None and "같은 사유(본문 짧음)" in report.stopped
     assert world.caller.prompts == []
-    assert world.remaining() == [_line("c_blog", "1")]
+    assert world.remaining() == [_line("d_blog", "1")]
+
+
+@pytest.mark.parametrize(("chars", "result"), [(9, "SKIPPED"), (10, "COMMENTED")], ids=["one_short", "at_the_setting"])
+def test_post_is_commented_only_from_the_minimum_body_chars_with_hashtag_lines_not_counted(
+    write_config: WriteConfig, tmp_path: Path, chars: int, result: str
+) -> None:
+    with _world(write_config, tmp_path, body_chars_min="10") as world:
+        world.driver.posts[("a_blog", "1")] = FakePost(body="가 " * chars + "\n#해시태그 #많이 #달린 #글")
+        world.write_targets(_line("a_blog", "1"))
+
+        report = world.run()
+
+        assert report.outcomes[0].result == result
+        assert len(world.caller.prompts) == (1 if result == "COMMENTED" else 0)
 
 
 @pytest.mark.parametrize(
@@ -619,7 +634,7 @@ def test_same_reason_skips_are_counted_across_failures_and_other_skips_until_a_c
     report = world.run()
 
     assert [outcome.result for outcome in report.outcomes] == ["SKIPPED", "FAILED", "SKIPPED", "SKIPPED", "SKIPPED"]
-    assert report.stopped is not None and "같은 사유" in report.stopped
+    assert report.stopped is not None and "같은 사유(공감 버튼 없음)" in report.stopped
     assert world.remaining() == lines[5:]
 
 

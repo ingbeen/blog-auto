@@ -156,6 +156,7 @@ def step_caller(
     known_secrets: Sequence[str],
     now: Callable[[], datetime],
     runner: Runner = run_subprocess,
+    five_hour_max: float | None = None,
 ) -> AgentCaller | PooledCaller:
     def caller(account_agent: AgentConfig, name: str | None) -> AgentCaller:
         return AgentCaller(
@@ -178,7 +179,7 @@ def step_caller(
     }
     return PooledCaller(
         callers,
-        five_hour_max=agent.start_five_hour_max,
+        five_hour_max=agent.start_five_hour_max if five_hour_max is None else five_hour_max,
         seven_day_max=agent.start_seven_day_max,
         usage_step=agent.steps.select,
         usage_raw_dir=run_log.run_dir / "raw" / "agent",

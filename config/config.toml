@@ -37,9 +37,10 @@ candidate_multiplier = 3                        # 선정 단계에 넘길 후보
 claude_bin = "claude"
 config_dir = "~/.blog-auto/claude-home"         # CLAUDE_CONFIG_DIR
 token_file = "~/.blog-auto/keys/claude-oauth-token"
-accounts = ["dbzoqltm3", "dbzoqltm1", "dbzoqltm5"] # 계정 우선순위 — 비우면 키 파일 계정 하나
-start_five_hour_max = 0.5                       # 실행 · 글 시작 때 5시간 사용률이 이 이하인 계정만
+accounts = ["dbzoqltm", "dbzoqltm3", "dbzoqltm1"] # 계정 우선순위 — 비우면 키 파일 계정 하나
+start_five_hour_max = 0.5                       # 수집 · 글 시작 때 5시간 사용률이 이 이하인 계정만 (댓글은 아래 comment_start_five_hour_max)
 start_seven_day_max = 0.8                       # 7일 사용률이 이 이하인 계정만
+comment_start_five_hour_max = 0.9               # 댓글 단계를 시작할 때 5시간 사용률이 이 이하인 계정만 (7일은 위 기준)
 cwd = "agent"                                   # 저장소 기준
 system_prompt_file = "agent/prompts/system.md"
 timeout_seconds = 1800
@@ -249,6 +250,9 @@ daily_limit = 10                                # 하루 등록 상한 (KST 날�
 visits_extra_min = 10                           # 한 실행에서 여는 글 수 = 오늘 남은 등록 수 + 여유. 여유는 이 값과 남은 수 × visits_extra_ratio(올림) 중 큰 것
 visits_extra_ratio = 0.4                        # 비율 (0.4 = 40%)
 existing_comments_below = 100                   # 이미 달린 댓글이 이 수 미만인 글에만 단다 (글의 「댓글」 버튼에 보이는 수)
+body_chars_min = 200                            # 본문 글자 수(공백 · 해시태그만 있는 줄 빼고)가 이보다 적은 글은 건너뛴다
+body_chars_max = 2000                           # AI 에 넘기는 본문 글자 수 상한(같은 셈) — 넘으면 앞부분과 끝부분만 넘긴다
+body_tail_chars = 600                           # 그중 끝부분 글자 수
 chars_min = 40                                  # 댓글 글자 수 (공백 포함)
 chars_max = 100
 read_chars_per_minute = 1200                    # 글에 머무는 시간 = 본문 글자 수 ÷ 이 값 (분), 아래 범위로 자른다

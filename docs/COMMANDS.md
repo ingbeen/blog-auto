@@ -5,6 +5,14 @@
 
 ## 사람이 하는 것
 
+### 글 · 댓글 실행
+
+```bash
+uv run blog run               # 글 → 댓글 (글이 편수만큼 임시저장됐을 때만 댓글) — 편수는 [run] daily_drafts, 댓글 수는 [comment] daily_limit
+uv run blog post              # 글만 — 수집 → 선정 → 작성 → 임시저장 → 텔레그램 요약 (daily_drafts 가 0 이면 --count 1)
+uv run blog comment           # 댓글만 — 목록의 이웃 글에 댓글 · 공감
+```
+
 ### 설정 바꾸기 — `config/config.toml` 한 줄
 
 말로 부탁해도 된다. 설정은 실행이 시작할 때 읽는다 — 이미 돌고 있는 실행에는 반영되지 않는다.
@@ -16,14 +24,13 @@
 | 계정 우선순위 | `[agent] accounts` 의 순서 | 다음 실행부터 — 앞 계정부터 여유 기준 안인지 본다 |
 | 계정 쉬게 하기 · 다시 쓰기 | `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |
 | 계정 추가 · 토큰 만료 | `docs/SETUP.md` §3 대로 토큰을 저장한 뒤 `[agent] accounts` 에 넣기 | 다음 실행부터 |
-| 계정 지우기 | 아래 「계정 지우기」 | 순서를 거꾸로 하면 `blog run` 이 시작을 거부한다 |
+| 계정 지우기 | 아래 「계정 지우기」 | 순서를 거꾸로 하면 `blog run` · `post` 가 시작을 거부한다 |
 | 댓글 대상 넣기 | 설정 `[comment] targets_file` 의 파일에 주소 한 줄 — 글 주소면 그 글, 블로그 주소면 그 블로그의 최신 글 | 다음 댓글 실행부터. 시도한 줄은 프로그램이 지운다 |
 | 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `visits_extra_*`(한 실행에서 여는 글 수 = 오늘 남은 등록 수 + 여유) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
-| 댓글이 많은 글 거르기 | `[comment] existing_comments_below` — 이미 달린 댓글이 이 수 이상인 글은 건너뛴다(1 이상) | 다음 실행부터 |
 
 ### 계정 지우기
 
-1. `config/config.toml` 의 `[agent] accounts` 에서 그 이름을 뺀다 — 목록에 남은 이름의 토큰이 없으면 `blog run` 이 시작을 거부한다
+1. `config/config.toml` 의 `[agent] accounts` 에서 그 이름을 뺀다 — 목록에 남은 이름의 토큰이 없으면 `blog run` · `post` 가 시작을 거부한다
 2. 아래를 차례로 친다
 
 ```bash
@@ -42,7 +49,7 @@ uv run blog chrome login       # 「blog chrome login 으로 다시 로그인하
 
 ```bash
 uv run blog schedule status    # 예약 시각 · 등록 상태 · 마지막 종료 코드
-uv run blog account list       # 우선순위 · 쉬는 계정 · 지금 계정 — 우선순위의 계정이 blog run 시작을 막으면 [문제] 와 종료 코드 1
+uv run blog account list       # 우선순위 · 쉬는 계정 · 지금 계정 — 우선순위의 계정이 blog run · post 시작을 막으면 [문제] 와 종료 코드 1
 uv run blog usage --all        # 계정마다 5시간 · 7일 사용률 · 다시 차는 시각 (계정마다 짧은 호출 1번)
 ```
 
@@ -53,7 +60,6 @@ uv run blog usage --all        # 계정마다 5시간 · 7일 사용률 · 다�
 ### 글 쓰기 · 임시저장
 
 ```bash
-uv run blog run --count 1 --trigger manual                      # 수집 → 선정 → 작성 → 임시저장 → 텔레그램 요약 (수동 실행)
 uv run blog write --keyword "<키워드>"                           # 수집 없이 이 키워드로 1편 → 임시저장 (알림 없음)
 uv run blog write --pick 1                                      # 쌓인 후보에서 선정 단계가 골라 1편 → 임시저장 (수집 · 알림 없음)
 uv run blog rewrite --post-dir runs/<실행 키>/<글 폴더>           # 그 글의 선정 · 리서치로 작성부터 다시 → 임시저장 (리서치 사용량을 아낌)
@@ -94,7 +100,7 @@ uv run blog schedule remove    # 해제 — bootout · disable · plist 삭제
 
 ```bash
 uv run blog collect            # 수집만
-uv run blog db backup          # DB 백업 — blog run 도 주 1회 한다
+uv run blog db backup          # DB 백업 — blog run · post 도 주 1회 한다
 ```
 
 ### 개발

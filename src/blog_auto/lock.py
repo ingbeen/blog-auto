@@ -30,7 +30,8 @@ def run_lock(path: Path) -> Iterator[None]:
     except BlockingIOError as exc:
         os.close(descriptor)
         raise LockError(
-            f"다른 blog 실행(run · collect · write · save)이 진행 중입니다 → 끝난 뒤 다시 실행하세요 (잠금: {path})"
+            "다른 blog 실행(run · post · comment · collect · write · rewrite · save · account use)이 진행 중입니다"
+            f" → 끝난 뒤 다시 실행하세요 (잠금: {path})"
         ) from exc
     try:
         yield

@@ -7,6 +7,7 @@ from pathlib import Path
 from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.pool import STEP_USAGE_CHECK
 from blog_auto.clock import KST
+from blog_auto.commenter.flow import SKIP_LABELS, CommentReport, SkipKind
 from blog_auto.config import REPO_ROOT, Topic
 from blog_auto.db.posts import STATUS_DRAFTED
 from blog_auto.db.runs import AgentCallUsage, Trigger
@@ -33,6 +34,13 @@ class CollectReport:
 
 
 @dataclass(frozen=True)
+class RunComments:
+    report: CommentReport | None = None
+    not_run: str | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
 class RunReport:
     run_key: str
     run_dir: Path
@@ -46,6 +54,7 @@ class RunReport:
     backup: Path | None
     warnings: tuple[str, ...]
     categories: Mapping[Topic, str]
+    comments: RunComments | None = None
 
 
 def summary_message(report: RunReport) -> str:
@@ -63,6 +72,8 @@ def summary_message(report: RunReport) -> str:
         )
     if leftovers:
         lines += ["", *leftovers]
+    if report.comments is not None:
+        lines += ["", *_comment_lines(report.comments)]
     lines += ["", *_collect_lines(report.collect)]
     lines += ["", *_usage_lines(report.usage)]
     others = []
@@ -129,7 +140,41 @@ def _alerts(report: RunReport) -> list[str]:
         alerts.append(f"[저장 안 됨] 브라우저 문제 — {_first_line(write.saves.error)}")
     if write.saves is not None and write.saves.closed_chrome:
         alerts.append(f"[경고] {CLOSED_CHROME_ALERT}")
+    comments = None if report.comments is None else report.comments.report
+    if comments is not None and comments.stop_kind is FailureKind.AUTH:
+        alerts.append(f"[긴급] 댓글: {_first_line(comments.stopped)}")
     return alerts
+
+
+def _comment_lines(comments: RunComments) -> list[str]:
+    if comments.not_run is not None:
+        return ["댓글", f"{INDENT}댓글 안 함 — {comments.not_run}"]
+    if comments.error is not None or comments.report is None:
+        return ["댓글", f"{INDENT}[오류] {_first_line(comments.error)}"]
+    report = comments.report
+    results = Counter(outcome.result for outcome in report.outcomes)
+    ended_badly = [outcome for outcome in report.outcomes if outcome.clicked and outcome.result != "COMMENTED"]
+    counts = [f"등록 {results['COMMENTED']}", f"건너뜀 {results['SKIPPED']}", f"실패 {results['FAILED']}"]
+    for label, posted in (("등록됨", True), ("등록 확인 못 함", False)):
+        marked = sum(outcome.posted is posted for outcome in ended_badly)
+        if marked:
+            counts.append(f"{label} {marked}")
+    counts.append(f"남은 줄 {'-' if report.remaining is None else report.remaining}")
+    lines = ["댓글", f"{INDENT}{' · '.join(counts)}"]
+    skips: Counter[SkipKind] = Counter(
+        outcome.skip_kind for outcome in report.outcomes if outcome.skip_kind is not None
+    )
+    if skips:
+        order = list(SKIP_LABELS)
+        ranked = sorted(skips.items(), key=lambda item: (-item[1], order.index(item[0])))
+        lines.append(f"{INDENT}건너뜀: " + " · ".join(f"{SKIP_LABELS[kind]} {count}" for kind, count in ranked))
+    if report.list_missing:
+        lines.append(f"{INDENT}댓글 대상 목록 파일이 없습니다 — 설정 [comment] targets_file 의 자리에 만드세요")
+    if report.invalid:
+        lines.append(f"{INDENT}읽지 못한 줄 {len(report.invalid)}개 (목록 파일에 그대로 둠)")
+    if report.stopped is not None:
+        lines.append(f"{INDENT}[멈춤] {_first_line(report.stopped)}")
+    return lines
 
 
 def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport) -> list[str]:

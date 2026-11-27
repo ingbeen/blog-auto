@@ -1,6 +1,6 @@
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from blog_auto.agent.calls import StepCaller
@@ -18,6 +18,8 @@ DRAFT_ATTEMPTS = 2
 DECORATION_CATEGORIES = frozenset({"So", "Me", "Mn"})
 UNIT_SYMBOLS = frozenset({0x00B0, 0x2103, 0x2109, *range(0x3380, 0x3400)})
 EMPTY_ANSWER = "comment 와 skip_reason 이 둘 다 null 입니다 — 댓글을 쓰거나, 쓰지 않을 사유 코드를 주세요"
+CUT_MARK = "(중간 생략)"
+HASHTAG = "#"
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,58 @@ class Drafted:
 
 def load_comment_rules(path: Path = COMMENT_RULES_FILE) -> tuple[Rule, ...]:
     return load_banned_rules(path)
+
+
+def body_chars(body: str) -> int:
+    return sum(_visible(line) for line in _text_lines(body))
+
+
+def prompt_body(body: str, *, chars_max: int, tail_chars: int) -> str:
+    lines = _text_lines(body)
+    if sum(_visible(line) for line in lines) <= chars_max:
+        return "\n".join(lines)
+    head, rest = _take(lines, chars_max - tail_chars)
+    tail, _ = _take([line[::-1] for line in reversed(rest)], tail_chars)
+    return "\n".join([*head, CUT_MARK, *(line[::-1] for line in reversed(tail))])
+
+
+def _text_lines(body: str) -> list[str]:
+    return [line for line in body.splitlines() if not _hashtags_only(line)]
+
+
+def _hashtags_only(line: str) -> bool:
+    words = line.split()
+    return bool(words) and all(word.startswith(HASHTAG) for word in words)
+
+
+def _visible(text: str) -> int:
+    return len("".join(text.split()))
+
+
+def _take(lines: list[str], budget: int) -> tuple[list[str], list[str]]:
+    kept: list[str] = []
+    used = 0
+    for index, line in enumerate(lines):
+        size = _visible(line)
+        if used + size <= budget:
+            kept.append(line)
+            used += size
+            continue
+        if used * 2 < budget:
+            cut = _cut_after(line, budget - used)
+            return [*kept, line[:cut]], [line[cut:], *lines[index + 1 :]]
+        return kept, lines[index:]
+    return kept, []
+
+
+def _cut_after(line: str, chars: int) -> int:
+    seen = 0
+    for index, char in enumerate(line):
+        if not char.isspace():
+            seen += 1
+            if seen == chars:
+                return index + 1
+    raise RuntimeError(f"내부 불변조건 위반: 자를 줄이 {chars}자보다 짧습니다 (줄 {_visible(line)}자)")
 
 
 def comment_variables(
@@ -92,10 +146,13 @@ def draft_comment(
 ) -> Drafted:
     limits = settings.comment
     banned = banned_md(rules)
+    shown = replace(
+        post, body=prompt_body(post.body, chars_max=limits.body_chars_max, tail_chars=limits.body_tail_chars)
+    )
     feedback: list[str] = []
     for attempt in range(1, DRAFT_ATTEMPTS + 1):
         variables = comment_variables(
-            post,
+            shown,
             recent=recent,
             chars_min=limits.chars_min,
             chars_max=limits.chars_max,

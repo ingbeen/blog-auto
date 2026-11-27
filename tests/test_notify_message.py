@@ -1,15 +1,18 @@
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
+from blog_auto.commenter.flow import CommentOutcome, CommentReport, Result
 from blog_auto.config import Topic
 from blog_auto.db.runs import AgentCallUsage
 from blog_auto.notify.message import (
     CollectReport,
+    RunComments,
     RunReport,
     crash_message,
     refusal_message,
@@ -422,3 +425,87 @@ def test_save_reasons_show_only_the_first_line(tmp_path: Path) -> None:
         "[저장 안 됨] 브라우저 문제 — BrowserType.connect_over_cdp: connect ECONNREFUSED … (전문은 run.jsonl)" in text
     )
     assert "Call log" not in text
+
+
+def _comment(result: Result, **fields: Any) -> CommentOutcome:
+    base = CommentOutcome(line="l", blog_id="a_blog", log_no="1", title="칼국수 후기", result=result)
+    return replace(base, **fields)
+
+
+def _saved_run(tmp_path: Path, comments: RunComments | None) -> list[str]:
+    run_dir = tmp_path / "20261120-0030-abcd"
+    post = _post(run_dir, 1)
+    write = _write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")])
+    return summary_message(_report(write, run_dir, comments=comments)).splitlines()
+
+
+def _section(lines: list[str]) -> list[str]:
+    start = lines.index("댓글")
+    return lines[start + 1 : lines.index("", start)]
+
+
+def test_comment_section_shows_only_counts_skip_reasons_the_stop_and_lines_left(tmp_path: Path) -> None:
+    text = "와 웨이팅 11팀이라니 진짜 맛집인가 봐요ㅎㅎ"
+    outcomes = [
+        _comment("COMMENTED", comment=text, liked=True, clicked=True, posted=True),
+        _comment("SKIPPED", skip_kind="short"),
+        _comment("SKIPPED", skip_kind="liked"),
+        _comment("SKIPPED", skip_kind="short"),
+        _comment("FAILED", reason="RuntimeError: 본문을 읽지 못했습니다"),
+    ]
+    report = CommentReport(outcomes=outcomes, stopped="오늘 댓글 상한(10개)에 닿았습니다 — 남은 줄은 …", remaining=25)
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert _section(lines) == [
+        "   등록 1 · 건너뜀 3 · 실패 1 · 남은 줄 25",
+        "   건너뜀: 본문 짧음 2 · 이미 공감 1",
+        "   [멈춤] 오늘 댓글 상한(10개)에 닿았습니다 — 남은 줄은 …",
+    ]
+    assert not any(text in line for line in lines)
+
+
+def test_comment_section_counts_clicked_comments_that_ended_badly_by_whether_they_were_seen_posted(
+    tmp_path: Path,
+) -> None:
+    outcomes = [
+        _comment("FAILED", clicked=True, posted=True),
+        _comment("FAILED", clicked=True, posted=True),
+        _comment("STOPPED", clicked=True, posted=False),
+    ]
+    report = CommentReport(outcomes=outcomes, stopped="캡차가 떴습니다", stop_kind=FailureKind.OTHER, remaining=3)
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert _section(lines)[0] == "   등록 0 · 건너뜀 0 · 실패 2 · 등록됨 2 · 등록 확인 못 함 1 · 남은 줄 3"
+
+
+@pytest.mark.parametrize(
+    ("comments", "line"),
+    [
+        (RunComments(not_run="2편 중 1편 저장"), "   댓글 안 함 — 2편 중 1편 저장"),
+        (
+            RunComments(error="RuntimeError: 크롬이 죽었습니다\n호출 기록"),
+            "   [오류] RuntimeError: 크롬이 죽었습니다 … (전문은 run.jsonl)",
+        ),
+    ],
+    ids=["not_run", "error"],
+)
+def test_comment_section_says_why_no_comment_results_came(tmp_path: Path, comments: RunComments, line: str) -> None:
+    lines = _saved_run(tmp_path, comments)
+
+    assert _section(lines) == [line]
+
+
+def test_comment_stop_on_a_login_screen_is_also_flagged_urgent_at_the_top(tmp_path: Path) -> None:
+    report = CommentReport(stopped="로그인 화면으로 넘어갔습니다", stop_kind=FailureKind.AUTH, remaining=5)
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert lines[2] == "[긴급] 댓글: 로그인 화면으로 넘어갔습니다"
+
+
+def test_post_only_run_has_no_comment_section(tmp_path: Path) -> None:
+    lines = _saved_run(tmp_path, None)
+
+    assert "댓글" not in lines

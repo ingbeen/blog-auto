@@ -162,7 +162,7 @@ def account_list() -> None:
     if overview.active is None and token_file.exists():
         console.print(Text(f"[주의] 키 파일이 계정 링크가 아닙니다: {token_file} → docs/SETUP.md §3"))
     if any(account.problem is not None for account in overview.order):
-        console.print(Text("이대로면 blog run 이 시작을 거부합니다 → 위 [문제] 를 고치세요"))
+        console.print(Text("이대로면 blog run · blog post 가 시작을 거부합니다 → 위 [문제] 를 고치세요"))
         raise typer.Exit(code=1)
 
 
@@ -519,20 +519,38 @@ def _percent(value: float | None) -> str:
     return "-" if value is None else f"{value * 100:.0f}%"
 
 
+COUNT_HELP = "쓸 편수 (없으면 설정의 run.daily_drafts)"
+NO_SAVE_HELP = "임시저장하지 않고 글 패키지만 만든다"
+
+
 @app.command()
 def run(
-    count: Annotated[int | None, typer.Option(min=1, help="쓸 편수 (없으면 설정의 run.daily_drafts)")] = None,
-    no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않고 글 패키지만 만든다")] = False,
-    trigger: Annotated[str, typer.Option(help="manual · schedule (launchd 가 schedule 로 부른다)")] = "manual",
+    count: Annotated[int | None, typer.Option(min=1, help=COUNT_HELP)] = None,
+    no_save: Annotated[bool, typer.Option("--no-save", help=f"{NO_SAVE_HELP} — 댓글도 달지 않는다")] = False,
+    trigger: Annotated[str, typer.Option(hidden=True)] = "manual",
 ) -> None:
-    """수집 → 선정 → 글마다 작성 · 검사 · 조립 → 다 쓴 뒤 임시저장 → 텔레그램 요약까지 한 번에 (발행하지 않는다)."""
+    """글(blog post) 뒤에 이웃 글 댓글(blog comment)까지 한 번에 — 글이 편수만큼 임시저장됐을 때만 댓글을 단다.
+
+    텔레그램 요약은 끝에 한 번. 발행하지 않는다. 글만은 blog post, 댓글만은 blog comment.
+    """
     console = Console()
     if trigger.lower() not in TRIGGERS:
         console.print(Text(f"--trigger 는 {' · '.join(TRIGGERS)} 중 하나여야 합니다 (받은 값: {trigger})"))
         raise typer.Exit(code=2)
-    request = RunRequest(
-        count=count, save=not no_save, trigger="SCHEDULE" if trigger.lower() == "schedule" else "MANUAL"
-    )
+    trigger_type = "SCHEDULE" if trigger.lower() == "schedule" else "MANUAL"
+    _run_pipeline(console, RunRequest(count=count, save=not no_save, trigger=trigger_type, comments=True))
+
+
+@app.command("post")
+def post_only(
+    count: Annotated[int | None, typer.Option(min=1, help=COUNT_HELP)] = None,
+    no_save: Annotated[bool, typer.Option("--no-save", help=NO_SAVE_HELP)] = False,
+) -> None:
+    """수집 → 선정 → 글마다 작성 · 검사 · 조립 → 다 쓴 뒤 임시저장 → 텔레그램 요약까지 한 번에 (발행하지 않는다)."""
+    _run_pipeline(Console(), RunRequest(count=count, save=not no_save, trigger="MANUAL", comments=False))
+
+
+def _run_pipeline(console: Console, request: RunRequest) -> None:
     with _exit_on(console, ConfigError, DatabaseError):
         outcome = run_pipeline(load_settings(), request, environ=os.environ)
     _print_run(console, outcome)
@@ -552,6 +570,13 @@ def _print_run(console: Console, outcome: RunOutcome) -> None:
             console.print(Text(f"  [경고] {warning}"))
     if outcome.write is not None:
         _print_write(console, outcome.write)
+    comments = outcome.comments
+    if comments is not None and comments.report is not None:
+        _print_comments(console, comments.report)
+    elif comments is not None and comments.not_run is not None:
+        console.print(Text(f"댓글 안 함 — {comments.not_run}"))
+    elif comments is not None:
+        console.print(Text(f"[댓글 오류] {comments.error}"))
     if outcome.backup is not None:
         console.print(Text(f"DB 백업: {outcome.backup}"))
     for warning in outcome.warnings:

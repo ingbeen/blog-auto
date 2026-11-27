@@ -16,6 +16,8 @@ from blog_auto.clock import iso, now_kst
 from blog_auto.collector.command import AgentFactory, collect_in_run, require_collect_keys
 from blog_auto.collector.phrases import PhraseExtractor
 from blog_auto.collector.pipeline import PhraseSource
+from blog_auto.commenter.command import comment_exit_code, comment_in_run, comment_summary
+from blog_auto.commenter.flow import DriverFactory as CommentDriverFactory
 from blog_auto.config import ConfigError, Settings
 from blog_auto.db.connection import DatabaseError, connect
 from blog_auto.db.maintenance import backup, backup_path, has_backup_on
@@ -23,7 +25,14 @@ from blog_auto.db.runs import Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.doctor import Status, check_key_file
 from blog_auto.lock import LockError, lock_path, run_lock
 from blog_auto.masking import mask_secrets
-from blog_auto.notify.message import CollectReport, RunReport, crash_message, refusal_message, summary_message
+from blog_auto.notify.message import (
+    CollectReport,
+    RunComments,
+    RunReport,
+    crash_message,
+    refusal_message,
+    summary_message,
+)
 from blog_auto.notify.quiet import quiet_window
 from blog_auto.notify.telegram import NotifyError, Sender, telegram_sender
 from blog_auto.publisher.save import ChromeQuitter, DriverFactory
@@ -39,6 +48,9 @@ from blog_auto.writer.command import (
 )
 
 COMMAND_RUN = "RUN"
+COMMAND_POST = "POST"
+NOT_SAVING = "임시저장하지 않는 실행"
+COMMENTS_INTERRUPTED = "댓글을 다는 중에 끊겼습니다"
 SenderFactory = Callable[[Settings], Sender | None]
 
 
@@ -47,6 +59,7 @@ class RunRequest:
     count: int | None
     save: bool
     trigger: Trigger
+    comments: bool
 
 
 @dataclass(frozen=True)
@@ -60,6 +73,7 @@ class RunDeps:
     caller_factory: CallerFactory | None = None
     painter_factory: PainterFactory | None = None
     driver_factory: DriverFactory | None = None
+    comment_driver_factory: CommentDriverFactory | None = None
     chrome_quitter: ChromeQuitter = quit_running
     link_transport: httpx.BaseTransport | None = None
     rng: random.Random | None = None
@@ -73,6 +87,7 @@ class RunOutcome:
     run_dir: Path | None = None
     collect: CollectReport | None = None
     write: WriteOutcome | None = None
+    comments: RunComments | None = None
     backup: Path | None = None
     warnings: list[str] = field(default_factory=list)
     notify_error: str | None = None
@@ -139,9 +154,15 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
         run_key = new_run_key(started)
         run_log = RunLog(settings.paths.runs_dir, run_key, known_secrets=secrets, now=now)
         run_id = start_run(
-            connection, run_key=run_key, command=COMMAND_RUN, trigger_type=request.trigger, started_at=iso(started)
+            connection,
+            run_key=run_key,
+            command=COMMAND_RUN if request.comments else COMMAND_POST,
+            trigger_type=request.trigger,
+            started_at=iso(started),
         )
-        run_log.event("run", "start", count=count, save=request.save, trigger_type=request.trigger)
+        run_log.event(
+            "run", "start", count=count, save=request.save, trigger_type=request.trigger, comments=request.comments
+        )
         outcome = RunOutcome(exit_code=1, run_key=run_key, run_dir=run_log.run_dir)
         write = WriteOutcome(run_key=run_key, run_dir=run_log.run_dir)
         crash: str | None = None
@@ -164,6 +185,14 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                 chrome_quitter=deps.chrome_quitter if request.trigger == "SCHEDULE" else None,
             )
             outcome.write = write
+            if request.comments:
+                not_run = _comments_not_run(write, count=count, save=request.save)
+                if not_run is None:
+                    outcome.comments = RunComments(error=COMMENTS_INTERRUPTED)
+                    outcome.comments = _comment(settings, connection, run_id, run_log, deps)
+                else:
+                    outcome.comments = RunComments(not_run=not_run)
+                    run_log.event("run", "comments_not_run", reason=not_run)
         except Exception as exc:
             crash = mask_secrets(f"{type(exc).__name__}: {exc}", secrets)
             run_log.event("run", "crashed", error=crash)
@@ -173,7 +202,8 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
             collect = outcome.collect
             if outcome.write is not None and collect is not None:
                 written = write_exit_code(write, save=request.save) == 0
-                outcome.exit_code = 0 if collect.error is None and written else 1
+                commented = not request.comments or _comments_passed(outcome.comments)
+                outcome.exit_code = 0 if collect.error is None and written and commented else 1
                 report = RunReport(
                     run_key=run_key,
                     run_dir=run_log.run_dir,
@@ -187,6 +217,7 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                     backup=outcome.backup,
                     warnings=tuple(outcome.warnings),
                     categories=settings.blog.categories,
+                    comments=outcome.comments,
                 )
                 outcome.notify_error = _notify(sender, settings, lambda: summary_message(report), now)
             elif crash is not None:
@@ -254,6 +285,49 @@ def _collect(
     return CollectReport(stored=stored, warnings=tuple(summary.warnings), error=error, urgent=error is not None)
 
 
+def _comments_not_run(write: WriteOutcome, *, count: int, save: bool) -> str | None:
+    if not save:
+        return NOT_SAVING
+    saved = 0 if write.saves is None else sum(outcome.result == "SAVED" for outcome in write.saves.outcomes)
+    return None if saved == count else f"{count}편 중 {saved}편 저장"
+
+
+def _comment(
+    settings: Settings, connection: sqlite3.Connection, run_id: int, run_log: RunLog, deps: RunDeps
+) -> RunComments:
+    try:
+        report = comment_in_run(
+            settings,
+            connection,
+            run_id,
+            run_log,
+            dry_run=False,
+            confirm=None,
+            driver_factory=deps.comment_driver_factory,
+            caller_factory=deps.caller_factory,
+            now=deps.now,
+            rng=deps.rng,
+            sleep=deps.sleep,
+        )
+    except Exception as exc:
+        error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
+        run_log.event("run", "comments_crashed", error=error)
+        return RunComments(error=error)
+    return RunComments(report=report)
+
+
+def _comments_passed(comments: RunComments | None) -> bool:
+    return comments is not None and comments.report is not None and comment_exit_code(comments.report) == 0
+
+
+def _comments_summary(comments: RunComments | None) -> dict[str, Any] | None:
+    if comments is None:
+        return None
+    if comments.report is None:
+        return {"not_run": comments.not_run, "error": comments.error}
+    return {"not_run": None, **comment_summary(comments.report, comments.error)}
+
+
 def _notify(
     sender: Sender | None, settings: Settings, build: Callable[[], str], now: Callable[[], datetime]
 ) -> str | None:
@@ -279,6 +353,7 @@ def _run_summary(
         if collect is None
         else {"stored": collect.stored, "warnings": list(collect.warnings), "error": collect.error},
         "write": write_summary(write, settings.paths.runs_dir),
+        "comments": _comments_summary(outcome.comments),
         "notify_error": outcome.notify_error,
         "error": crash,
     }

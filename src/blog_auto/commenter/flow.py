@@ -18,7 +18,7 @@ from blog_auto.agent.calls import AgentStepError, StepCaller
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import ChromeError
 from blog_auto.clock import iso, now_kst
-from blog_auto.commenter.drafting import PostText, draft_comment, load_comment_rules
+from blog_auto.commenter.drafting import PostText, body_chars, draft_comment, load_comment_rules
 from blog_auto.commenter.targets import Target, drop_blog, drop_line, read_targets
 from blog_auto.config import CommentConfig, Settings
 from blog_auto.db import comments as comment_db
@@ -29,8 +29,29 @@ from blog_auto.runlog import RunLog
 Result = Literal["COMMENTED", "SKIPPED", "FAILED", "DECLINED", "DRAFTED", "STOPPED"]
 LikeView = Literal["none", "on", "off", "unknown"]
 SkipKind = Literal[
-    "no_latest", "clicked_before", "mine", "no_like", "liked", "crowded", "ai_heavy", "ai_thin", "checks_failed"
+    "no_latest",
+    "clicked_before",
+    "mine",
+    "no_like",
+    "liked",
+    "crowded",
+    "short",
+    "ai_heavy",
+    "ai_thin",
+    "checks_failed",
 ]
+SKIP_LABELS: dict[SkipKind, str] = {
+    "no_latest": "최신 글 없음",
+    "clicked_before": "댓글 기록",
+    "mine": "내 댓글 있음",
+    "no_like": "공감 버튼 없음",
+    "liked": "이미 공감",
+    "crowded": "댓글 많음",
+    "short": "본문 짧음",
+    "ai_heavy": "무거운 글(AI)",
+    "ai_thin": "본문 적음(AI)",
+    "checks_failed": "자동 검사 두 번",
+}
 Confirm = Callable[[str], bool]
 COMMENT_DIR_NAME = "comment"
 FAILURES_WITHOUT_PASS_MAX = 2
@@ -270,8 +291,8 @@ def _visit_all(
                     break
                 if outcome.skip_kind is not None and skips[outcome.skip_kind] >= SAME_SKIPS_MAX:
                     report.stopped = (
-                        f"등록 없이 같은 사유(「{outcome.reason}」)로 {SAME_SKIPS_MAX}번 건너뛰어 멈췄습니다"
-                        " — 화면이 바뀌었을 수 있어 남은 줄은 그대로 둡니다"
+                        f"등록 없이 같은 사유({SKIP_LABELS[outcome.skip_kind]})로 {SAME_SKIPS_MAX}번"
+                        " 건너뛰어 멈췄습니다 — 화면이 바뀌었을 수 있어 남은 줄은 그대로 둡니다"
                     )
                     report.stop_kind = FailureKind.OTHER
                     break
@@ -314,7 +335,7 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
         view = run.driver.open_post(target.blog_id, log_no, shots_dir=shots_dir)
         title = view.title
         record.set_post(log_no, title)
-        _check_post(view, run.settings.comment.existing_comments_below)
+        _check_post(view, run.settings.comment)
         if not run.dry_run:
             run.driver.dwell(read_seconds(run.settings.comment, len(view.body), run.rng))
             comments = run.driver.open_comments()
@@ -355,7 +376,8 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
     )
 
 
-def _check_post(view: PostView, comments_below: int) -> None:
+def _check_post(view: PostView, config: CommentConfig) -> None:
+    comments_below = config.existing_comments_below
     if not view.readable:
         raise RuntimeError("본문을 읽지 못했습니다 — 옛 에디터 · 비공개 · 지운 글이거나 화면이 바뀌었을 수 있습니다")
     if view.like == "none":
@@ -374,8 +396,13 @@ def _check_post(view: PostView, comments_below: int) -> None:
             f"댓글이 이미 {view.comment_count}개인 글입니다"
             f" — {comments_below}개 이상이면 달지 않습니다 (설정 [comment] existing_comments_below)",
         )
-    if not view.body.strip():
-        raise RuntimeError("본문 글자를 읽지 못했습니다 — 사진만 있는 글이거나 화면이 바뀌었을 수 있습니다")
+    chars = body_chars(view.body)
+    if chars < config.body_chars_min:
+        raise _Skip(
+            "short",
+            f"본문 글자가 {chars}자인 글입니다 — {config.body_chars_min}자보다 적으면 달지 않습니다"
+            " (설정 [comment] body_chars_min, 공백 · 해시태그만 있는 줄은 세지 않음)",
+        )
 
 
 def _draft(run: _Run, view: PostView, shots_dir: Path) -> str:

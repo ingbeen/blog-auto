@@ -7,11 +7,14 @@ from pydantic import BaseModel
 from blog_auto.agent.prompts import render_prompt
 from blog_auto.commenter.drafting import (
     COMMENT_PROMPT,
+    CUT_MARK,
     PostText,
+    body_chars,
     check_comment,
     comment_variables,
     draft_comment,
     load_comment_rules,
+    prompt_body,
 )
 from blog_auto.config import REPO_ROOT, Settings, StepConfig, load_settings
 from blog_auto.models import CommentDraft
@@ -209,6 +212,90 @@ def test_empty_answer_without_a_skip_reason_is_asked_again(settings: Settings, t
     drafted = draft_comment(caller, settings, POST, recent=[], rules=RULES, raw_dir=tmp_path)
 
     assert (drafted.comment, drafted.attempts) == (GOOD, 2)
+
+
+def test_lines_made_only_of_hashtags_are_left_out_of_the_body_and_its_count() -> None:
+    body = "창가 룸이 좋았어요\n#수서역맛집 #개별룸\n끝 줄 #태그 섞인 문장"
+
+    shown = prompt_body(body, chars_max=2000, tail_chars=600)
+
+    assert shown == "창가 룸이 좋았어요\n끝 줄 #태그 섞인 문장"
+    assert body_chars(body) == len("창가룸이좋았어요끝줄#태그섞인문장")
+
+
+def _ten_char_lines(count: int) -> list[str]:
+    return [f"줄{index:02d}가나다라마바사" for index in range(count)]
+
+
+def test_body_at_the_limit_is_passed_whole() -> None:
+    lines = _ten_char_lines(5)
+
+    shown = prompt_body("\n".join(lines), chars_max=50, tail_chars=20)
+
+    assert shown == "\n".join(lines)
+
+
+def test_longer_body_keeps_whole_lines_from_the_start_and_the_end_around_a_cut_mark() -> None:
+    lines = _ten_char_lines(10)
+
+    shown = prompt_body("\n".join(lines), chars_max=50, tail_chars=20)
+
+    assert shown.splitlines() == [*lines[:3], CUT_MARK, *lines[-2:]]
+
+
+def test_a_line_longer_than_its_share_is_cut_inside_the_line_rather_than_dropped() -> None:
+    body = "가 " * 40 + "\n" + "나" * 80
+
+    shown = prompt_body(body, chars_max=50, tail_chars=20)
+
+    head, mark, tail = shown.splitlines()
+    assert (body_chars(head), mark, tail) == (30, CUT_MARK, "나" * 20)
+
+
+def test_a_share_already_half_full_stops_at_the_line_boundary_instead_of_cutting_a_line() -> None:
+    lines = ["가" * 20, "나" * 15, "다" * 15, "라" * 12]
+
+    shown = prompt_body("\n".join(lines), chars_max=50, tail_chars=20)
+
+    assert shown.splitlines() == ["가" * 20, CUT_MARK, "라" * 12]
+
+
+def test_one_long_paragraph_still_gives_the_ai_its_start_and_its_end() -> None:
+    shown = prompt_body("가" * 1500 + "나" * 1500, chars_max=2000, tail_chars=600)
+
+    assert shown.splitlines() == ["가" * 1400, CUT_MARK, "나" * 600]
+
+
+def test_a_short_line_beside_a_long_paragraph_does_not_use_up_the_share() -> None:
+    body = "안녕하세요\n" + "나" * 3000 + "\n감사합니다"
+
+    lines = prompt_body(body, chars_max=2000, tail_chars=600).splitlines()
+
+    cut = lines.index(CUT_MARK)
+    assert (body_chars("\n".join(lines[:cut])), body_chars("\n".join(lines[cut + 1 :]))) == (1400, 600)
+    assert (lines[0], lines[-1]) == ("안녕하세요", "감사합니다")
+
+
+MIDDLE = "양념과 밥을 비벼 먹으면 양념게장이 필요없을 정도의 밥도둑이에요."
+COPYING_MIDDLE = "양념과 밥을 비벼 먹으면 양념게장이 필요없을 정도라니 궁금해지네요. 아구불고기라는 메뉴도 신기해요."
+
+
+def test_long_body_reaches_the_ai_cut_but_the_overlap_check_reads_the_whole_body(
+    settings: Settings, tmp_path: Path
+) -> None:
+    lines = [f"문단{index:03d}가나다라마바사아자차" for index in range(300)]
+    lines.insert(150, MIDDLE)
+    post = PostText(title="평화식당", body="\n".join(lines))
+    caller = FakeCaller(
+        [CommentDraft(comment=COPYING_MIDDLE, skip_reason=None), CommentDraft(comment=GOOD, skip_reason=None)]
+    )
+
+    drafted = draft_comment(caller, settings, post, recent=[], rules=RULES, raw_dir=tmp_path)
+
+    assert CUT_MARK in caller.prompts[0]
+    assert MIDDLE not in caller.prompts[0]
+    assert "겹칩니다" in caller.prompts[1]
+    assert drafted.comment == GOOD
 
 
 def test_recent_comments_reach_the_prompt_and_none_is_spelled_out() -> None:

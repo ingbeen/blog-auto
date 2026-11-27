@@ -1,4 +1,5 @@
 import random
+import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -54,15 +55,15 @@ def run_comment(
         report = CommentReport(dry_run=dry_run)
         error: str | None = None
         try:
-            report = run_comments(
+            report = comment_in_run(
                 settings,
                 connection,
-                run_id=run_id,
-                run_log=run_log,
-                caller=(caller_factory or claude_caller(settings))(connection, run_id, run_log),
-                driver_factory=driver_factory or (preview_driver if dry_run else chrome_comment_driver),
+                run_id,
+                run_log,
                 dry_run=dry_run,
                 confirm=confirm,
+                driver_factory=driver_factory,
+                caller_factory=caller_factory,
                 now=now,
                 rng=rng,
                 sleep=sleep,
@@ -80,6 +81,37 @@ def run_comment(
         return CommentCommandOutcome(exit_code=exit_code, report=report, run_dir=run_log.run_dir)
     finally:
         connection.close()
+
+
+def comment_in_run(
+    settings: Settings,
+    connection: sqlite3.Connection,
+    run_id: int,
+    run_log: RunLog,
+    *,
+    dry_run: bool,
+    confirm: Confirm | None,
+    driver_factory: DriverFactory | None = None,
+    caller_factory: CallerFactory | None = None,
+    now: Callable[[], datetime] = now_kst,
+    rng: random.Random | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> CommentReport:
+    return run_comments(
+        settings,
+        connection,
+        run_id=run_id,
+        run_log=run_log,
+        caller=(caller_factory or claude_caller(settings, five_hour_max=settings.agent.comment_start_five_hour_max))(
+            connection, run_id, run_log
+        ),
+        driver_factory=driver_factory or (preview_driver if dry_run else chrome_comment_driver),
+        dry_run=dry_run,
+        confirm=confirm,
+        now=now,
+        rng=rng,
+        sleep=sleep,
+    )
 
 
 def comment_exit_code(report: CommentReport) -> int:

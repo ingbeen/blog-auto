@@ -20,6 +20,7 @@ from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.db.runs import AgentCallUsage
 from blog_auto.db.schema import MIGRATIONS, apply_migration
 from blog_auto.doctor import CheckResult, Status
+from blog_auto.notify.message import RunComments
 from blog_auto.publisher.command import SaveCommandOutcome
 from blog_auto.publisher.save import SaveOutcome, SaveReport
 from blog_auto.run import RunOutcome, RunRequest
@@ -434,11 +435,14 @@ def test_run_refuses_unknown_trigger(settings: Settings, monkeypatch: pytest.Mon
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (["run", "--count", "1"], RunRequest(count=1, save=True, trigger="MANUAL")),
-        (["run", "--trigger", "schedule"], RunRequest(count=None, save=True, trigger="SCHEDULE")),
-        (["run", "--no-save"], RunRequest(count=None, save=False, trigger="MANUAL")),
+        (["run"], RunRequest(count=None, save=True, trigger="MANUAL", comments=True)),
+        (["run", "--count", "1"], RunRequest(count=1, save=True, trigger="MANUAL", comments=True)),
+        (["run", "--trigger", "schedule"], RunRequest(count=None, save=True, trigger="SCHEDULE", comments=True)),
+        (["run", "--no-save"], RunRequest(count=None, save=False, trigger="MANUAL", comments=True)),
+        (["post"], RunRequest(count=None, save=True, trigger="MANUAL", comments=False)),
+        (["post", "--count", "1", "--no-save"], RunRequest(count=1, save=False, trigger="MANUAL", comments=False)),
     ],
-    ids=["manual_count", "schedule", "no_save"],
+    ids=["run_from_settings", "run_count", "run_schedule", "run_no_save", "post_from_settings", "post_options"],
 )
 def test_run_passes_request_and_exit_code(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str], expected: RunRequest
@@ -456,6 +460,23 @@ def test_run_passes_request_and_exit_code(
     assert received == [expected]
     assert result.exit_code == 1
     assert "[시작 안 함] 다른 blog 실행이 진행 중입니다" in result.output
+
+
+def test_trigger_option_is_left_out_of_the_run_help() -> None:
+    result = runner.invoke(cli.app, ["run", "--help"])
+
+    assert result.exit_code == 0
+    assert "--count" in result.output
+    assert "--trigger" not in result.output
+
+
+def test_run_screen_says_why_no_comment_was_made(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    outcome = RunOutcome(exit_code=1, comments=RunComments(not_run="2편 중 1편 저장"))
+    monkeypatch.setattr(cli, "run_pipeline", lambda *args, **kwargs: outcome)
+
+    result = runner.invoke(cli.app, ["run"])
+
+    assert "댓글 안 함 — 2편 중 1편 저장" in result.output
 
 
 class RecordingSender:
@@ -621,7 +642,7 @@ def test_account_list_exits_one_when_an_account_in_the_priority_would_stop_the_r
 
     assert result.exit_code == 1
     assert "  2. gone  [문제] 저장된 계정이 아닙니다: gone" in result.output
-    assert "blog run 이 시작을 거부합니다" in result.output
+    assert "blog run · blog post 가 시작을 거부합니다" in result.output
 
 
 def test_account_list_with_an_empty_priority_says_runs_use_the_current_account(

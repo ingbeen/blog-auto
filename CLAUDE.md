@@ -37,7 +37,7 @@
 
 - 5시간 · 7일 사용률은 **사람에게 묻지 않는다** — `blog usage --all` 로 직접 재서 실행 시점을 정하고 보고한다 (`docs/DESIGN.md` §8.3)
 - 계정도 사람에게 묻지 않는다 — 수집 · 작성 · 다시 쓰기는 프로그램이 설정 `[agent] accounts` 순서로 고른다(`docs/DESIGN.md` §3.5). 모든 계정이 여유 기준 밖이면 다시 차는 시각을 알리고 기다린다
-- 네이버 계정에 임시저장되거나 댓글이 달리는 실행(`blog run` · `write` · `rewrite` · `save` · `comment` — `--dry-run` 은 빼고)은 돌리기 직전에 사람의 확인을 받는다
+- 네이버 계정에 임시저장되거나 댓글이 달리는 실행(`blog run` · `post` · `write` · `rewrite` · `save` · `comment` — `--dry-run` 은 빼고)은 돌리기 직전에 사람의 확인을 받는다
 - 명령은 `docs/COMMANDS.md` 「사용 한도 · 계정」, 계정 추가는 `docs/SETUP.md` §3
 
 ## 절대 규칙 (코드로도 막는다)
