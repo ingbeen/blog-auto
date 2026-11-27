@@ -1,11 +1,23 @@
-from collections.abc import Iterator
+import random
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
 
-from blog_auto.commenter.page import COMMENT_INPUT, post_text, require_write_box_ready
+from blog_auto.commenter.page import (
+    COMMENT_INPUT,
+    ChromeCommentDriver,
+    comment_count,
+    post_text,
+    read_comment_count,
+    require_write_box_ready,
+)
+from blog_auto.config import load_settings
 
+WriteConfig = Callable[[dict[str, str]], Path]
 BOX_ID = "naverComment_201_224491003158"
+RSS_PATTERN = "https://rss.blog.naver.com/**"
 SUBMIT_TAG = '<button class="u_cbox_btn_upload" data-action="write#request"'
 LATE_SUBMIT_SCRIPT = """<script>
 setTimeout(() => {
@@ -117,3 +129,106 @@ def test_post_text_joins_paragraph_and_table_lines_and_drops_empty_ones() -> Non
 
 def test_post_without_exactly_one_editor_body_is_unreadable() -> None:
     assert post_text({"containerCount": 0, "title": None, "components": []}) == ("", "", False)
+
+
+@pytest.mark.parametrize(
+    ("label", "count"),
+    [
+        ("댓글 45 새 댓글 이 글에 댓글 단 블로거 열고 닫기", 45),
+        ("댓글 쓰기 이 글에 댓글 단 블로거 열고 닫기", 0),
+        ("댓글\n  100", 100),
+        ("댓글 99+", None),
+        ("댓글 1,234", None),
+        ("댓글 많음", None),
+        ("공감 45", None),
+        ("", None),
+    ],
+    ids=[
+        "with_comments",
+        "no_comments_yet",
+        "line_break_inside",
+        "capped_number",
+        "thousands_separator",
+        "no_number",
+        "other_button",
+        "empty",
+    ],
+)
+def test_comment_count_is_the_number_on_the_comment_button_and_none_for_an_unknown_shape(
+    label: str, count: int | None
+) -> None:
+    assert comment_count(label) == count
+
+
+@pytest.mark.parametrize(
+    ("html", "count"),
+    [
+        ('<a id="Comi7" role="button">댓글 <em>45</em> <span>새 댓글</span></a>', 45),
+        ('<a id="Comi8" role="button">댓글 45</a>', None),
+        ('<a id="Comi7">댓글 3</a><a id="Comi7">댓글 3</a>', None),
+    ],
+    ids=["this_posts_button", "only_another_posts_button", "two_buttons"],
+)
+def test_comment_count_is_read_only_from_the_single_comment_button_of_that_post(
+    page: Page, html: str, count: int | None
+) -> None:
+    page.set_content(html)
+
+    assert read_comment_count(page.main_frame, "7") == count
+
+
+def _rss(*links: str) -> str:
+    items = "".join(f"<item><title>글</title><link>{link}</link></item>" for link in links)
+    return f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>t</title>{items}</channel></rss>'
+
+
+@pytest.fixture
+def context(browser: Browser) -> Iterator[BrowserContext]:
+    opened = browser.new_context()
+    yield opened
+    opened.close()
+
+
+@pytest.fixture
+def rss_driver(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path
+) -> Callable[[int, str], ChromeCommentDriver]:
+    def make(status: int, body: str) -> ChromeCommentDriver:
+        def answer(route: Route) -> None:
+            route.fulfill(status=status, body=body, content_type="application/xml")
+
+        context.route(RSS_PATTERN, answer)
+        return ChromeCommentDriver(context, load_settings(write_config({}), tmp_path / ".env"), random.Random(7))
+
+    return make
+
+
+def test_latest_post_is_the_first_post_of_the_blog_in_its_rss(
+    rss_driver: Callable[[int, str], ChromeCommentDriver],
+) -> None:
+    body = _rss("https://blog.naver.com/a_blog/224491003158?fromRss=true", "https://blog.naver.com/a_blog/224490000000")
+    driver = rss_driver(200, body)
+
+    assert driver.latest_log_no("a_blog") == "224491003158"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [_rss(), _rss("https://blog.naver.com/other_blog/224491003158"), _rss("https://blog.naver.com/a_blog?no=1")],
+    ids=["no_items", "only_other_blogs_posts", "link_shape_changed"],
+)
+def test_rss_received_without_any_post_of_the_blog_fails_instead_of_meaning_no_latest_post(
+    rss_driver: Callable[[int, str], ChromeCommentDriver], body: str
+) -> None:
+    driver = rss_driver(200, body)
+
+    with pytest.raises(RuntimeError, match="하나도"):
+        driver.latest_log_no("a_blog")
+
+
+def test_rss_not_found_means_the_blog_has_no_latest_post(
+    rss_driver: Callable[[int, str], ChromeCommentDriver],
+) -> None:
+    driver = rss_driver(404, "<html><body>Not Found</body></html>")
+
+    assert driver.latest_log_no("a_blog") is None

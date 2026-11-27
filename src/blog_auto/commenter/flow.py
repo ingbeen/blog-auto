@@ -2,6 +2,7 @@ import math
 import random
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
@@ -22,16 +23,26 @@ from blog_auto.commenter.targets import Target, drop_blog, drop_line, read_targe
 from blog_auto.config import CommentConfig, Settings
 from blog_auto.db import comments as comment_db
 from blog_auto.gates.banned import Rule
+from blog_auto.models import CommentSkipReason
 from blog_auto.runlog import RunLog
 
 Result = Literal["COMMENTED", "SKIPPED", "FAILED", "DECLINED", "DRAFTED", "STOPPED"]
 LikeView = Literal["none", "on", "off", "unknown"]
+SkipKind = Literal[
+    "no_latest", "clicked_before", "mine", "no_like", "liked", "crowded", "ai_heavy", "ai_thin", "checks_failed"
+]
 Confirm = Callable[[str], bool]
 COMMENT_DIR_NAME = "comment"
-CONSECUTIVE_FAILURES_MAX = 2
+FAILURES_WITHOUT_PASS_MAX = 2
+SAME_SKIPS_MAX = 3
+PAGE_PASSED: frozenset[Result] = frozenset({"COMMENTED", "DECLINED", "DRAFTED"})
+DB_SKIPS: frozenset[SkipKind] = frozenset({"clicked_before"})
 READ_JITTER = 0.2
 AI_STOP_KINDS = frozenset({FailureKind.LIMIT, FailureKind.AUTH})
-SKIP_LABELS = {"heavy": "무거운 글", "thin": "본문이 거의 없는 글"}
+AI_SKIPS: dict[CommentSkipReason, tuple[SkipKind, str]] = {
+    "heavy": ("ai_heavy", "무거운 글"),
+    "thin": ("ai_thin", "본문이 거의 없는 글"),
+}
 
 
 class CommentStop(Exception):
@@ -47,6 +58,7 @@ class PostView:
     body: str
     readable: bool
     like: LikeView
+    comment_count: int | None
 
 
 @dataclass(frozen=True)
@@ -97,6 +109,7 @@ class CommentOutcome:
     notes: tuple[str, ...] = ()
     clicked: bool = False
     posted: bool = False
+    skip_kind: SkipKind | None = None
 
 
 @dataclass
@@ -111,7 +124,9 @@ class CommentReport:
 
 
 class _Skip(Exception):
-    pass
+    def __init__(self, kind: SkipKind, message: str) -> None:
+        super().__init__(message)
+        self.kind: SkipKind = kind
 
 
 @dataclass
@@ -207,6 +222,7 @@ def _visit_all(
     config = settings.comment
     done_blogs: set[str] = set()
     visits = failures = 0
+    skips: Counter[SkipKind] = Counter()
     remaining = config.daily_limit if dry_run else max(config.daily_limit - _clicks_today(connection, now), 0)
     max_visits = visit_cap(config, remaining)
     try:
@@ -238,10 +254,23 @@ def _visit_all(
                         report.stopped = f"댓글 대상 목록을 고치지 못해 멈췄습니다 — {exc}"
                         report.stop_kind = FailureKind.OTHER
                         break
-                failures = failures + 1 if outcome.result == "FAILED" else 0
-                if failures >= CONSECUTIVE_FAILURES_MAX:
+                if outcome.result in PAGE_PASSED:
+                    failures = 0
+                    skips.clear()
+                elif outcome.result == "FAILED":
+                    failures += 1
+                elif outcome.skip_kind is not None and outcome.skip_kind not in DB_SKIPS:
+                    skips[outcome.skip_kind] += 1
+                if failures >= FAILURES_WITHOUT_PASS_MAX:
                     report.stopped = (
-                        f"모르는 오류가 {failures}번 연달아 나 멈췄습니다"
+                        f"등록 없이 모르는 오류가 {failures}번 나 멈췄습니다"
+                        " — 화면이 바뀌었을 수 있어 남은 줄은 그대로 둡니다"
+                    )
+                    report.stop_kind = FailureKind.OTHER
+                    break
+                if outcome.skip_kind is not None and skips[outcome.skip_kind] >= SAME_SKIPS_MAX:
+                    report.stopped = (
+                        f"등록 없이 같은 사유(「{outcome.reason}」)로 {SAME_SKIPS_MAX}번 건너뛰어 멈췄습니다"
                         " — 화면이 바뀌었을 수 있어 남은 줄은 그대로 둡니다"
                     )
                     report.stop_kind = FailureKind.OTHER
@@ -278,19 +307,19 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
     try:
         log_no = log_no or run.driver.latest_log_no(target.blog_id)
         if log_no is None:
-            raise _Skip("블로그의 최신 글을 찾지 못했습니다 — 블로그 ID 를 확인하세요")
+            raise _Skip("no_latest", "블로그의 최신 글을 찾지 못했습니다 — 블로그 ID 를 확인하세요")
         if not run.dry_run and comment_db.clicked_before(run.connection, target.blog_id, log_no):
-            raise _Skip("이미 댓글을 단 글입니다 (댓글 기록)")
+            raise _Skip("clicked_before", "이미 댓글을 단 글입니다 (댓글 기록)")
         shots_dir = run.run_log.run_dir / COMMENT_DIR_NAME / f"{index:02d}-{target.blog_id}-{log_no}"
         view = run.driver.open_post(target.blog_id, log_no, shots_dir=shots_dir)
         title = view.title
         record.set_post(log_no, title)
-        _check_post(view)
+        _check_post(view, run.settings.comment.existing_comments_below)
         if not run.dry_run:
             run.driver.dwell(read_seconds(run.settings.comment, len(view.body), run.rng))
             comments = run.driver.open_comments()
             if comments.mine:
-                raise _Skip("이미 내 댓글이 있는 글입니다")
+                raise _Skip("mine", "이미 내 댓글이 있는 글입니다")
         text = _draft(run, view, shots_dir)
         if run.dry_run:
             return _outcome(target, log_no, title, "DRAFTED", comment=text)
@@ -303,7 +332,7 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
             confirm=run.confirm,
         )
     except _Skip as skip:
-        return record.finish(_outcome(target, log_no, title, "SKIPPED", reason=str(skip)))
+        return record.finish(_outcome(target, log_no, title, "SKIPPED", reason=str(skip), skip_kind=skip.kind))
     except CommentStop as stop:
         stop.outcome = record.finish(_outcome(target, log_no, title, "STOPPED", reason=str(stop), comment=text))
         raise
@@ -326,15 +355,25 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
     )
 
 
-def _check_post(view: PostView) -> None:
+def _check_post(view: PostView, comments_below: int) -> None:
     if not view.readable:
         raise RuntimeError("본문을 읽지 못했습니다 — 옛 에디터 · 비공개 · 지운 글이거나 화면이 바뀌었을 수 있습니다")
     if view.like == "none":
-        raise _Skip("공감 버튼이 없는 글입니다")
+        raise _Skip("no_like", "공감 버튼이 없는 글입니다")
     if view.like == "on":
-        raise _Skip("이미 공감한 글입니다 — 댓글을 단 글로 봅니다")
+        raise _Skip("liked", "이미 공감한 글입니다 — 댓글을 단 글로 봅니다")
     if view.like == "unknown":
         raise RuntimeError("공감 버튼의 상태를 읽지 못했습니다 — 화면이 바뀌었을 수 있습니다")
+    if view.comment_count is None:
+        raise RuntimeError(
+            "「댓글」 버튼에서 댓글 수를 읽지 못했습니다 — 댓글을 막은 글이거나 화면이 바뀌었을 수 있습니다"
+        )
+    if view.comment_count >= comments_below:
+        raise _Skip(
+            "crowded",
+            f"댓글이 이미 {view.comment_count}개인 글입니다"
+            f" — {comments_below}개 이상이면 달지 않습니다 (설정 [comment] existing_comments_below)",
+        )
     if not view.body.strip():
         raise RuntimeError("본문 글자를 읽지 못했습니다 — 사진만 있는 글이거나 화면이 바뀌었을 수 있습니다")
 
@@ -353,9 +392,10 @@ def _draft(run: _Run, view: PostView, shots_dir: Path) -> str:
         raw_dir=shots_dir / "raw",
     )
     if drafted.skip_reason is not None:
-        raise _Skip(f"AI 가 쓰지 않기로 했습니다 — {SKIP_LABELS[drafted.skip_reason]}")
+        kind, label = AI_SKIPS[drafted.skip_reason]
+        raise _Skip(kind, f"AI 가 쓰지 않기로 했습니다 — {label}")
     if drafted.comment is None:
-        raise _Skip("댓글이 자동 검사에 두 번 걸렸습니다 — " + " / ".join(drafted.problems))
+        raise _Skip("checks_failed", "댓글이 자동 검사에 두 번 걸렸습니다 — " + " / ".join(drafted.problems))
     run.drafted.append(drafted.comment)
     return drafted.comment
 
@@ -380,6 +420,7 @@ def _outcome(
     comment: str | None = None,
     liked: bool | None = None,
     notes: tuple[str, ...] = (),
+    skip_kind: SkipKind | None = None,
 ) -> CommentOutcome:
     return CommentOutcome(
         line=target.line,
@@ -391,6 +432,7 @@ def _outcome(
         comment=comment,
         liked=liked,
         notes=notes,
+        skip_kind=skip_kind,
     )
 
 

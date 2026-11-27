@@ -54,6 +54,7 @@ class FakePost:
     fail_after_posted: bool = False
     stop_after_posted: bool = False
     body: str | None = None
+    comment_count: int | None = 0
 
 
 @dataclass
@@ -77,7 +78,13 @@ class FakeDriver:
         if self.current.fail_on_open:
             raise RuntimeError("화면이 바뀌었습니다")
         body = BODY if self.current.body is None else self.current.body
-        return PostView(title=f"{blog_id} 글", body=body, readable=self.current.readable, like=self.current.like)
+        return PostView(
+            title=f"{blog_id} 글",
+            body=body,
+            readable=self.current.readable,
+            like=self.current.like,
+            comment_count=self.current.comment_count,
+        )
 
     def dwell(self, seconds: float) -> None:
         self.dwelled.append(seconds)
@@ -202,7 +209,12 @@ def _world(write_config: WriteConfig, tmp_path: Path, **config: str) -> Iterator
 
 
 def _defaults(config: dict[str, str]) -> dict[str, tuple[str, str]]:
-    defaults = {"daily_limit": "10", "visits_extra_min": "10", "visits_extra_ratio": "0.4"}
+    defaults = {
+        "daily_limit": "10",
+        "visits_extra_min": "10",
+        "visits_extra_ratio": "0.4",
+        "existing_comments_below": "100",
+    }
     return {key: (defaults[key], value) for key, value in config.items()}
 
 
@@ -457,14 +469,15 @@ def test_visit_cap_margin_is_the_exact_decimal_product_rounded_up(
 
 def test_visit_cap_stops_the_run_and_keeps_the_rest(write_config: WriteConfig, tmp_path: Path) -> None:
     with _world(write_config, tmp_path, daily_limit="2", visits_extra_min="1", visits_extra_ratio="0.0") as world:
-        for blog_id in ("a_blog", "b_blog", "c_blog"):
-            world.driver.posts[(blog_id, "1")] = FakePost(like="on")
+        world.driver.posts[("a_blog", "1")] = FakePost(like="on")
+        world.driver.posts[("b_blog", "1")] = FakePost(like="none")
+        world.driver.posts[("c_blog", "1")] = FakePost(mine=True)
         world.write_targets(_line("a_blog", "1"), _line("b_blog", "1"), _line("c_blog", "1"), _line("d_blog", "1"))
 
         report = world.run()
 
         assert len(world.driver.opened) == 3
-        assert report.stopped is not None
+        assert report.stopped is not None and "여는 글 상한" in report.stopped
         assert world.remaining() == [_line("d_blog", "1")]
 
 
@@ -474,14 +487,16 @@ def test_visit_cap_shrinks_with_the_clicks_already_made_today(write_config: Writ
             world.connection, run_id=world.run_id, target_line="x", blog_id="z", log_no="9", started_at="t"
         )
         comment_db.mark_clicked(world.connection, earlier, clicked_at="2026-11-26T00:10:00+09:00", comment="오늘 앞")
-        blogs = ("a_blog", "b_blog", "c_blog", "d_blog")
-        for blog_id in blogs:
-            world.driver.posts[(blog_id, "1")] = FakePost(like="on")
-        world.write_targets(*(_line(blog_id, "1") for blog_id in blogs))
+        posts = {"a_blog": FakePost(like="on"), "b_blog": FakePost(like="none"), "c_blog": FakePost(mine=True)}
+        posts["d_blog"] = FakePost(like="on")
+        for blog_id, post in posts.items():
+            world.driver.posts[(blog_id, "1")] = post
+        world.write_targets(*(_line(blog_id, "1") for blog_id in posts))
 
-        world.run()
+        report = world.run()
 
         assert len(world.driver.opened) == 3
+        assert report.stopped is not None and "여는 글 상한" in report.stopped
 
 
 def test_stop_before_clicking_keeps_the_current_and_later_lines(world: World) -> None:
@@ -526,6 +541,190 @@ def test_a_failure_followed_by_a_success_does_not_stop_the_run(world: World) -> 
     report = world.run()
 
     assert [outcome.result for outcome in report.outcomes] == ["FAILED", "COMMENTED", "FAILED", "COMMENTED"]
+
+
+def _list_posts(world: World, *posts: FakePost) -> list[str]:
+    lines = []
+    for index, post in enumerate(posts):
+        blog_id = f"blog{index}"
+        world.driver.posts[(blog_id, "1")] = post
+        lines.append(_line(blog_id, "1"))
+    world.write_targets(*lines)
+    return lines
+
+
+def test_failures_with_only_skips_between_them_stop_the_run(world: World) -> None:
+    failing = FakePost(fail_on_open=True)
+    lines = _list_posts(world, failing, FakePost(like="on"), failing, FakePost())
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "SKIPPED", "FAILED"]
+    assert report.stop_kind is FailureKind.OTHER
+    assert world.remaining() == lines[3:]
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "passed"),
+    [(False, "DECLINED"), (True, "DRAFTED")],
+    ids=["declined_at_the_prompt", "drafted_in_dry_run"],
+)
+def test_a_post_that_passed_every_page_check_starts_the_failure_count_over(
+    world: World, dry_run: bool, passed: str
+) -> None:
+    failing = FakePost(fail_on_open=True)
+    _list_posts(world, failing, FakePost(), failing, FakePost())
+
+    report = world.run(dry_run=dry_run, confirm=None if dry_run else lambda _summary: False)
+
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", passed, "FAILED", passed]
+    assert report.stopped is None
+
+
+@pytest.mark.parametrize(
+    ("post", "answer"),
+    [(FakePost(like="none"), None), (FakePost(), CommentDraft(comment=None, skip_reason="thin"))],
+    ids=["like_area_not_found", "ai_finds_no_body"],
+)
+def test_three_skips_for_the_same_reason_without_a_comment_stop_the_run_and_keep_the_rest(
+    world: World, post: FakePost, answer: CommentDraft | None
+) -> None:
+    lines = _list_posts(world, post, post, post, post)
+    if answer is not None:
+        world.caller.answers = [answer, answer, answer, answer]
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["SKIPPED", "SKIPPED", "SKIPPED"]
+    assert report.stop_kind is FailureKind.OTHER
+    assert world.remaining() == lines[3:]
+
+
+def test_comments_that_fail_the_checks_twice_are_one_reason_even_when_the_failed_checks_differ(world: World) -> None:
+    too_short = ("짧아요", "짧아요", "짧은 말", "짧은 말", "짧다", "짧다")
+    world.caller.answers = [CommentDraft(comment=text, skip_reason=None) for text in too_short]
+    lines = _list_posts(world, FakePost(), FakePost(), FakePost(), FakePost())
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["SKIPPED", "SKIPPED", "SKIPPED"]
+    assert len({outcome.reason for outcome in report.outcomes}) == 3
+    assert world.remaining() == lines[3:]
+
+
+def test_same_reason_skips_are_counted_across_failures_and_other_skips_until_a_comment(world: World) -> None:
+    no_like = FakePost(like="none")
+    lines = _list_posts(world, no_like, FakePost(fail_on_open=True), no_like, FakePost(like="on"), no_like, FakePost())
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["SKIPPED", "FAILED", "SKIPPED", "SKIPPED", "SKIPPED"]
+    assert report.stopped is not None and "같은 사유" in report.stopped
+    assert world.remaining() == lines[5:]
+
+
+def test_a_comment_starts_the_same_reason_skip_count_over(world: World) -> None:
+    no_like = FakePost(like="none")
+    _list_posts(world, no_like, no_like, FakePost(), no_like, no_like, FakePost())
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == [
+        "SKIPPED",
+        "SKIPPED",
+        "COMMENTED",
+        "SKIPPED",
+        "SKIPPED",
+        "COMMENTED",
+    ]
+    assert report.stopped is None
+
+
+def test_skips_for_different_reasons_do_not_stop_the_run(world: World) -> None:
+    no_like, liked = FakePost(like="none"), FakePost(like="on")
+    _list_posts(world, no_like, liked, FakePost(mine=True), no_like, liked, FakePost(comment_count=1000))
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["SKIPPED"] * 6
+    assert report.stopped is None
+
+
+def test_posts_skipped_from_the_comment_records_do_not_count_toward_the_same_reason_stop(world: World) -> None:
+    _list_posts(world, FakePost(), FakePost(), FakePost(), FakePost())
+    for index in range(3):
+        earlier = comment_db.start_comment(
+            world.connection, run_id=world.run_id, target_line="x", blog_id=f"blog{index}", log_no="1", started_at="t"
+        )
+        comment_db.mark_clicked(world.connection, earlier, clicked_at="2026-11-20T01:00:00+09:00", comment="앞 댓글")
+
+    report = world.run()
+
+    assert [outcome.result for outcome in report.outcomes] == ["SKIPPED", "SKIPPED", "SKIPPED", "COMMENTED"]
+    assert (report.stopped, world.remaining()) == (None, [])
+
+
+@pytest.mark.parametrize(
+    ("below", "count", "result"), [(50, 49, "COMMENTED"), (50, 50, "SKIPPED")], ids=["just_below", "at_the_setting"]
+)
+def test_post_is_commented_only_while_its_comment_count_is_below_the_setting(
+    write_config: WriteConfig, tmp_path: Path, below: int, count: int, result: str
+) -> None:
+    with _world(write_config, tmp_path, existing_comments_below=str(below)) as world:
+        world.driver.posts[("a_blog", "1")] = FakePost(comment_count=count)
+        world.write_targets(_line("a_blog", "1"))
+
+        report = world.run()
+
+        assert report.outcomes[0].result == result
+
+
+def test_crowded_post_is_skipped_and_removed_before_dwelling_or_calling_the_ai(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(comment_count=world.settings.comment.existing_comments_below)
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "SKIPPED"
+    assert (world.driver.dwelled, world.caller.prompts, world.remaining()) == ([], [], [])
+
+
+def test_unreadable_comment_count_fails_before_dwelling_or_calling_the_ai(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(comment_count=None)
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "FAILED"
+    assert "댓글 수" in (report.outcomes[0].reason or "")
+    assert (world.driver.dwelled, world.caller.prompts) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("post", "reason"),
+    [(FakePost(like="on", comment_count=None), "이미 공감한"), (FakePost(comment_count=1000, body=""), "댓글이 이미")],
+    ids=["like_state_before_unreadable_count", "crowded_before_missing_body_text"],
+)
+def test_skip_reasons_come_before_the_page_checks_that_follow_them(world: World, post: FakePost, reason: str) -> None:
+    world.driver.posts[("a_blog", "1")] = post
+    world.write_targets(_line("a_blog", "1"))
+
+    report = world.run()
+
+    assert report.outcomes[0].result == "SKIPPED"
+    assert reason in (report.outcomes[0].reason or "")
+
+
+def test_blog_address_whose_latest_post_is_crowded_is_skipped_without_looking_for_another_post(world: World) -> None:
+    world.driver.latest["a_blog"] = "77"
+    world.driver.posts[("a_blog", "77")] = FakePost(comment_count=world.settings.comment.existing_comments_below)
+    world.write_targets(_line("a_blog"))
+
+    report = world.run()
+
+    assert world.driver.opened == [("a_blog", "77")]
+    assert report.outcomes[0].result == "SKIPPED"
+    assert world.remaining() == []
 
 
 def test_ai_skip_removes_the_line_without_posting(world: World) -> None:

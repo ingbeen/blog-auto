@@ -309,6 +309,7 @@ class CommentConfig(_Section):
     daily_limit: NonNegativeInt
     visits_extra_min: NonNegativeInt
     visits_extra_ratio: UnitInterval
+    existing_comments_below: PositiveInt
     chars_min: PositiveInt
     chars_max: PositiveInt
     read_chars_per_minute: PositiveInt

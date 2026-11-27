@@ -62,7 +62,8 @@ ACTIVE_ID_JS = "() => document.activeElement ? document.activeElement.id : null"
 FOCUS_TRY_JS = "(el) => { el.focus(); return document.activeElement === el; }"
 VIEWPORT_JS = "() => [window.innerWidth, window.innerHeight]"
 RSS_NOT_FOUND = 404
-COMMENT_COUNT = re.compile(r"^댓글\s*(\d+)")
+COMMENT_COUNT = re.compile(r"댓글 ?(\d+)(?: |$)")
+NO_COMMENTS_YET = re.compile(r"댓글 ?쓰기(?: |$)")
 COMMENTS_JS = """
 (box) => Array.from(box.querySelectorAll('li.u_cbox_comment')).map((li) => ({
   mine: (li.getAttribute('data-info') || '').includes('mine:true'),
@@ -71,9 +72,16 @@ COMMENTS_JS = """
 """
 
 
-def _comment_count(label: str) -> int:
-    match = COMMENT_COUNT.match(" ".join(label.split()))
-    return int(match.group(1)) if match else 0
+def comment_count(label: str) -> int | None:
+    text = " ".join(label.split())
+    if match := COMMENT_COUNT.match(text):
+        return int(match.group(1))
+    return 0 if NO_COMMENTS_YET.match(text) else None
+
+
+def read_comment_count(frame: Frame, log_no: str) -> int | None:
+    button = frame.locator(COMMENT_BUTTON.format(log_no=log_no))
+    return comment_count(button.inner_text()) if button.count() == 1 else None
 
 
 def require_write_box_ready(box: Locator, field: Locator, *, wait_ms: int) -> None:
@@ -134,7 +142,12 @@ class ChromeCommentDriver:
                 f"RSS 를 받지 못했습니다 (상태 {status}) — 이 줄은 지웁니다. 다시 달려면 목록에 다시 넣으세요"
             )
         refs = parse_rss(response.text(), blog_id)
-        return refs[0].log_no if refs else None
+        if not refs:
+            raise RuntimeError(
+                "RSS 는 받았는데 이 블로그의 글을 하나도 읽지 못했습니다 — 글이 없는 블로그이거나 RSS 꼴이 바뀌었을 수"
+                " 있습니다. 이 줄은 지웁니다. 다시 달려면 목록에 다시 넣으세요"
+            )
+        return refs[0].log_no
 
     def open_post(self, blog_id: str, log_no: str, *, shots_dir: Path) -> PostView:
         page = self._tab()
@@ -159,7 +172,13 @@ class ChromeCommentDriver:
         title, body, readable = post_text(frame.evaluate(EXTRACT_JS))
         shots_dir.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=shots_dir / "post.png")
-        return PostView(title=title, body=body, readable=readable, like=self._like_view(frame, log_no))
+        return PostView(
+            title=title,
+            body=body,
+            readable=readable,
+            like=self._like_view(frame, log_no),
+            comment_count=read_comment_count(frame, log_no),
+        )
 
     def dwell(self, seconds: float) -> None:
         page = self._tab()
@@ -176,7 +195,9 @@ class ChromeCommentDriver:
         button = frame.locator(COMMENT_BUTTON.format(log_no=log_no))
         if button.count() != 1:
             raise RuntimeError(f"「댓글」 버튼이 {button.count()}개 — 댓글을 막은 글이거나 화면이 바뀌었을 수 있습니다")
-        expected = _comment_count(button.inner_text())
+        expected = comment_count(button.inner_text())
+        if expected is None:
+            raise RuntimeError("「댓글」 버튼에서 댓글 수를 읽지 못했습니다 — 화면이 바뀌었을 수 있습니다")
         if box.locator(WRITE_WRAP).filter(visible=True).count() == 0:
             button.scroll_into_view_if_needed()
             self._pause()
@@ -354,7 +375,7 @@ class PreviewDriver:
         except ExtractStop as exc:
             raise CommentStop(FailureKind.OTHER, str(exc)) from exc
         title, body, readable = post_text(raw.data)
-        return PostView(title=title, body=body, readable=readable, like="off")
+        return PostView(title=title, body=body, readable=readable, like="off", comment_count=0)
 
     def dwell(self, seconds: float) -> None:
         return None
