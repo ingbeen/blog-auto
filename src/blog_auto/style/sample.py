@@ -72,7 +72,7 @@ class Sample(BaseModel):
 def pack_dir(packs_dir: Path, name: str) -> Path:
     if not PACK_NAME.match(name):
         raise ValueError(
-            f"팩 이름 「{name}」은 쓸 수 없습니다 → 영문 · 숫자 · _ · - 로, 영문이나 숫자로 시작하게 (예: smy375)"
+            f"팩 이름 「{name}」은 쓸 수 없습니다 → 영문 · 숫자 · _ · - 로, 영문이나 숫자로 시작하게 (예: casual)"
         )
     return packs_dir / name
 

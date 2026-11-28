@@ -16,7 +16,7 @@ from blog_auto.commenter.page import (
 from blog_auto.config import load_settings
 
 WriteConfig = Callable[[dict[str, str]], Path]
-BOX_ID = "naverComment_201_224491003158"
+BOX_ID = "naverComment_201_100000000010"
 RSS_PATTERN = "https://rss.blog.naver.com/**"
 SUBMIT_TAG = '<button class="u_cbox_btn_upload" data-action="write#request"'
 LATE_SUBMIT_SCRIPT = """<script>
@@ -83,7 +83,7 @@ def test_register_button_drawn_a_little_after_the_box_opens_is_waited_for(page: 
         (_write_box(counter=""), "글자 수"),
         (_write_box(field_attrs=f'id="{BOX_ID}__write_textarea" onfocus="this.blur()"'), "포커스"),
         (_write_box(field_attrs=""), "입력칸에 id"),
-        (_write_box(box_id="naverComment_x_224491003158"), "상자 id"),
+        (_write_box(box_id="naverComment_x_100000000010"), "상자 id"),
     ],
     ids=[
         "no_submit",
@@ -206,15 +206,15 @@ def rss_driver(
 def test_latest_post_is_the_first_post_of_the_blog_in_its_rss(
     rss_driver: Callable[[int, str], ChromeCommentDriver],
 ) -> None:
-    body = _rss("https://blog.naver.com/a_blog/224491003158?fromRss=true", "https://blog.naver.com/a_blog/224490000000")
+    body = _rss("https://blog.naver.com/a_blog/100000000010?fromRss=true", "https://blog.naver.com/a_blog/100000000007")
     driver = rss_driver(200, body)
 
-    assert driver.latest_log_no("a_blog") == "224491003158"
+    assert driver.latest_log_no("a_blog") == "100000000010"
 
 
 @pytest.mark.parametrize(
     "body",
-    [_rss(), _rss("https://blog.naver.com/other_blog/224491003158"), _rss("https://blog.naver.com/a_blog?no=1")],
+    [_rss(), _rss("https://blog.naver.com/other_blog/100000000010"), _rss("https://blog.naver.com/a_blog?no=1")],
     ids=["no_items", "only_other_blogs_posts", "link_shape_changed"],
 )
 def test_rss_received_without_any_post_of_the_blog_fails_instead_of_meaning_no_latest_post(

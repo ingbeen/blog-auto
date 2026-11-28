@@ -320,10 +320,10 @@ def test_rates_are_shown_per_account_in_the_order_first_used(tmp_path: Path) -> 
     run_dir = tmp_path / "20261125-0030-abcd"
     posts = [_post(run_dir, 1), _post(run_dir, 2)]
     usage = [
-        _call(None, "USAGE_CHECK", "dbzoqltm3", 0.0, 0.27),
-        _call(1, "RESEARCH", "dbzoqltm3", 0.26, 0.28),
-        _call(2, "USAGE_CHECK", "dbzoqltm1", 0.0, 0.41),
-        _call(2, "RESEARCH", "dbzoqltm1", 0.05, 0.42),
+        _call(None, "USAGE_CHECK", "sub3", 0.0, 0.27),
+        _call(1, "RESEARCH", "sub3", 0.26, 0.28),
+        _call(2, "USAGE_CHECK", "sub1", 0.0, 0.41),
+        _call(2, "RESEARCH", "sub1", 0.05, 0.42),
     ]
     saves = [SaveOutcome(post.post_dir, post.title or "", "SAVED") for post in posts]
 
@@ -331,10 +331,10 @@ def test_rates_are_shown_per_account_in_the_order_first_used(tmp_path: Path) -> 
 
     start = lines.index("한도 사용률 (계정 전체 · 이 실행 처음 → 끝)")
     assert lines[start + 1 : start + 7] == [
-        "   dbzoqltm3",
+        "   sub3",
         "      5시간 0% → 26%",
         "      7일 27% → 28%",
-        "   dbzoqltm1",
+        "   sub1",
         "      5시간 0% → 5%",
         "      7일 41% → 42%",
     ]
@@ -344,11 +344,11 @@ def test_post_block_names_the_accounts_that_wrote_it(tmp_path: Path) -> None:
     run_dir = tmp_path / "20261125-0030-abcd"
     post = _post(run_dir, 1)
     usage = [
-        _call(1, "RESEARCH", "dbzoqltm3", 0.3, 0.3),
-        _call(1, "WRITE", "dbzoqltm3", 1.02, 0.3, failure_kind="limit"),
-        _call(1, "USAGE_CHECK", "dbzoqltm5", 0.7, 0.6),
-        _call(1, "USAGE_CHECK", "dbzoqltm1", 0.0, 0.4),
-        _call(1, "WRITE", "dbzoqltm1", 0.0, 0.4),
+        _call(1, "RESEARCH", "sub3", 0.3, 0.3),
+        _call(1, "WRITE", "sub3", 1.02, 0.3, failure_kind="limit"),
+        _call(1, "USAGE_CHECK", "sub5", 0.7, 0.6),
+        _call(1, "USAGE_CHECK", "sub1", 0.0, 0.4),
+        _call(1, "WRITE", "sub1", 0.0, 0.4),
     ]
 
     lines = summary_message(
@@ -356,7 +356,7 @@ def test_post_block_names_the_accounts_that_wrote_it(tmp_path: Path) -> None:
     ).splitlines()
 
     start = lines.index("1. 제목 1")
-    assert lines[start + 2] == "   계정: dbzoqltm3 → dbzoqltm1"
+    assert lines[start + 2] == "   계정: sub3 → sub1"
 
 
 def test_post_block_shows_its_cost_and_the_approximate_five_hour_rise_from_the_reading_before_it_to_its_last_call(
@@ -365,12 +365,12 @@ def test_post_block_shows_its_cost_and_the_approximate_five_hour_rise_from_the_r
     run_dir = tmp_path / "20261127-1912-abcd"
     posts = [_post(run_dir, 1), _post(run_dir, 2)]
     usage = [
-        _call(None, "SELECT", "dbzoqltm3", 0.01, 0.76),
-        _call(1, "USAGE_CHECK", "dbzoqltm3", 0.02, 0.76, cost_usd=0.1),
-        _call(1, "USAGE_CHECK", "dbzoqltm", 0.99, 0.13, cost_usd=0.1),
-        _call(1, "RESEARCH", "dbzoqltm3", 0.15, 0.77, cost_usd=1.6),
-        _call(1, "FACTCHECK", "dbzoqltm3", 0.33, 0.78, cost_usd=0.25),
-        _call(2, "RESEARCH", "dbzoqltm3", 0.50, 0.79, cost_usd=1.0),
+        _call(None, "SELECT", "sub3", 0.01, 0.76),
+        _call(1, "USAGE_CHECK", "sub3", 0.02, 0.76, cost_usd=0.1),
+        _call(1, "USAGE_CHECK", "main", 0.99, 0.13, cost_usd=0.1),
+        _call(1, "RESEARCH", "sub3", 0.15, 0.77, cost_usd=1.6),
+        _call(1, "FACTCHECK", "sub3", 0.33, 0.78, cost_usd=0.25),
+        _call(2, "RESEARCH", "sub3", 0.50, 0.79, cost_usd=1.0),
     ]
     saves = [SaveOutcome(post.post_dir, post.title or "", "SAVED") for post in posts]
 
@@ -384,19 +384,19 @@ def test_post_usage_names_each_account_when_the_post_switched_accounts(tmp_path:
     run_dir = tmp_path / "20261125-0030-abcd"
     post = _post(run_dir, 1)
     usage = [
-        _call(None, "SELECT", "dbzoqltm3", 0.30, 0.3),
-        _call(1, "RESEARCH", "dbzoqltm3", 0.35, 0.3, cost_usd=1.5),
-        _call(1, "WRITE", "dbzoqltm3", 1.02, 0.3, cost_usd=0.0, failure_kind="limit"),
-        _call(1, "USAGE_CHECK", "dbzoqltm1", 0.10, 0.4),
-        _call(1, "WRITE", "dbzoqltm1", 0.12, 0.4, cost_usd=0.5),
-        _call(1, "FACTCHECK", "dbzoqltm1", 0.15, 0.4, cost_usd=0.2),
+        _call(None, "SELECT", "sub3", 0.30, 0.3),
+        _call(1, "RESEARCH", "sub3", 0.35, 0.3, cost_usd=1.5),
+        _call(1, "WRITE", "sub3", 1.02, 0.3, cost_usd=0.0, failure_kind="limit"),
+        _call(1, "USAGE_CHECK", "sub1", 0.10, 0.4),
+        _call(1, "WRITE", "sub1", 0.12, 0.4, cost_usd=0.5),
+        _call(1, "FACTCHECK", "sub1", 0.15, 0.4, cost_usd=0.2),
     ]
 
     lines = summary_message(
         _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir, usage=usage)
     ).splitlines()
 
-    assert lines[lines.index("1. 제목 1") + 3] == ("   사용량: 2.20 USD · 5시간 dbzoqltm3 약 +72%p · dbzoqltm1 약 +5%p")
+    assert lines[lines.index("1. 제목 1") + 3] == ("   사용량: 2.20 USD · 5시간 sub3 약 +72%p · sub1 약 +5%p")
 
 
 @pytest.mark.parametrize(

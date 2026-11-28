@@ -3,8 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from blog_auto.config import REPO_ROOT
+from blog_auto.config import DEFAULT_LOCAL_FILE, REPO_ROOT
 
+LOCAL_ONLY = {DEFAULT_LOCAL_FILE.relative_to(REPO_ROOT).as_posix()}
 INDEX = REPO_ROOT / "CLAUDE.md"
 SETUP = REPO_ROOT / "docs" / "SETUP.md"
 DOCS = sorted((REPO_ROOT / "docs").glob("*.md"))
@@ -60,9 +61,15 @@ def test_index_lists_exactly_the_docs_in_the_docs_folder() -> None:
 def test_repo_paths_named_in_a_doc_exist(doc: Path) -> None:
     named = set(REPO_PATH.findall(doc.read_text(encoding="utf-8")))
 
-    missing = sorted(path for path in named if not (REPO_ROOT / path).exists())
+    missing = sorted(path for path in named - LOCAL_ONLY if not (REPO_ROOT / path).exists())
 
     assert missing == []
+
+
+def test_paths_that_docs_may_name_without_the_file_are_ignored_by_git() -> None:
+    ignored = set((REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines())
+
+    assert LOCAL_ONLY <= ignored
 
 
 def test_setup_sections_pointed_to_by_messages_and_docs_exist() -> None:

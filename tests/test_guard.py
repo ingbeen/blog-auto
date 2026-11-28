@@ -481,7 +481,7 @@ def test_publish_layer_mismatch_stops(page: Page, rules: PublisherConfig, layer:
     assert "confirm" not in _clicked(page)
 
 
-def _comment_box(*buttons: str, box_id: str = "naverComment_201_224491003158") -> str:
+def _comment_box(*buttons: str, box_id: str = "naverComment_201_100000000010") -> str:
     return f'<div id="{box_id}"><div contenteditable="true">댓글</div>{"".join(buttons)}</div>'
 
 
@@ -492,7 +492,7 @@ def _submit(data_id: str, label: str = "등록", attrs: str = "") -> str:
     )
 
 
-def _like_area(*mine: str, area_id: str = "area_sympathy224491003158") -> str:
+def _like_area(*mine: str, area_id: str = "area_sympathy100000000010") -> str:
     others = (
         '<span class="u_likeit_button _face off" role="button" aria-pressed="false" data-id="others"'
         ' onclick="window.clicked.push(this.dataset.id)">공감 52</span>'
@@ -511,7 +511,7 @@ def _my_like(state: str = "off", pressed: str = "false") -> str:
 def test_comment_submit_is_clicked_when_the_box_has_exactly_one_visible_submit(page: Page) -> None:
     _show(page, _comment_box(_submit("hidden", attrs='style="display:none"'), _submit("visible")))
 
-    safe_submit_comment(page.locator("#naverComment_201_224491003158"))
+    safe_submit_comment(page.locator("#naverComment_201_100000000010"))
 
     assert _clicked(page) == ["visible"]
 
@@ -531,7 +531,7 @@ def test_comment_submit_is_refused_unless_it_is_the_one_submit_labelled_register
     _show(page, box)
 
     with pytest.raises(PublishGuardError, match=message):
-        safe_submit_comment(page.locator("#naverComment_201_224491003158"))
+        safe_submit_comment(page.locator("#naverComment_201_100000000010"))
 
     assert _clicked(page) == []
 
@@ -557,7 +557,7 @@ def test_register_is_still_blocked_for_the_ordinary_click_guard(page: Page, rule
 def test_my_like_is_pressed_and_the_others_display_is_left_alone(page: Page) -> None:
     _show(page, _like_area(_my_like()))
 
-    safe_press_like(page.locator("#area_sympathy224491003158"))
+    safe_press_like(page.locator("#area_sympathy100000000010"))
 
     assert _clicked(page) == ["mine"]
 
@@ -574,7 +574,7 @@ def test_my_like_is_pressed_and_the_others_display_is_left_alone(page: Page) -> 
 )
 def test_like_is_refused_unless_it_is_my_one_unpressed_button(page: Page, area: str, message: str) -> None:
     _show(page, area)
-    area_id = "sympathy-list" if "sympathy-list" in area else "area_sympathy224491003158"
+    area_id = "sympathy-list" if "sympathy-list" in area else "area_sympathy100000000010"
 
     with pytest.raises(PublishGuardError, match=message):
         safe_press_like(page.locator(f"#{area_id}"))
@@ -591,12 +591,12 @@ def test_like_state_needs_the_class_and_aria_pressed_to_agree(
 ) -> None:
     _show(page, _like_area(_my_like(state, pressed)))
 
-    assert like_state(page.locator("#area_sympathy224491003158 .my_reaction a.u_likeit_button")) == expected
+    assert like_state(page.locator("#area_sympathy100000000010 .my_reaction a.u_likeit_button")) == expected
 
 
 def _comment_button(data_id: str, label: str) -> str:
     return (
-        f'<a href="#" role="button" id="Comi224491003158" class="btn_comment" data-id="{data_id}"'
+        f'<a href="#" role="button" id="Comi100000000010" class="btn_comment" data-id="{data_id}"'
         f' onclick="window.clicked.push(this.dataset.id); return false;">{label}</a>'
     )
 
@@ -605,7 +605,7 @@ def _comment_button(data_id: str, label: str) -> str:
 def test_comment_box_button_starting_with_comment_is_clicked(page: Page, rules: PublisherConfig, label: str) -> None:
     _show(page, _comment_button("open", label))
 
-    safe_open_comment_box(page.locator("#Comi224491003158"), rules)
+    safe_open_comment_box(page.locator("#Comi100000000010"), rules)
 
     assert _clicked(page) == ["open"]
 
@@ -621,6 +621,6 @@ def test_comment_box_button_is_refused_unless_it_reads_as_the_comment_button(
     _show(page, _comment_button("open", label))
 
     with pytest.raises(PublishGuardError, match=message):
-        safe_open_comment_box(page.locator("#Comi224491003158"), rules)
+        safe_open_comment_box(page.locator("#Comi100000000010"), rules)
 
     assert _clicked(page) == []

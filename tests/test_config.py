@@ -1,18 +1,80 @@
+import shutil
+import tomllib
 from collections.abc import Callable
 from datetime import time
 from pathlib import Path
 
 import pytest
 
-from blog_auto.config import DEFAULT_CONFIG_FILE, REPO_ROOT, ConfigError, as_topic, load_settings
+from blog_auto.config import (
+    DEFAULT_CONFIG_FILE,
+    LOCAL_CONFIG_NAME,
+    LOCAL_KEYS,
+    REPO_ROOT,
+    ConfigError,
+    as_topic,
+    load_settings,
+)
 
 WriteConfig = Callable[[dict[str, str]], Path]
+LOCAL_VALUES = '[blog]\nblog_id = "my_blog"\n\n[agent]\naccounts = ["main", "sub1"]\n'
+WITHOUT_LOCAL_KEYS = {'blog_id = ""': "", "accounts = []": ""}
 
 
-def test_tracked_config_loads(tmp_path: Path) -> None:
-    settings = load_settings(DEFAULT_CONFIG_FILE, tmp_path / ".env")
+def test_tracked_config_loads_with_a_local_file(tmp_path: Path) -> None:
+    config_file = Path(shutil.copy(DEFAULT_CONFIG_FILE, tmp_path / "config.toml"))
+    (tmp_path / LOCAL_CONFIG_NAME).write_text(LOCAL_VALUES, encoding="utf-8")
+
+    settings = load_settings(config_file, tmp_path / ".env")
 
     assert set(settings.blog.categories) == {"policy", "economy", "finance"}
+
+
+def test_tracked_config_leaves_blog_and_account_values_to_the_local_file() -> None:
+    data = tomllib.loads(DEFAULT_CONFIG_FILE.read_text(encoding="utf-8"))
+
+    assert {section: keys & set(data.get(section, {})) for section, keys in LOCAL_KEYS.items()} == {
+        "blog": set(),
+        "agent": set(),
+    }
+
+
+def test_local_file_values_are_merged_into_their_sections(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config(WITHOUT_LOCAL_KEYS)
+    (tmp_path / LOCAL_CONFIG_NAME).write_text(LOCAL_VALUES, encoding="utf-8")
+
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    assert (settings.blog.blog_id, settings.agent.accounts) == ("my_blog", ("main", "sub1"))
+    assert settings.agent.steps.research.model == "claude-opus-5-5"
+
+
+def test_a_key_in_both_files_is_rejected(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({"accounts = []": ""})
+    (tmp_path / LOCAL_CONFIG_NAME).write_text(LOCAL_VALUES, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=r"blog\.blog_id 가 config\.toml 과 local\.toml 에 다 있습니다"):
+        load_settings(config_file, tmp_path / ".env")
+
+
+@pytest.mark.parametrize("local", ["[run]\ndaily_drafts = 1\n", '[blog]\nfont = "x"\n', 'blog_id = "my_blog"\n'])
+def test_local_file_refuses_anything_but_its_keys(write_config: WriteConfig, tmp_path: Path, local: str) -> None:
+    config_file = write_config({})
+    (tmp_path / LOCAL_CONFIG_NAME).write_text(local, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="둘 수 없는"):
+        load_settings(config_file, tmp_path / ".env")
+
+
+def test_missing_local_values_point_to_the_local_file(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config(WITHOUT_LOCAL_KEYS)
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings(config_file, tmp_path / ".env")
+
+    message = str(excinfo.value)
+    assert "- blog.blog_id: 값이 없습니다 — config/local.toml 에 적으세요" in message
+    assert "- agent.accounts: 값이 없습니다 — config/local.toml 에 적으세요" in message
 
 
 def test_test_config_loads_with_typed_values(write_config: WriteConfig, tmp_path: Path) -> None:
@@ -118,8 +180,8 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         ("news_phrase_top_n = 20", "news_phrase_top_n = 50", "collector"),
         ('weekday_quiet = ["00:00", "08:00"]', 'weekday_quiet = ["22:00", "08:00"]', "notify.weekday_quiet"),
         ('weekend_quiet = ["00:00", "10:00"]', 'weekend_quiet = ["10:00", "10:00"]', "notify.weekend_quiet"),
-        ("accounts = []", 'accounts = ["dbzoqltm3", "../keys"]', "agent.accounts"),
-        ("accounts = []", 'accounts = ["dbzoqltm3", "dbzoqltm3"]', "agent.accounts"),
+        ("accounts = []", 'accounts = ["sub3", "../keys"]', "agent.accounts"),
+        ("accounts = []", 'accounts = ["sub3", "sub3"]', "agent.accounts"),
         ("start_five_hour_max = 0.5", "start_five_hour_max = 50", "agent.start_five_hour_max"),
         ("body_chars_min = 200", "body_chars_min = 0", "comment.body_chars_min"),
         ("body_tail_chars = 600", "body_tail_chars = 2001", "comment"),

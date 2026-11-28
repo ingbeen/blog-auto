@@ -111,6 +111,14 @@ def test_profile_has_no_original_sentences(profile: dict[str, Any]) -> None:
     assert [line for line in LINES if line in text] == []
 
 
+def test_profile_has_no_blog_id_or_post_numbers(morphology: KiwiMorphology) -> None:
+    profile = analyze([_sample("900000000001"), _sample("900000000002")], morphology, pack="pack1", generated_at="t")
+
+    text = json.dumps(profile, ensure_ascii=False)
+
+    assert [value for value in ("a_blog", "900000000001", "900000000002") if value in text] == []
+
+
 def test_no_samples_is_rejected(morphology: KiwiMorphology) -> None:
     with pytest.raises(ValueError, match="blog style extract"):
         analyze([], morphology, pack="pack1", generated_at="t")

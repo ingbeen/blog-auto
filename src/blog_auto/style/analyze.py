@@ -192,7 +192,6 @@ def analyze(samples: Sequence[Sample], morphology: Morphology, *, pack: str, gen
         "definitions": DEFINITIONS,
         "posts": {
             "count": len(samples),
-            "log_nos": [sample.log_no for sample in samples],
             "body_chars": summary(body_chars),
         },
         "sentences": {"count": len(sentence_lengths), "length_chars": summary(sentence_lengths)},

@@ -1,5 +1,6 @@
 # blog-auto 설정. 테스트는 tests/fixtures/config.toml
 # 비밀값(API 키 · 텔레그램 토큰)은 .env, Claude 토큰은 키 파일
+# 블로그 ID · 계정 우선순위는 config/local.toml (git 제외)
 
 [paths]
 data_dir = "data"
@@ -8,8 +9,7 @@ runs_dir = "runs"
 home_dir = "~/.blog-auto"                       # 저장소 밖
 log_dir = "~/Library/Logs/blog-auto"
 
-[blog]
-blog_id = "dbzoqltm6"                           # 쓸 블로그 ID
+[blog]                                          # blog_id 는 config/local.toml
 
 [blog.categories]                               # 형식마다 발행 창의 카테고리 이름. 블로그에서 이름을 바꾸면 여기도
 policy = "정책 · 지원금 · 세금"
@@ -37,7 +37,6 @@ candidate_multiplier = 3                        # 선정 단계에 넘길 후보
 claude_bin = "claude"
 config_dir = "~/.blog-auto/claude-home"         # CLAUDE_CONFIG_DIR
 token_file = "~/.blog-auto/keys/claude-oauth-token"
-accounts = ["dbzoqltm", "dbzoqltm3", "dbzoqltm1"] # 계정 우선순위 — 비우면 키 파일 계정 하나
 start_five_hour_max = 0.5                       # 수집 · 글 시작 때 5시간 사용률이 이 이하인 계정만 (댓글은 아래 comment_start_five_hour_max)
 start_seven_day_max = 0.8                       # 7일 사용률이 이 이하인 계정만
 comment_start_five_hour_max = 0.9               # 댓글 단계를 시작할 때 5시간 사용률이 이 이하인 계정만 (7일은 위 기준)
@@ -218,7 +217,7 @@ url_timeout_seconds = 10
 
 # ---------------------------------------------------------------- 스타일·이미지
 [style]
-tone = "smy375"                                 # style_packs/<tone>/tone.md
+tone = "casual"                                 # style_packs/<tone>/tone.md
 format_pack = "default"                         # style_packs/<format_pack>/formats/
 extract_wait_seconds_min = 10                   # 스타일 추출 — 남의 글 사이 사람 속도 대기 (초, 이 범위에서 무작위)
 extract_wait_seconds_max = 30

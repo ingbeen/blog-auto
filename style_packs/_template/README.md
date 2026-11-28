@@ -4,7 +4,7 @@
 
 ```toml
 [style]
-tone = "smy375"          # style_packs/smy375/tone.md, sticker_map.json
+tone = "casual"          # style_packs/casual/tone.md, sticker_map.json
 format_pack = "default"  # style_packs/default/formats/<형식>.md
 ```
 

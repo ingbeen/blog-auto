@@ -10,14 +10,14 @@ HEADER = "# 댓글 대상 목록\n"
 @pytest.mark.parametrize(
     ("line", "blog_id", "log_no"),
     [
-        ("https://m.blog.naver.com/babbablog/224490809564", "babbablog", "224490809564"),
-        ("https://blog.naver.com/taegun3816/224489768317", "taegun3816", "224489768317"),
-        ("https://m.blog.naver.com/dpqls2316/224489595357 ", "dpqls2316", "224489595357"),
-        ("https://blog.naver.com/PostView.naver?blogId=yuneh-&logNo=224490104595", "yuneh-", "224490104595"),
-        ("https://blog.naver.com/dbzoqltm6/224491003158?fromRss=true&trackingCode=rss", "dbzoqltm6", "224491003158"),
-        ("https://blog.naver.com/yuneh-", "yuneh-", None),
-        ("https://blog.naver.com/yuneh-?Redirect=Log&logNo=224490104595", "yuneh-", "224490104595"),
-        ("https://m.blog.naver.com/21st_mylog/", "21st_mylog", None),
+        ("https://m.blog.naver.com/mobile_blog/100000000009", "mobile_blog", "100000000009"),
+        ("https://blog.naver.com/blog1234/100000000006", "blog1234", "100000000006"),
+        ("https://m.blog.naver.com/blog5678/100000000005 ", "blog5678", "100000000005"),
+        ("https://blog.naver.com/PostView.naver?blogId=dash-&logNo=100000000008", "dash-", "100000000008"),
+        ("https://blog.naver.com/rss_blog/100000000010?fromRss=true&trackingCode=rss", "rss_blog", "100000000010"),
+        ("https://blog.naver.com/dash-", "dash-", None),
+        ("https://blog.naver.com/dash-?Redirect=Log&logNo=100000000008", "dash-", "100000000008"),
+        ("https://m.blog.naver.com/1st_blog/", "1st_blog", None),
     ],
 )
 def test_post_and_blog_addresses_are_read_with_the_line_kept_as_written(
@@ -32,7 +32,7 @@ def test_post_and_blog_addresses_are_read_with_the_line_kept_as_written(
         "https://www.google.com/search?q=blog",
         "https://blog.naver.com/a/b/c",
         "https://blog.naver.com/",
-        "https://blog.naver.com/yuneh-?logNo=abc",
+        "https://blog.naver.com/dash-?logNo=abc",
         "그냥 글자",
     ],
 )
@@ -95,16 +95,16 @@ def test_dropping_a_blog_removes_every_line_of_that_blog_only(tmp_path: Path) ->
     path = tmp_path / "targets.txt"
     path.write_text(
         HEADER
-        + "https://m.blog.naver.com/21st_mylog/224488279252\n"
+        + "https://m.blog.naver.com/1st_blog/100000000004\n"
         + "https://blog.naver.com/other/1\n"
         + "잘못된 줄\n"
-        + "https://blog.naver.com/21st_mylog\n",
+        + "https://blog.naver.com/1st_blog\n",
         encoding="utf-8",
     )
 
-    dropped = drop_blog(path, "21st_mylog")
+    dropped = drop_blog(path, "1st_blog")
 
-    assert dropped == ["https://m.blog.naver.com/21st_mylog/224488279252", "https://blog.naver.com/21st_mylog"]
+    assert dropped == ["https://m.blog.naver.com/1st_blog/100000000004", "https://blog.naver.com/1st_blog"]
     assert path.read_text(encoding="utf-8") == HEADER + "https://blog.naver.com/other/1\n잘못된 줄\n"
 
 

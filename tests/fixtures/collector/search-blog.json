@@ -5,11 +5,11 @@
   "display": 1,
   "items": [
     {
-      "title": "미국 <b>기준금리</b> 읽는 법",
-      "link": "https://blog.naver.com/economywalk/224474774704",
-      "description": "<b>금리</b>도 여러 <b>금리</b>가 있는데 그중 Fed가 정하는 이 <b>금리</b>가 가장 <b>기준</b>이 된다고 해서 <b>기준금리</b>라고 부른다. 우리나라도 마찬가지다. 한국은행 금통위에서 정하는 <b>금리</b>가 <b>기준금리</b>다. * 미국: 연준 (참고로... ",
-      "bloggername": "강준형의 경제산책",
-      "bloggerlink": "https://blog.naver.com/economywalk",
+      "title": "<b>기준금리</b> 예시 글 제목",
+      "link": "https://blog.naver.com/example_blog/100000000003",
+      "description": "<b>기준금리</b>가 무엇인지 설명하는 지어낸 본문입니다. <b>금리</b> 예시 문장...",
+      "bloggername": "예시 블로그",
+      "bloggerlink": "https://blog.naver.com/example_blog",
       "postdate": "20261112"
     }
   ]

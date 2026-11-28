@@ -7,8 +7,9 @@ __pycache__/
 .coverage
 htmlcov/
 
-# 비밀값 — 커밋 금지 (설정 config/config.toml 은 추적한다 — docs/DESIGN.md §9.1)
+# 비밀값 · 블로그와 계정의 값 — 커밋 금지 (설정 config/config.toml 은 추적한다 — docs/DESIGN.md §9.1)
 .env
+config/local.toml
 
 # 데이터·실행 기록
 data/

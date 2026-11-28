@@ -60,7 +60,7 @@ def run_checks(
         return results + [
             CheckResult(name, Status.SKIPPED, "설정을 읽지 못해 확인하지 않음") for name, _ in settings_checks
         ]
-    results.append(CheckResult("설정", Status.OK, "config/config.toml · .env 를 읽음"))
+    results.append(CheckResult("설정", Status.OK, "config/config.toml · config/local.toml · .env 를 읽음"))
     return results + [CheckResult(name, *check(settings)) for name, check in settings_checks]
 
 

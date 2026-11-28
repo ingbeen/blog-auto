@@ -7,9 +7,9 @@
 | 1 | uv 설치 | — | 새 PC |
 | 2 | 저장소 밖 폴더 | `~/.blog-auto/` | 새 PC |
 | 3 | Claude 장기 토큰 | `~/.blog-auto/keys/claude-oauth-token` | 계정 추가 · 토큰 만료(1년) · 「토큰이 거부됐습니다」 오류 |
-| 4 | 비공개 GitHub 저장소 | — | 새 PC |
-| 5 | 블로그 + 전용 크롬 프로필 로그인 | 블로그 ID → `config.toml` | 새 PC · 블로그를 바꿀 때 — 로그인만 풀렸으면 `docs/COMMANDS.md` 「사람이 하는 것」 |
-| 6 | 설정 파일과 .env | `config/config.toml` · `.env` | 새 PC |
+| 4 | GitHub 저장소 (공개) | — | 새 PC |
+| 5 | 블로그 + 전용 크롬 프로필 로그인 | 블로그 ID · 계정 우선순위 → `config/local.toml` | 새 PC · 블로그를 바꿀 때 — 로그인만 풀렸으면 `docs/COMMANDS.md` 「사람이 하는 것」 |
+| 6 | 설정 파일과 .env | `config/config.toml` · `config/local.toml` · `.env` | 새 PC |
 | 7 | NAVER API HUB 앱 (검색, 데이터랩) | `.env` | 키 재발급 |
 | 8 | 네이버 검색광고 API 키 | `.env` | 키 재발급 |
 | 9 | 한국은행 ECOS 인증키 | `.env` | 인증키 만료(발급한 날부터 2년) · 재발급 |
@@ -38,7 +38,7 @@ chmod 700 ~/.blog-auto/keys ~/.blog-auto/claude-home ~/.blog-auto/chrome-profile
 
 파이프라인의 `claude -p` 는 전역 로그인 대신 이 토큰으로 구독 인증을 한다. 계정마다 토큰을 한 번 받아 이름을 붙여 두고, 쓸 계정을 바꿔 쓴다.
 
-**계정 추가 — 계정마다 한 번** (이름은 영문 소문자 · 숫자 · `-`, 예: `dbzoqltm5`)
+**계정 추가 — 계정마다 한 번** (이름은 영문 소문자 · 숫자 · `-`, 예: `sub2`)
 
 1. 브라우저에서 그 계정으로 claude.ai 에 로그인한다 — `claude setup-token` 은 브라우저의 로그인 계정으로 토큰을 만든다
 2. 아래 두 줄을 차례로 친다
@@ -49,7 +49,7 @@ scripts/save-claude-token.sh <계정 이름>  # 안내가 뜬 «뒤에» 화면�
 ```
 
 3. 토큰은 `~/.blog-auto/keys/claude/<계정 이름>`(권한 600)에 저장된다. 그 계정으로 바꾸는 것은 `uv run blog account use <계정 이름>`(`docs/COMMANDS.md`) — 키 파일 `~/.blog-auto/keys/claude-oauth-token` 이 그 토큰을 가리키는 링크로 바뀌고 바로 그 계정의 사용률을 잰다. 설정은 바뀌지 않는다
-4. 수집 · 작성이 이 계정을 쓰게 하려면 `config/config.toml` 의 `[agent] accounts` 에 우선순위 자리를 정해 넣는다 — 실행은 그 순서대로 여유 기준 안의 계정을 고른다. 목록의 토큰이 하나라도 없거나 권한이 600 이 아니면 `blog run` · `post` 가 시작을 거부한다
+4. 수집 · 작성이 이 계정을 쓰게 하려면 `config/local.toml`(5절)의 `[agent] accounts` 에 우선순위 자리를 정해 넣는다 — 실행은 그 순서대로 여유 기준 안의 계정을 고른다. 목록의 토큰이 하나라도 없거나 권한이 600 이 아니면 `blog run` · `post` 가 시작을 거부한다
 
 - 명령을 먼저 실행하고 토큰은 그다음에 복사한다 — 토큰을 먼저 복사하면 명령을 복사할 때 클립보드가 덮인다
 - 붙여 넣은 값은 화면에 보이지 않는다. 빈 줄(Enter 두 번째)이나 Ctrl-D 에서 입력이 끝난다 — 한 번의 Enter 로 끝내지 않는 것은 줄바꿈으로 끊긴 복사를 이어 붙이기 위해서다(첫 Enter 에서 끝나면 잘린 토큰이 저장되고 남은 조각이 셸 기록에 남는다). 공백 · 줄바꿈을 떼어 토큰 형태일 때만 저장하고 권한을 600 으로 둔다. 형태가 아니면 기존 파일을 그대로 둔다
@@ -73,13 +73,22 @@ claude auth status
 
 유효기간은 1년이다 (「one-year OAuth token」, code.claude.com/docs/en/authentication). 만료되면 같은 방법으로 다시 발급해 그 계정 이름으로 다시 저장한다. 토큰을 다른 곳(plist, .env, 셸 프로필, 채팅)에 복사하지 않는다.
 
-## 4. 비공개 GitHub 저장소
+## 4. GitHub 저장소
 
-`~/Workspace/blog-auto` 를 비공개 저장소로 연결한다. `.gitignore` 가 비밀값·DB·실행 기록·추출 샘플을 제외하는지 첫 커밋 전에 확인한다.
+공개 저장소다 — 새 PC 에서는 내려받은 뒤 5 · 6절의 git 제외 파일(`config/local.toml` · `.env`)을 만든다. 커밋 작성자 메일은 GitHub 의 noreply 주소로 둔다(`git config user.email`). 커밋 전에 `scripts/check.sh` 가 통과하는지 본다 — 마지막 단계가 개인 값이 git 에 올라갈 파일에 없는지 본다(`docs/DESIGN.md` §11).
 
 ## 5. 블로그 + 전용 크롬 프로필
 
-1. 쓸 블로그의 ID 를 `config/config.toml` 의 `[blog] blog_id` 에 적는다 (이미 있는 블로그를 개편해 쓴다)
+1. `config/local.toml`(git 제외)을 만들어 쓸 블로그의 ID 와 계정 우선순위를 적는다 (이미 있는 블로그를 개편해 쓴다). 이 파일에는 아래 두 키만 둔다 — 다른 키나 `config.toml` 에도 있는 키는 시작을 거부한다
+
+   ```toml
+   [blog]
+   blog_id = "<블로그 ID>"
+
+   [agent]
+   accounts = []                  # 계정 우선순위 — 3절에서 저장한 계정 이름. 비우면 키 파일 계정 하나
+   ```
+
 2. 전용 프로필로 크롬을 연다 — 사람이 로그인하는 창이라 디버깅 포트를 열지 않는다
 
    ```bash
@@ -95,7 +104,7 @@ claude auth status
 
 ## 6. 설정 파일과 .env
 
-설정 `config/config.toml` 은 저장소에 들어 있다 — 비밀값이 아닌 값만 둔다. 블로그 ID 는 5절, 바꾼 곳은 `git diff config/config.toml` 로 본다.
+설정 `config/config.toml` 은 저장소에 들어 있다 — 비밀값과 블로그 · 계정의 값이 아닌 값만 둔다. 블로그 ID · 계정 우선순위는 `config/local.toml`(5절), 바꾼 곳은 `git diff config/config.toml` 로 본다.
 
 비밀값은 `.env`(git 제외, 권한 600)에 둔다:
 

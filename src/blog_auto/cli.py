@@ -736,8 +736,8 @@ def style_extract(
     console = Console()
     if (blog_id is None) == (urls is None) or (blog_id is None) != (count is None):
         console.print(
-            "--blog-id 와 --count 를 함께 주거나, --urls 만 주세요 (예: blog style extract --name smy375 "
-            "--blog-id smy375 --count 30)"
+            "--blog-id 와 --count 를 함께 주거나, --urls 만 주세요 (예: blog style extract --name casual "
+            "--blog-id <블로그 ID> --count 30)"
         )
         raise typer.Exit(code=2)
     request = ExtractRequest(name=name, blog_id=blog_id, count=count or 0, urls_file=urls)

@@ -37,10 +37,10 @@ SAMPLE = "주차 걱정 스트레스 전혀 없어 좋아요\n큰 길가에서 �
 def test_copied_sentence_is_found_despite_spacing() -> None:
     text = "신청은 간단해요. 주차걱정 스트레스 전혀없어 좋아요 그다음은 서류예요."
 
-    reasons = check_reference_overlap(text, [("smy375/1", SAMPLE)], 10)
+    reasons = check_reference_overlap(text, [("casual/1", SAMPLE)], 10)
 
     assert len(reasons) == 1
-    assert "「smy375/1」" in reasons[0]
+    assert "「casual/1」" in reasons[0]
     assert "「주차걱정 스트레스 전혀없어 좋아요」" in reasons[0]
 
 

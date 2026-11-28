@@ -24,6 +24,9 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_FILE = REPO_ROOT / "config" / "config.toml"
+LOCAL_CONFIG_NAME = "local.toml"
+DEFAULT_LOCAL_FILE = DEFAULT_CONFIG_FILE.with_name(LOCAL_CONFIG_NAME)
+LOCAL_KEYS: dict[str, frozenset[str]] = {"blog": frozenset({"blog_id"}), "agent": frozenset({"accounts"})}
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
 Topic = Literal["policy", "economy", "finance"]
@@ -408,10 +411,10 @@ def load_settings(config_file: Path = DEFAULT_CONFIG_FILE, env_file: Path = DEFA
             f"설정 파일이 없습니다: {config_file}\n"
             "→ 설정은 저장소에 들어 있습니다 — git restore config/config.toml 로 되살리세요"
         )
-    try:
-        data = tomllib.loads(config_file.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        raise ConfigError(f"설정 파일을 읽지 못했습니다: {config_file}\n→ {exc}") from exc
+    data = _read_toml(config_file)
+    local_file = config_file.with_name(LOCAL_CONFIG_NAME)
+    if local_file.is_file():
+        _merge_local(data, _read_toml(local_file), local_file)
     try:
         return Settings(_env_file=env_file, **data)  # pyright: ignore[reportCallIssue]
     except ValidationError as exc:
@@ -420,15 +423,46 @@ def load_settings(config_file: Path = DEFAULT_CONFIG_FILE, env_file: Path = DEFA
         raise ConfigError(f".env 를 읽지 못했습니다: {env_file}\n→ {exc}") from exc
 
 
+def _read_toml(path: Path) -> dict[str, Any]:
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError(f"설정 파일을 읽지 못했습니다: {path}\n→ {exc}") from exc
+
+
+def _merge_local(data: dict[str, Any], local: dict[str, Any], local_file: Path) -> None:
+    allowed = " · ".join(f"[{section}] {key}" for section, keys in LOCAL_KEYS.items() for key in sorted(keys))
+    for section, values in local.items():
+        keys = LOCAL_KEYS.get(section)
+        if keys is None or not isinstance(values, dict):
+            raise ConfigError(f"{local_file} 에 둘 수 없는 항목입니다: {section}\n→ 이 파일에는 {allowed} 만 둡니다")
+        target = data.setdefault(section, {})
+        if not isinstance(target, dict):
+            raise ConfigError(f"config.toml 의 {section} 이 [{section}] 표가 아닙니다 → [{section}] 로 적으세요")
+        for key, value in values.items():
+            if key not in keys:
+                raise ConfigError(
+                    f"{local_file} 에 둘 수 없는 키입니다: {section}.{key}\n"
+                    f"→ 이 파일에는 {allowed} 만 둡니다 — 다른 설정은 config/config.toml 에"
+                )
+            if key in target:
+                raise ConfigError(
+                    f"{section}.{key} 가 config.toml 과 {LOCAL_CONFIG_NAME} 에 다 있습니다\n"
+                    f"→ config.toml 에서 지우고 {LOCAL_CONFIG_NAME} 에만 두세요 (docs/DESIGN.md §9.1)"
+                )
+            target[key] = value
+
+
 _PROBLEMS = {
     "missing": "값이 없습니다",
     "extra_forbidden": "알 수 없는 키입니다 — 오타이거나, .env 에 둘 수 없는 키입니다",
 }
+_LOCAL_MISSING = f"값이 없습니다 — config/{LOCAL_CONFIG_NAME} 에 적으세요 (docs/SETUP.md §5)"
 
 
 def _describe_validation_error(exc: ValidationError) -> str:
     errors = exc.errors(include_url=False, include_input=False)
-    lines = [f"설정 값 {len(errors)}건이 올바르지 않습니다 (config/config.toml · .env)"]
+    lines = [f"설정 값 {len(errors)}건이 올바르지 않습니다 (config/config.toml · config/{LOCAL_CONFIG_NAME} · .env)"]
     lines += [f"- {_describe_location(error)}: {_describe_problem(error)}" for error in errors]
     lines.append("→ 위 위치를 고치세요 (config.toml 에서 바꾼 곳은 git diff config/config.toml 로 볼 수 있습니다)")
     return "\n".join(lines)
@@ -439,4 +473,10 @@ def _describe_location(error: ErrorDetails) -> str:
 
 
 def _describe_problem(error: ErrorDetails) -> str:
+    if error["type"] == "missing" and _is_local_key(error["loc"]):
+        return _LOCAL_MISSING
     return _PROBLEMS.get(error["type"], f"값이 올바르지 않습니다 — {error['msg']}")
+
+
+def _is_local_key(location: tuple[int | str, ...]) -> bool:
+    return len(location) == 2 and str(location[1]) in LOCAL_KEYS.get(str(location[0]), frozenset())

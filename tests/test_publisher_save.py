@@ -549,7 +549,7 @@ def test_still_on_the_editor_after_save_passes_even_with_a_category_number() -> 
 
 @pytest.mark.parametrize(
     "url",
-    ["https://blog.naver.com/myblog/224000000001", "https://blog.naver.com/other/postwrite"],
+    ["https://blog.naver.com/myblog/100000000001", "https://blog.naver.com/other/postwrite"],
     ids=["published_post", "another_blog_editor"],
 )
 def test_leaving_the_editor_after_save_stops_everything_as_possibly_published(url: str) -> None:

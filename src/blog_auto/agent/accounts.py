@@ -52,7 +52,7 @@ def account_token(token_file: Path, name: str) -> Path:
         saved = ", ".join(account.name for account in list_accounts(token_file)) or "없음"
         raise AccountError(
             f"저장된 계정이 아닙니다: {name} (저장된 계정: {saved}) → 새 계정이면 "
-            f"scripts/save-claude-token.sh {name} 로 토큰을 저장하고, 지운 계정이면 config/config.toml 의 "
+            f"scripts/save-claude-token.sh {name} 로 토큰을 저장하고, 지운 계정이면 config/local.toml 의 "
             "[agent] accounts 에서 빼세요 (docs/SETUP.md §3)"
         )
     info = path.stat()

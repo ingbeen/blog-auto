@@ -218,7 +218,7 @@ url_timeout_seconds = 10
 
 # ---------------------------------------------------------------- 스타일·이미지
 [style]
-tone = "smy375"                                 # style_packs/<tone>/tone.md
+tone = "casual"                                 # style_packs/<tone>/tone.md
 format_pack = "default"                         # style_packs/<format_pack>/formats/
 extract_wait_seconds_min = 10                   # 스타일 추출 — 남의 글 사이 사람 속도 대기 (초, 이 범위에서 무작위)
 extract_wait_seconds_max = 30

@@ -37,23 +37,23 @@ NOW = datetime(2026, 11, 19, 12, 0, tzinfo=KST)
 @pytest.mark.parametrize(
     "url",
     [
-        "https://blog.naver.com/some_blog/224387569322",
-        "https://m.blog.naver.com/some_blog/224387569322",
-        "https://blog.naver.com/some_blog/224387569322?fromRss=true&trackingCode=rss",
-        "https://blog.naver.com/PostView.naver?blogId=some_blog&logNo=224387569322",
-        "  https://m.blog.naver.com/PostView.naver?blogId=some_blog&logNo=224387569322\n",
+        "https://blog.naver.com/some_blog/100000000002",
+        "https://m.blog.naver.com/some_blog/100000000002",
+        "https://blog.naver.com/some_blog/100000000002?fromRss=true&trackingCode=rss",
+        "https://blog.naver.com/PostView.naver?blogId=some_blog&logNo=100000000002",
+        "  https://m.blog.naver.com/PostView.naver?blogId=some_blog&logNo=100000000002\n",
     ],
 )
 def test_post_url_forms_give_blog_id_and_log_no(url: str) -> None:
     ref = parse_post_url(url)
 
-    assert (ref.blog_id, ref.log_no) == ("some_blog", "224387569322")
+    assert (ref.blog_id, ref.log_no) == ("some_blog", "100000000002")
 
 
 @pytest.mark.parametrize(
     "url",
     [
-        "https://example.com/some_blog/224387569322",
+        "https://example.com/some_blog/100000000002",
         "https://blog.naver.com/some_blog",
         "https://blog.naver.com/some_blog/abc",
         "https://blog.naver.com/PostView.naver?blogId=some_blog",

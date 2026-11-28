@@ -63,6 +63,6 @@ mv "$tmp" "$key"
 chmod 600 "$key"
 echo "저장했습니다: $key"
 if [[ -n "$name" ]]; then
-  echo "실행에 쓰려면 config/config.toml 의 [agent] accounts 에 넣으세요 — 목록 순서가 우선순위입니다"
+  echo "실행에 쓰려면 config/local.toml 의 [agent] accounts 에 넣으세요 — 목록 순서가 우선순위입니다"
   echo "doctor · usage 의 지금 계정으로 바꾸려면: uv run blog account use $name"
 fi
