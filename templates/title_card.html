@@ -7,7 +7,7 @@
   line_size       문구 글자 크기 (px) — 넘치면 코드가 줄여 다시 그린다
   label           위쪽 꼬리표 — 블로그 카테고리 이름
   footnote        아래쪽 작은 글 (예: 2026년 11월 기준)
-  colors          {background, decoration, accent, stripe, text}
+  colors          {background, accent, text} — 배경 · 강조색은 글마다 고른 한 쌍, 장식 동그라미는 글자색을 옅게
 글자 요소에는 data-fit 을 단다 — 렌더 코드가 #band 밖으로 넘쳤는지 이것으로 본다.
 #}
 {%- set pad = (width * 0.075) | round | int -%}
@@ -30,7 +30,7 @@ html, body { margin: 0; padding: 0; }
   flex-direction: column;
   justify-content: center;
   background: {{ colors.background }};
-  color: #FFFFFF;
+  color: {{ colors.text }};
   font-family: "{{ font_family }}";
 }
 #band {
@@ -47,8 +47,8 @@ html, body { margin: 0; padding: 0; }
   width: {{ (width * 0.48) | round | int }}px;
   height: {{ (width * 0.48) | round | int }}px;
   border-radius: 50%;
-  background: {{ colors.decoration }};
-  opacity: 0.35;
+  background: {{ colors.text }};
+  opacity: 0.12;
 }
 .label, .lines, .rule, .footnote { position: relative; }
 .label {

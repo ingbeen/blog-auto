@@ -26,6 +26,7 @@ uv run blog comment           # 댓글만 — 목록의 이웃 글에 댓글 · 
 | 계정 추가 · 토큰 만료 | `docs/SETUP.md` §3 대로 토큰을 저장한 뒤 `local.toml` 의 `[agent] accounts` 에 넣기 | 다음 실행부터 |
 | 계정 지우기 | 아래 「계정 지우기」 | 순서를 거꾸로 하면 `blog run` · `post` 가 시작을 거부한다 |
 | 댓글 대상 넣기 | 설정 `[comment] targets_file` 의 파일에 주소 한 줄 — 글 주소면 그 글, 블로그 주소면 그 블로그의 최신 글 | 다음 댓글 실행부터. 시도한 줄은 프로그램이 지운다 |
+| 대표 이미지 색 | `[images] title_card_palettes` 에 배경 · 강조색 한 쌍을 더하거나 빼기, 최근 몇 편의 배경을 피할지는 `title_card_avoid_recent_count` — 흰 글자 · 강조색 대비가 4.5 미만이거나, 배경이 겹치거나, 쌍 수가 피할 편수 이하면 시작을 거부한다 | 다음 실행부터 |
 | 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `visits_extra_*`(한 실행에서 여는 글 수 = 오늘 남은 등록 수 + 여유) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
 
 ### 계정 지우기

@@ -12,7 +12,7 @@ from playwright.sync_api import Page
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import PROFILE_LOCK_NAME, ChromeError
 from blog_auto.clock import KST, iso
-from blog_auto.config import BrowserConfig, Settings, load_settings
+from blog_auto.config import BrowserConfig, Settings, TitleCardPalette, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import ensure_keyword
 from blog_auto.db.posts import insert_post, update_post
@@ -81,6 +81,7 @@ def _package(title: str, blocks: list[Any] | None = None, images: dict[str, str]
         tone="default",
         variation={},
         images=images or {"title_card": "images/title-card.png"},
+        title_card_palette=TitleCardPalette(background="#1F3A5F", accent="#F2C14E"),
         created_at=iso(NOW),
     )
 

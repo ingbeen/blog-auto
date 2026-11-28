@@ -1,5 +1,6 @@
+import random
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import matplotlib.image
 import pytest
 from matplotlib import font_manager
 
-from blog_auto.config import REPO_ROOT, EcosCycle, Settings, load_settings
+from blog_auto.config import REPO_ROOT, EcosCycle, ImagesConfig, Settings, TitleCardPalette, load_settings
 from blog_auto.images.chart import (
     ECOS_NOTE,
     ChartData,
@@ -17,8 +18,10 @@ from blog_auto.images.chart import (
     render_chart,
 )
 from blog_auto.images.render import RenderError, png_size, reserialize_svg, svg_canvas_size
-from blog_auto.writer.assemble import ChromePainter
+from blog_auto.writer.assemble import ChromePainter, pick_title_card_palette
 
+NAVY = TitleCardPalette(background="#1F3A5F", accent="#F2C14E")
+BRICK = TitleCardPalette(background="#7A2E1F", accent="#FFD8A8")
 GOOD_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540"><!-- 주석 -->'
     '<rect width="960" height="540" fill="#1F3A5F"/><text x="40" y="80" font-family="Arial">신청</text></svg>'
@@ -112,7 +115,7 @@ def test_reserialized_svg_drops_comments() -> None:
 def test_title_card_is_square_with_bundled_font(painter: ChromePainter, tmp_path: Path, lines: tuple[str, str]) -> None:
     out = tmp_path / "card.png"
 
-    painter.title_card(lines=lines, label="경제 지표", footnote="2026년 11월 기준", out=out)
+    painter.title_card(lines=lines, label="경제 지표", footnote="2026년 11월 기준", palette=NAVY, out=out)
 
     assert png_size(out.read_bytes()) == (1080, 1080)
 
@@ -120,18 +123,79 @@ def test_title_card_is_square_with_bundled_font(painter: ChromePainter, tmp_path
 def test_title_card_text_stays_in_the_middle_16_9_band(painter: ChromePainter, tmp_path: Path) -> None:
     out = tmp_path / "card.png"
 
-    painter.title_card(lines=("적금", "이자"), label="재테크", footnote="2026년 11월 기준", out=out)
+    painter.title_card(lines=("적금", "이자"), label="재테크", footnote="2026년 11월 기준", palette=NAVY, out=out)
 
     pixels = matplotlib.image.imread(out)
     band_top = round((1080 - 1080 * 9 / 16) / 2)
     assert (pixels[:band_top, :540] == pixels[0, 0]).all()
 
 
+def _rgb(color: str) -> list[float]:
+    return [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
+
+
+@pytest.mark.parametrize("palette", [NAVY, BRICK], ids=["navy", "brick"])
+def test_title_card_is_painted_in_the_given_palette(
+    painter: ChromePainter, tmp_path: Path, palette: TitleCardPalette
+) -> None:
+    out = tmp_path / "card.png"
+
+    painter.title_card(lines=("적금", "이자"), label="재테크", footnote="2026년 11월 기준", palette=palette, out=out)
+
+    pixels = matplotlib.image.imread(out)[..., :3]
+    assert list(pixels[0, 0]) == pytest.approx(_rgb(palette.background), abs=1 / 255)
+    assert (abs(pixels - _rgb(palette.accent)) <= 1 / 255).all(axis=-1).any()
+
+
 def test_overlong_line_is_refused_after_shrinking(painter: ChromePainter, tmp_path: Path) -> None:
     with pytest.raises(RenderError, match="넘칩니다"):
         painter.title_card(
-            lines=("가" * 40, "나"), label="경제 지표", footnote="2026년 11월 기준", out=tmp_path / "c.png"
+            lines=("가" * 40, "나"),
+            label="경제 지표",
+            footnote="2026년 11월 기준",
+            palette=NAVY,
+            out=tmp_path / "c.png",
         )
+
+
+def _images(settings: Settings, count: int, avoid: int) -> ImagesConfig:
+    palettes = settings.images.title_card_palettes[:count]
+    return settings.images.model_copy(update={"title_card_palettes": palettes, "title_card_avoid_recent_count": avoid})
+
+
+def _picked(images: ImagesConfig, recent: Sequence[str]) -> set[str]:
+    return {pick_title_card_palette(images, recent, random.Random(seed)).background for seed in range(100)}
+
+
+def test_only_the_latest_posts_backgrounds_are_avoided(settings: Settings) -> None:
+    images = _images(settings, count=5, avoid=3)
+    backgrounds = [palette.background for palette in images.title_card_palettes]
+
+    picked = _picked(images, backgrounds[:4])
+
+    assert picked == {backgrounds[3], backgrounds[4]}
+
+
+def test_a_background_repeated_in_the_latest_posts_is_avoided_once_ignoring_case(settings: Settings) -> None:
+    images = _images(settings, count=4, avoid=3)
+    first, *others = images.title_card_palettes
+    lowered_first = first.model_copy(update={"background": first.background.lower()})
+    lowered = images.model_copy(update={"title_card_palettes": (lowered_first, *others)})
+
+    older = others[0].background
+    picked_for_lower_recent = _picked(images, [first.background.lower()] * 3 + [older])
+    picked_for_lower_setting = _picked(lowered, [first.background] * 3 + [older])
+
+    assert picked_for_lower_recent == picked_for_lower_setting == {palette.background for palette in others}
+
+
+def test_no_background_is_avoided_when_the_count_is_zero(settings: Settings) -> None:
+    images = _images(settings, count=3, avoid=0)
+    backgrounds = [palette.background for palette in images.title_card_palettes]
+
+    picked = _picked(images, backgrounds)
+
+    assert picked == set(backgrounds)
 
 
 def test_svg_is_rendered_only_after_check(painter: ChromePainter, tmp_path: Path) -> None:

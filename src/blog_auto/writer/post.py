@@ -35,7 +35,14 @@ from blog_auto.gates.svg import check_svg
 from blog_auto.images.render import RenderError
 from blog_auto.models import Decision, FactCheck, FinalDraft, Finding, Illustration, ImageBlock, PostDraft, Research
 from blog_auto.runlog import RunLog
-from blog_auto.writer.assemble import STEP_ILLUSTRATION, Painter, assemble, illustration_variables, write_package
+from blog_auto.writer.assemble import (
+    STEP_ILLUSTRATION,
+    Painter,
+    assemble,
+    illustration_variables,
+    pick_title_card_palette,
+    write_package,
+)
 from blog_auto.writer.caller import call_with_retry
 from blog_auto.writer.drafting import (
     STEP_FINALIZE,
@@ -88,6 +95,7 @@ class WriteRun:
     references: list[tuple[str, str]]
     topic_policy: str
     painter: Painter
+    title_card_backgrounds: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -420,6 +428,8 @@ class _PostFlow:
         limits = EmphasisLimits(writer.emphasis_bold_max, writer.emphasis_accent_max, writer.emphasis_accent_chars_max)
         blocks, self._record.emphasis_dropped = accept_emphasis(draft.blocks, limits)
         draft = draft.model_copy(update={"blocks": blocks})
+        recent_backgrounds = [*run.title_card_backgrounds, *(text.title_card_background for text in run.recent)]
+        palette = pick_title_card_palette(run.settings.images, recent_backgrounds, run.rng)
         assembled = assemble(
             draft,
             research=research,
@@ -429,6 +439,7 @@ class _PostFlow:
             category=run.settings.blog.categories[pick.format],
             tone=run.style.tone,
             variation=self._record.variation,
+            title_card_palette=palette,
             svgs=svgs,
             omitted=omitted,
             painter=run.painter,
@@ -438,6 +449,7 @@ class _PostFlow:
         )
         self._record.omitted = list(assembled.omitted)
         write_package(assembled, self._dir)
+        run.title_card_backgrounds.insert(0, palette.background)
 
     def _illustrate(self, draft: PostDraft) -> tuple[PostDraft, dict[int, str], dict[int, str]]:
         settings = self._run.settings

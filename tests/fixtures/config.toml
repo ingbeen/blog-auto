@@ -229,6 +229,17 @@ font_family = "Pretendard"
 width = 960
 height = 540
 palette = ["#1F3A5F", "#4A90C2", "#F2C14E", "#E8E8E8", "#333333"]
+title_card_palettes = [                         # 대표 이미지 색 — 글마다 한 쌍. 강조색은 썸네일 둘째 줄 · 꼬리표 · 줄
+    { background = "#1F3A5F", accent = "#F2C14E" },
+    { background = "#1E4D3A", accent = "#F2C14E" },
+    { background = "#4A2545", accent = "#F7B2C4" },
+    { background = "#7A2E1F", accent = "#FFD8A8" },
+    { background = "#0F4C5C", accent = "#FFD166" },
+    { background = "#2B2D42", accent = "#8EECF5" },
+    { background = "#3D2C6E", accent = "#FFC857" },
+    { background = "#3F4A1E", accent = "#E9F5A1" },
+]
+title_card_avoid_recent_count = 3               # 최근 이만큼의 내 글이 쓴 배경은 고르지 않는다
 
 # ---------------------------------------------------------------- 브라우저·임시저장
 [browser]

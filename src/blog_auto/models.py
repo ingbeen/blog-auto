@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, HttpUrl
 
-from blog_auto.config import Topic
+from blog_auto.config import TitleCardPalette, Topic
 from blog_auto.text import reader_lines
 
 TITLE_CARD_KEY = "title_card"
@@ -230,4 +230,5 @@ class PostPackage(PostDraft):
     tone: str
     variation: dict[str, str]
     images: dict[str, str]
+    title_card_palette: TitleCardPalette
     created_at: str

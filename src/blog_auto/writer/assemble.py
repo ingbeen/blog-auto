@@ -1,3 +1,4 @@
+import random
 import sqlite3
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
@@ -6,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
-from blog_auto.config import Settings, Topic
+from blog_auto.config import TITLE_CARD_TEXT_COLOR, ImagesConfig, Settings, TitleCardPalette, Topic
 from blog_auto.db.indicators import series_points
 from blog_auto.fileio import write_text_atomic
 from blog_auto.images.chart import ecos_chart_data, render_chart
@@ -14,7 +15,6 @@ from blog_auto.images.render import (
     Renderer,
     RenderError,
     chrome_renderer,
-    palette_roles,
 )
 from blog_auto.models import (
     TITLE_CARD_KEY,
@@ -39,7 +39,9 @@ TITLE_FIT_SELECTOR = "#band"
 
 
 class Painter(Protocol):
-    def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None: ...
+    def title_card(
+        self, *, lines: Sequence[str], label: str, footnote: str, palette: TitleCardPalette, out: Path
+    ) -> None: ...
 
     def chart(self, series_id: str, out: Path) -> None: ...
 
@@ -55,7 +57,10 @@ class ChromePainter:
         self._stack = ExitStack()
         self._renderer: Renderer | None = None
 
-    def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None:
+    def title_card(
+        self, *, lines: Sequence[str], label: str, footnote: str, palette: TitleCardPalette, out: Path
+    ) -> None:
+        colors = {"background": palette.background, "accent": palette.accent, "text": TITLE_CARD_TEXT_COLOR}
         size = round(TITLE_CARD_SIZE * TITLE_LINE_START_RATIO)
         for _ in range(TITLE_SHRINK_TRIES):
             rendered = self._chrome().render_template(
@@ -68,7 +73,7 @@ class ChromePainter:
                 line_size=size,
                 label=label,
                 footnote=footnote,
-                colors=palette_roles(self._settings.images.palette),
+                colors=colors,
             )
             if not rendered.overflow:
                 return
@@ -98,6 +103,16 @@ class ChromePainter:
         return self._renderer
 
 
+def pick_title_card_palette(
+    images: ImagesConfig, recent_backgrounds: Sequence[str], rng: random.Random
+) -> TitleCardPalette:
+    avoided = {background.upper() for background in recent_backgrounds[: images.title_card_avoid_recent_count]}
+    choices = [palette for palette in images.title_card_palettes if palette.background.upper() not in avoided]
+    if not choices:
+        raise RuntimeError(f"내부 불변조건 위반: 최근 배경 {sorted(avoided)} 를 빼니 고를 대표 이미지 색이 없음")
+    return rng.choice(choices)
+
+
 def illustration_variables(description: str, settings: Settings) -> dict[str, Any]:
     images = settings.images
     return {
@@ -125,6 +140,7 @@ def assemble(
     category: str,
     tone: str,
     variation: dict[str, str],
+    title_card_palette: TitleCardPalette,
     svgs: Mapping[int, str],
     omitted: Mapping[int, str],
     painter: Painter,
@@ -138,6 +154,7 @@ def assemble(
         lines=draft.thumbnail_lines,
         label=category,
         footnote=f"{today.year}년 {today.month}월 기준",
+        palette=title_card_palette,
         out=images_dir / "title-card.png",
     )
     images = {TITLE_CARD_KEY: "images/title-card.png"}
@@ -169,6 +186,7 @@ def assemble(
         tone=tone,
         variation=variation,
         images=images,
+        title_card_palette=title_card_palette,
         created_at=created_at,
     )
     reasons = tuple(f"블록 {index}({draft.blocks[index].type}) 뺌 — {reason}" for index, reason in omitted.items())

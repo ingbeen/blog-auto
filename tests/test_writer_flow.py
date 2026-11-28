@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
-from blog_auto.config import Settings, StepConfig, load_settings
+from blog_auto.config import Settings, StepConfig, TitleCardPalette, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
@@ -84,9 +84,13 @@ class FakeCaller:
 @dataclass
 class FakePainter:
     drawn: list[tuple[str, str]] = field(default_factory=list)
+    palettes: list[TitleCardPalette] = field(default_factory=list)
     closed: bool = False
 
-    def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None:
+    def title_card(
+        self, *, lines: Sequence[str], label: str, footnote: str, palette: TitleCardPalette, out: Path
+    ) -> None:
+        self.palettes.append(palette)
         self._png(out, f"title_card:{' / '.join(lines)}:{label}:{footnote}")
 
     def chart(self, series_id: str, out: Path) -> None:
@@ -264,6 +268,7 @@ def _run(
     dead: frozenset[str] = frozenset(),
     painter: FakePainter | None = None,
     driver: FakeDriver | None = None,
+    rng: random.Random | None = None,
 ) -> WriteOutcome:
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404 if str(request.url) in dead else 200)
@@ -284,7 +289,7 @@ def _run(
         driver_factory=open_driver,
         transport=httpx.MockTransport(respond),
         now=lambda: NOW,
-        rng=random.Random(7),
+        rng=rng or random.Random(7),
     )
 
 
@@ -962,6 +967,74 @@ def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
     )
     assert not (outcome.posts[0].post_dir / "preview.html").exists()
     assert painter.closed
+
+
+AVOID_SEVEN = {"title_card_avoid_recent_count = 3": "title_card_avoid_recent_count = 7"}
+
+
+class FirstChoice(random.Random):
+    def choice(self, seq: Any) -> Any:
+        return seq[0]
+
+
+def _clean_posts(count: int) -> FakeCaller:
+    return FakeCaller(
+        {
+            "SELECT": [_select(*(f"c{number}" for number in range(1, count + 1)))],
+            "RESEARCH": [_research() for _ in range(count)],
+            "WRITE": [_draft() for _ in range(count)],
+            "FACTCHECK": [PASS for _ in range(count)],
+        }
+    )
+
+
+def test_posts_in_one_run_get_different_title_card_backgrounds_recorded_in_their_packages(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    settings = _settings(write_config, tmp_path, AVOID_SEVEN)
+    painter = FakePainter()
+
+    outcome = _run(settings, _clean_posts(2), pick=2, painter=painter, rng=FirstChoice())
+
+    packages = [
+        PostPackage.model_validate_json((post.post_dir / "post.json").read_text(encoding="utf-8"))
+        for post in outcome.posts
+    ]
+    assert [package.title_card_palette for package in packages] == painter.palettes
+    assert len({palette.background for palette in painter.palettes}) == 2
+
+
+def test_next_run_avoids_title_card_backgrounds_read_from_earlier_packages(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    settings = _settings(write_config, tmp_path, {**AVOID_SEVEN, "similarity_max = 0.30": "similarity_max = 1.0"})
+    earlier, later = FakePainter(), FakePainter()
+    _run(settings, _clean_posts(2), pick=2, painter=earlier, rng=FirstChoice())
+
+    outcome = _run(settings, _clean_posts(1), keyword="청년도약계좌", painter=later, rng=FirstChoice())
+
+    assert outcome.posts[0].status == "DRAFTED"
+    assert later.palettes[0].background not in {palette.background for palette in earlier.palettes}
+
+
+def test_the_earlier_post_of_the_same_run_counts_before_posts_of_earlier_runs(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    settings = _settings(
+        write_config,
+        tmp_path,
+        {
+            "title_card_avoid_recent_count = 3": "title_card_avoid_recent_count = 1",
+            "similarity_max = 0.30": "similarity_max = 1.0",
+        },
+    )
+    later = FakePainter()
+    _run(settings, _clean_posts(1), painter=FakePainter(), rng=FirstChoice())
+
+    _run(settings, _clean_posts(2), pick=2, painter=later, rng=FirstChoice())
+
+    assert len(later.palettes) == 2
+    assert later.palettes[1].background != later.palettes[0].background
 
 
 def test_emphasis_is_kept_in_package_and_dropped_ones_are_recorded(settings: Settings) -> None:

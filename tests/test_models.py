@@ -82,6 +82,7 @@ PACKAGE: dict[str, Any] = {
     "tone": "default",
     "variation": {},
     "images": {"title_card": "images/title-card.png"},
+    "title_card_palette": {"background": "#1F3A5F", "accent": "#F2C14E"},
     "created_at": "2026-11-19T13:27:00+09:00",
 }
 
@@ -96,8 +97,9 @@ PACKAGE: dict[str, Any] = {
         ),
         (QuoteBlock, {"type": "quote", "text": "핵심", "source_ids": [], "style": "bubble"}, "style"),
         (PostPackage, PACKAGE, "thumbnail_lines"),
+        (PostPackage, PACKAGE, "title_card_palette"),
     ],
-    ids=["paragraph_emphasis", "quote_style", "package_thumbnail"],
+    ids=["paragraph_emphasis", "quote_style", "package_thumbnail", "package_title_card_palette"],
 )
 def test_newer_fields_are_required_and_old_shapes_are_refused(
     model: type[BaseModel], value: dict[str, Any], missing: str

@@ -17,7 +17,7 @@ from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import PROFILE_LOCK_NAME
 from blog_auto.clock import KST
 from blog_auto.commenter.flow import CommentDriver, CommentStop, CommentsView, Confirm, Posted, PostView
-from blog_auto.config import BrowserConfig, Settings, StepConfig, load_settings
+from blog_auto.config import BrowserConfig, Settings, StepConfig, TitleCardPalette, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.lock import lock_path, run_lock
@@ -82,7 +82,9 @@ class FakeCaller:
 
 
 class FakePainter:
-    def title_card(self, *, lines: Sequence[str], label: str, footnote: str, out: Path) -> None:
+    def title_card(
+        self, *, lines: Sequence[str], label: str, footnote: str, palette: TitleCardPalette, out: Path
+    ) -> None:
         self._png(out)
 
     def chart(self, series_id: str, out: Path) -> None:

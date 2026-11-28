@@ -190,6 +190,17 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
             'palette = ["#1F3A5F", "#4A90C2", "#F2C14E", "#E8E8E8"]',
             "images.palette",
         ),
+        (
+            '{ background = "#1E4D3A", accent = "#F2C14E" }',
+            '{ background = "#1f3a5f", accent = "#F2C14E" }',
+            "images.title_card_palettes",
+        ),
+        (
+            '{ background = "#1F3A5F", accent = "#F2C14E" }',
+            '{ background = "#1F3A5F", accent = "#3A5A8F" }',
+            "images.title_card_palettes",
+        ),
+        ("title_card_avoid_recent_count = 3", "title_card_avoid_recent_count = 8", "images"),
     ],
 )
 def test_invalid_value_is_rejected_with_location(
@@ -201,6 +212,28 @@ def test_invalid_value_is_rejected_with_location(
         load_settings(config_file, tmp_path / ".env")
 
     assert f"- {location}" in str(excinfo.value)
+
+
+FIRST_TITLE_CARD_PALETTE = '{ background = "#1F3A5F", accent = "#F2C14E" }'
+
+
+def test_title_card_background_reaching_white_text_contrast_4_5_is_accepted(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    config_file = write_config({FIRST_TITLE_CARD_PALETTE: '{ background = "#767676", accent = "#000000" }'})
+
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    assert settings.images.title_card_palettes[0].background == "#767676"
+
+
+def test_title_card_background_below_white_text_contrast_4_5_is_refused(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    config_file = write_config({FIRST_TITLE_CARD_PALETTE: '{ background = "#777777", accent = "#000000" }'})
+
+    with pytest.raises(ConfigError, match="#777777 배경의 흰 글자 대비가 4.47"):
+        load_settings(config_file, tmp_path / ".env")
 
 
 def test_as_topic_ignores_case_and_refuses_other_values() -> None:

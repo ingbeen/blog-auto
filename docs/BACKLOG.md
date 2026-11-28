@@ -16,6 +16,7 @@
 - **뉴스 항목의 쓰지 않는 칸** — `src/blog_auto/collector/naver_search.py` `NewsItem.raw` 는 뉴스 응답 항목 원문을 담지만 읽는 곳이 없다(수집은 제목만 쓴다). 지울지 묻는다
 - **에디터 대조가 null 을 「None」 글자로 본다** — `src/blog_auto/publisher/editor.py` `_normalize` 가 `str(값)` 이라 페이지 값이 null 이면 「None」과 대조한다. 대조가 달라 멈추는 안전한 쪽이다. 고칠지 묻는다
 - **`blog doctor` 문구에 구현 단계 말이 남았다** — `src/blog_auto/doctor.py` 의 「파일 없음 — 비밀값이 필요한 단계 전에 만든다」. 고칠 문구를 묻는다
+- **같은 실행의 앞 글이 다음 글의 대조에 들어가지 않는다** (`[실측] 2026-11-28` 코드로 확인) — 작성은 최근 내 글을 실행 시작 때 한 번만 읽어(`src/blog_auto/writer/command.py` `_write` 의 `run.recent`), 한 실행에서 여러 편을 쓰면 앞 글이 뒤 글의 유사도 대조(`docs/DESIGN.md` §5.2)와 최근 글 피하기(제목 · 소제목 · 첫 문장, §5.1)에 들어가지 않는다. 같은 실행 안의 비슷한 글은 선정의 `similar_to_selected` 가 먼저 거른다. 대표 이미지 색은 같은 실행의 앞 글도 따로 센다(§6.1). 고칠지 묻는다
 
 ## 때가 되면 알릴 것
 

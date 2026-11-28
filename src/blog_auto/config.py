@@ -32,6 +32,8 @@ DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 Topic = Literal["policy", "economy", "finance"]
 ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 PALETTE_COLORS_MIN = 5
+TITLE_CARD_TEXT_COLOR = "#FFFFFF"
+TITLE_CARD_CONTRAST_MIN = 4.5
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 UnitInterval = Annotated[float, Field(ge=0.0, le=1.0)]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
@@ -265,12 +267,34 @@ class StyleConfig(_Section):
         return self
 
 
+class TitleCardPalette(_Section):
+    background: HexColor
+    accent: HexColor
+
+
+def _relative_luminance(color: str) -> float:
+    channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
+    red, green, blue = (value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4 for value in channels)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def _require_contrast(foreground: str, background: str, name: str) -> None:
+    lighter, darker = sorted((_relative_luminance(foreground), _relative_luminance(background)), reverse=True)
+    ratio = (lighter + 0.05) / (darker + 0.05)
+    if ratio < TITLE_CARD_CONTRAST_MIN:
+        raise ValueError(
+            f"{name} 대비가 {int(ratio * 100) / 100:.2f} 입니다 — {TITLE_CARD_CONTRAST_MIN} 이상이 되게 색을 바꾸세요"
+        )
+
+
 class ImagesConfig(_Section):
     font_dir: RepoPath
     font_family: str
     width: PositiveInt
     height: PositiveInt
     palette: tuple[HexColor, ...]
+    title_card_palettes: tuple[TitleCardPalette, ...]
+    title_card_avoid_recent_count: NonNegativeInt
 
     @field_validator("palette")
     @classmethod
@@ -278,6 +302,30 @@ class ImagesConfig(_Section):
         if len(value) < PALETTE_COLORS_MIN:
             raise ValueError(f"색이 {PALETTE_COLORS_MIN}개 이상 있어야 합니다 (지금 {len(value)}개)")
         return value
+
+    @field_validator("title_card_palettes")
+    @classmethod
+    def _check_title_card_palettes(cls, value: tuple[TitleCardPalette, ...]) -> tuple[TitleCardPalette, ...]:
+        backgrounds = [palette.background.upper() for palette in value]
+        duplicates = sorted({background for background in backgrounds if backgrounds.count(background) > 1})
+        if duplicates:
+            raise ValueError(f"배경이 겹칩니다: {', '.join(duplicates)} — 쌍마다 배경을 다르게 하세요")
+        for palette in value:
+            _require_contrast(TITLE_CARD_TEXT_COLOR, palette.background, f"{palette.background} 배경의 흰 글자")
+            _require_contrast(
+                palette.accent, palette.background, f"{palette.background} 배경의 강조색 {palette.accent}"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _require_a_title_card_palette_left(self) -> Self:
+        count, avoid = len(self.title_card_palettes), self.title_card_avoid_recent_count
+        if count <= avoid:
+            raise ValueError(
+                f"title_card_palettes 가 {count}쌍이라 최근 {avoid}편의 배경을 빼면 고를 색이 없습니다"
+                " — title_card_avoid_recent_count 보다 많이 두세요"
+            )
+        return self
 
 
 class BrowserConfig(_Section):

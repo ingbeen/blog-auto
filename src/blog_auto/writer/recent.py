@@ -17,6 +17,7 @@ class RecentText:
     headings: tuple[str, ...]
     first_sentence: str
     body: str
+    title_card_background: str
 
 
 def load_recent(runs_dir: Path, posts: Sequence[RecentPost]) -> tuple[list[RecentText], list[str]]:
@@ -38,6 +39,7 @@ def load_recent(runs_dir: Path, posts: Sequence[RecentPost]) -> tuple[list[Recen
                 headings=tuple(block.text for block in package.blocks if isinstance(block, HeadingBlock)),
                 first_sentence=first[0][:FIRST_SENTENCE_CHARS] if first else "",
                 body="\n".join(lines),
+                title_card_background=package.title_card_palette.background,
             )
         )
     return texts, problems
