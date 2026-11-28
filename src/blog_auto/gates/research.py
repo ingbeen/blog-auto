@@ -1,9 +1,11 @@
 from collections.abc import Collection
 
-from blog_auto.config import Topic
+from blog_auto.config import FORMAT_NAMES, Topic
 from blog_auto.gates.sources import official_sources
 from blog_auto.models import Research
 from blog_auto.text import one_line
+
+OFFICIAL_SOURCE_FORMATS: frozenset[Topic] = frozenset({"policy", "realestate"})
 
 
 def check_research(
@@ -12,7 +14,7 @@ def check_research(
     fmt: Topic,
     min_queries: int,
     min_sources: int,
-    policy_min_official: int,
+    min_official: int,
     official_domains: Collection[str],
 ) -> list[str]:
     reasons = []
@@ -27,12 +29,12 @@ def check_research(
         reasons.append(f"출처 id 가 겹칩니다: {duplicated} — 출처마다 다른 id 를 쓰세요")
     if len(research.sources) < min_sources:
         reasons.append(f"열리는 출처가 {len(research.sources)}개입니다 — {min_sources}개 이상 필요합니다")
-    if fmt == "policy":
+    if fmt in OFFICIAL_SOURCE_FORMATS:
         official = official_sources(research.sources, official_domains)
-        if len(official) < policy_min_official:
+        if len(official) < min_official:
             reasons.append(
-                f"정책 글인데 공식 출처(정부 · 공공기관 도메인)가 {len(official)}개입니다 — "
-                f"{policy_min_official}개 이상 필요합니다"
+                f"{FORMAT_NAMES[fmt]} 글인데 공식 출처(정부 · 공공기관 도메인)가 {len(official)}개입니다 — "
+                f"{min_official}개 이상 필요합니다"
             )
     if not research.facts:
         reasons.append("사실(facts)이 하나도 없습니다")

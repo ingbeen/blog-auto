@@ -102,11 +102,18 @@ def test_untested_shapes_fail_at_their_block(blocks: list[Block], index: int) ->
     assert any(reason.startswith(f"블록 {index}(") for reason in reasons)
 
 
-def test_finance_needs_disclaimer_last() -> None:
+@pytest.mark.parametrize("fmt", ["finance", "realestate"])
+def test_finance_and_realestate_need_disclaimer_last(fmt: Topic) -> None:
     draft = _draft([_p(), _h(), _p()])
 
-    assert any("고지문" in reason for reason in _check(draft, "finance"))
-    assert _check(draft, "economy") == []
+    assert any("고지문" in reason for reason in _check(draft, fmt))
+
+
+@pytest.mark.parametrize("fmt", ["policy", "economy"])
+def test_policy_and_economy_pass_without_disclaimer(fmt: Topic) -> None:
+    draft = _draft([_p(), _h(), _p()])
+
+    assert _check(draft, fmt) == []
 
 
 @pytest.mark.parametrize(

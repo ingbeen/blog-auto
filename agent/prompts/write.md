@@ -114,7 +114,7 @@
 | `divider` | 큰 흐름이 바뀌는 곳 |
 | `image` | `kind: "chart"` 는 아래 차트 데이터가 글과 직접 관련 있을 때만 — `spec` 에 목록의 `series_id` 그대로. `kind: "illustration"` 은 그림이 이해를 크게 돕는 자리에만, 최대 {{ illustration_max }}개 — `spec` 에 그릴 내용 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지). 제목 카드는 프로그램이 넣는다 |
 | `sticker` | `emotion` 은 {{ sticker_emotions }} 중에서만. 비어 있으면 쓰지 않는다 |
-| `disclaimer` | finance 형식은 마지막에 필수 |
+| `disclaimer` | 형식 문서가 고지문을 정했으면 마지막에 필수 |
 
 ### 강조 — 중요한 곳만
 

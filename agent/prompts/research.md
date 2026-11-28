@@ -2,7 +2,7 @@
 변수:
   today             오늘 날짜 (YYYY-MM-DD, KST)
   keyword           키워드
-  format            policy / economy / finance
+  format            형식 — 값은 src/blog_auto/config.py 의 Topic
   search_intent     선정 단계의 검색 의도 (독자의 검색 질문 하나)
   official_domains  공식 출처로 인정하는 도메인 목록
   retry_feedback    (다시 할 때만) 앞 리서치가 검사에 걸린 사유 목록, 아니면 빈 글자

@@ -23,6 +23,8 @@ FORMAT_DESCRIPTIONS: Mapping[Topic, str] = {
     "policy": "정책 · 지원 제도 — 신청 · 자격 · 기한이 핵심",
     "economy": "경제 지표 · 발표 해설 — 숫자 발표와 그 뜻이 핵심",
     "finance": "재테크 제도 · 상품 유형 — 고르고 비교하는 기준이 핵심 (고지문 필수)",
+    "realestate": "부동산 · 주거 제도 — 집 · 땅의 세금 · 대출 · 청약 · 주거 지원 · 공급 대책, 대상 · 금액 · 일정이 핵심"
+    " (고지문 필수)",
 }
 TOPICS: tuple[Topic, ...] = get_args(Topic)
 

@@ -3,15 +3,18 @@ import tomllib
 from collections.abc import Callable
 from datetime import time
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
 from blog_auto.config import (
     DEFAULT_CONFIG_FILE,
+    FORMAT_NAMES,
     LOCAL_CONFIG_NAME,
     LOCAL_KEYS,
     REPO_ROOT,
     ConfigError,
+    Topic,
     as_topic,
     load_settings,
 )
@@ -27,7 +30,11 @@ def test_tracked_config_loads_with_a_local_file(tmp_path: Path) -> None:
 
     settings = load_settings(config_file, tmp_path / ".env")
 
-    assert set(settings.blog.categories) == {"policy", "economy", "finance"}
+    assert set(settings.blog.categories) == {"policy", "economy", "finance", "realestate"}
+
+
+def test_every_format_has_a_korean_name() -> None:
+    assert set(FORMAT_NAMES) == set(get_args(Topic))
 
 
 def test_tracked_config_leaves_blog_and_account_values_to_the_local_file() -> None:

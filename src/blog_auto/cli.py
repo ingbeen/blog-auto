@@ -271,7 +271,7 @@ def write(
         str | None, typer.Option(help="이 키워드 하나로 쓴다 (형식 · 검색 의도는 선정 단계가 정함)")
     ] = None,
     pick: Annotated[int | None, typer.Option(min=1, help="수집된 후보에서 선정 단계가 N편을 고른다")] = None,
-    fmt: Annotated[str | None, typer.Option("--format", help="policy · economy · finance (--keyword 와 함께)")] = None,
+    fmt: Annotated[str | None, typer.Option("--format", help=f"{' · '.join(TOPICS)} (--keyword 와 함께)")] = None,
     tone: Annotated[str | None, typer.Option(help="말투 팩 이름 — style_packs/<이름>/ (없으면 설정값)")] = None,
     no_save: Annotated[bool, typer.Option("--no-save", help="임시저장하지 않고 글 패키지만 만든다")] = False,
 ) -> None:
@@ -657,7 +657,7 @@ def _confirm(question: str) -> bool:
 
 @app.command()
 def trends(
-    topic: Annotated[str | None, typer.Option(help="policy · economy · finance (없으면 전체)")] = None,
+    topic: Annotated[str | None, typer.Option(help=f"{' · '.join(TOPICS)} (없으면 전체)")] = None,
     days: Annotated[int, typer.Option(min=1, help="오늘 포함 최근 며칠의 수집 결과")] = 7,
     status: Annotated[str, typer.Option(help="NEW · USED · SKIPPED · EXCLUDED · ALL")] = "NEW",
     limit: Annotated[int, typer.Option(min=1, help="최대 행 수")] = 30,

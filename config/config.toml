@@ -15,11 +15,13 @@ log_dir = "~/Library/Logs/blog-auto"
 policy = "정책 · 지원금 · 세금"
 economy = "경제 지표"
 finance = "재테크"
+realestate = "부동산 · 주거"
 
 [blog.category_numbers]                         # 형식마다 글쓰기 주소의 카테고리 번호 — 블로그 카테고리 링크의 categoryNo
 policy = 8
 economy = 9
 finance = 10
+realestate = 12
 
 [run]
 daily_drafts = 0                                # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
@@ -118,7 +120,7 @@ max_turns = 3
 
 # ---------------------------------------------------------------- 수집
 [collector]
-topics = ["policy", "economy", "finance"]
+topics = ["policy", "economy", "finance", "realestate"]
 volume_per_doc_cap = 5.0                        # 점수식의 「월간 검색수 / 블로그 문서 수」 상한
 datalab_top_n = 100                             # 검색량 증가율을 잴 후보 수 (요청 1회에 5개)
 doc_count_top_n = 60                            # 주제마다 블로그 문서 수를 조회할 후보 수 (검색 호출 = 이 값 × 주제 수)
@@ -139,14 +141,16 @@ exclude_terms = [                             # 제외 키워드 — 걸리면 E
 ]
 
 [collector.seeds]
-policy = ["지원금", "청년 지원", "신청 방법", "바우처", "환급", "연말정산", "근로장려금", "월세 지원", "출산 지원"]
+policy = ["지원금", "청년 지원", "신청 방법", "바우처", "환급", "연말정산", "근로장려금", "출산 지원"]
 economy = ["기준금리", "환율", "소비자물가", "경제성장률", "고용동향", "수출"]
-finance = ["예금 금리", "적금", "청약통장", "ISA", "연금저축", "IRP", "파킹통장"]
+finance = ["예금 금리", "적금", "ISA", "연금저축", "IRP", "파킹통장"]
+realestate = ["청약통장", "월세 지원", "주택담보대출", "전세자금대출", "종부세", "공공임대"]
 
 [collector.news_queries]
-policy = ["지원금 신청", "지급 대상", "달라지는 제도", "세법 개정", "부동산 대책", "재건축 부담금"]
-economy = ["기준금리 발표", "소비자물가 발표", "고용동향 발표", "주택가격 동향", "가계부채"]
-finance = ["예금 금리", "청약 제도", "대출 규제", "공매도", "주식 양도세"]
+policy = ["지원금 신청", "지급 대상", "달라지는 제도", "세법 개정"]
+economy = ["기준금리 발표", "소비자물가 발표", "고용동향 발표", "가계부채"]
+finance = ["예금 금리", "공매도", "주식 양도세"]
+realestate = ["부동산 대책", "재건축 부담금", "청약 제도", "대출 규제", "주택가격 동향", "주거 지원", "부동산 세금"]
 
 [collector.limits]                              # 코드가 세는 호출 상한 (KST 날짜 · 달) — 콘솔 한도보다 낮게
 search_per_day = 800                            # 네이버 검색 블로그 + 뉴스 합산
@@ -201,6 +205,7 @@ table_cell_chars_max = 8                        # 3열 표 칸 한 줄 글자 �
 official_domains = [                            # 도메인 경계로 판정 — 정확히 같거나 .<도메인> 으로 끝남
     ".go.kr", "korea.kr", "bok.or.kr", "fss.or.kr", "kdic.or.kr",
     "nps.or.kr", "nhis.or.kr", "kosis.kr", "kinfa.or.kr",
+    "applyhome.co.kr", "lh.or.kr", "khug.or.kr", "reb.or.kr", "realtyprice.kr",
 ]
 select_candidate_days = 7                       # 선정 후보로 볼 수집 결과의 일수 (오늘 포함)
 select_recent_days = 30                         # 선정이 겹치지 않게 볼 최근 내 글의 일수
@@ -209,7 +214,7 @@ avoid_recent_count = 5                          # 작성이 제목 · 소제목 
 [gates]
 min_queries = 3
 min_sources = 3
-policy_min_official = 1
+min_official = 1                                # 공식 출처 검사를 하는 형식의 리서치에 필요한 공식 도메인 출처 수
 similarity_max = 0.30                           # 문자 5-gram 자카드 유사도 상한
 similarity_recent_days = 90
 reference_overlap_min_chars = 15                # 참고 샘플(남의 글)과 공백 빼고 이만큼 이어서 같으면 실패

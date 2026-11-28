@@ -79,7 +79,7 @@ uv run blog comment --confirm    # 목록의 글에 댓글 · 공감 — 「등�
 ```bash
 uv run blog doctor             # 환경 점검 — Claude 인증 · 격리는 짧은 실제 호출 1번
 uv run blog notify test        # 텔레그램 시험 한 통 — 지금 무음인지도 보여 준다
-uv run blog trends             # 최근 7일 후보 (--topic policy · economy · finance)
+uv run blog trends             # 최근 7일 후보 (--topic 으로 형식 하나 — 값은 --help)
 ```
 
 ### 사용 한도 · 계정

@@ -7,6 +7,7 @@ from typing import Any, get_args
 
 import pytest
 
+from blog_auto.agent import prompts
 from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.invoke import RunOutput
@@ -14,6 +15,7 @@ from blog_auto.agent.prompts import render_prompt
 from blog_auto.clock import KST
 from blog_auto.collector.ai import (
     REJECT_REASONS,
+    REVIEW_PROMPT,
     ClaudeKeywordAgent,
     KeywordReview,
     NewsKeyword,
@@ -25,6 +27,7 @@ from blog_auto.collector.ai import (
     TopicChange,
     accept_news_picks,
     apply_review,
+    review_criteria_hash,
 )
 from blog_auto.config import load_settings
 from blog_auto.db.connection import connect
@@ -97,6 +100,42 @@ def test_review_resolves_bad_id_sets_conservatively() -> None:
 
 def test_reject_reason_table_matches_schema() -> None:
     assert set(REJECT_REASONS) == set(get_args(RejectReason))
+
+
+SYSTEM_PROMPT = prompts.PROMPTS_DIR / "system.md"
+
+
+def test_review_criteria_hash_changes_when_the_topic_policy_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = review_criteria_hash(SYSTEM_PROMPT)
+    policy = tmp_path / "topic_policy.md"
+    policy.write_text(prompts.TOPIC_POLICY_FILE.read_text(encoding="utf-8") + "\n- 새 경계\n", encoding="utf-8")
+    monkeypatch.setattr(prompts, "TOPIC_POLICY_FILE", policy)
+
+    after = review_criteria_hash(SYSTEM_PROMPT)
+
+    assert after != before
+
+
+def test_review_criteria_hash_changes_when_the_review_prompt_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = review_criteria_hash(SYSTEM_PROMPT)
+    source = (prompts.PROMPTS_DIR / REVIEW_PROMPT).read_text(encoding="utf-8")
+    (tmp_path / REVIEW_PROMPT).write_text(source + "\n- 새 지시\n", encoding="utf-8")
+    monkeypatch.setattr(prompts, "PROMPTS_DIR", tmp_path)
+
+    after = review_criteria_hash(SYSTEM_PROMPT)
+
+    assert after != before
+
+
+def test_review_criteria_hash_changes_when_the_system_prompt_changes(tmp_path: Path) -> None:
+    changed = tmp_path / "system.md"
+    changed.write_text(SYSTEM_PROMPT.read_text(encoding="utf-8") + "\n11. 새 규칙\n", encoding="utf-8")
+
+    assert review_criteria_hash(changed) != review_criteria_hash(SYSTEM_PROMPT)
 
 
 @pytest.mark.parametrize(

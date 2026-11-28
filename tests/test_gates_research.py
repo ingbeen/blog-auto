@@ -1,5 +1,7 @@
 from typing import Any
 
+import pytest
+
 from blog_auto.config import Topic
 from blog_auto.gates.research import check_research
 from blog_auto.models import Fact, Research, Source
@@ -34,9 +36,7 @@ def _research(**fields: Any) -> Research:
 
 
 def _check(research: Research, fmt: Topic = "policy") -> list[str]:
-    return check_research(
-        research, fmt=fmt, min_queries=3, min_sources=3, policy_min_official=1, official_domains=DOMAINS
-    )
+    return check_research(research, fmt=fmt, min_queries=3, min_sources=3, min_official=1, official_domains=DOMAINS)
 
 
 def test_research_meeting_every_minimum_exactly_passes() -> None:
@@ -50,17 +50,28 @@ def test_queries_differing_only_in_spacing_or_case_count_once() -> None:
     assert "2개" in reasons[0]
 
 
-def test_policy_needs_official_source_by_domain() -> None:
-    research = _research(
-        sources=[_source("s1", "www.gokorea.kr"), _source("s2", "news.example.com"), _source("s3", "b.example.com")]
-    )
+UNOFFICIAL_SOURCES = [
+    _source("s1", "www.gokorea.kr"),
+    _source("s2", "news.example.com"),
+    _source("s3", "b.example.com"),
+]
 
-    policy = _check(research, "policy")
-    economy = _check(research, "economy")
 
-    assert len(policy) == 1
-    assert "공식 출처" in policy[0]
-    assert economy == []
+@pytest.mark.parametrize("fmt", ["policy", "realestate"])
+def test_policy_and_realestate_need_an_official_source_by_domain(fmt: Topic) -> None:
+    research = _research(sources=UNOFFICIAL_SOURCES)
+
+    reasons = _check(research, fmt)
+
+    assert len(reasons) == 1
+    assert "공식 출처" in reasons[0]
+
+
+@pytest.mark.parametrize("fmt", ["economy", "finance"])
+def test_economy_and_finance_pass_without_an_official_source(fmt: Topic) -> None:
+    research = _research(sources=UNOFFICIAL_SOURCES)
+
+    assert _check(research, fmt) == []
 
 
 def test_facts_must_point_to_known_sources() -> None:

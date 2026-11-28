@@ -1,13 +1,13 @@
 import re
 from datetime import date
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from jinja2 import Environment, meta
 
 from blog_auto.agent.prompts import PROMPTS_DIR, render_prompt
 from blog_auto.commenter.drafting import PostText, comment_variables
-from blog_auto.config import REPO_ROOT, WriterConfig, load_settings
+from blog_auto.config import REPO_ROOT, Topic, WriterConfig, load_settings
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.models import Fact, ParagraphBlock, PostDraft, Research
 from blog_auto.writer.assemble import illustration_variables
@@ -138,6 +138,11 @@ def test_code_passes_exactly_the_header_variables(name: str) -> None:
 
     assert set(variables) == header_names(name)
     assert "변수:" not in render_prompt(name, **variables)
+
+
+@pytest.mark.parametrize("fmt", get_args(Topic))
+def test_every_format_has_a_format_document_in_the_default_pack(fmt: Topic) -> None:
+    assert STYLE.format_md(fmt).strip()
 
 
 def test_select_format_rule_appears_only_when_fixed() -> None:

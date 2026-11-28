@@ -15,5 +15,9 @@ def render_prompt(name: str, **variables: Any) -> str:
     return _environment.get_template(name).render(**variables)
 
 
+def prompt_source(name: str) -> str:
+    return (PROMPTS_DIR / name).read_text(encoding="utf-8")
+
+
 def topic_policy() -> str:
     return TOPIC_POLICY_FILE.read_text(encoding="utf-8")

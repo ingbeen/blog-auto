@@ -206,7 +206,7 @@ class _PostFlow:
                 fmt=self._pick.format,
                 min_queries=settings.gates.min_queries,
                 min_sources=settings.gates.min_sources,
-                policy_min_official=settings.gates.policy_min_official,
+                min_official=settings.gates.min_official,
                 official_domains=settings.writer.official_domains,
             )
             self._record.research.append(

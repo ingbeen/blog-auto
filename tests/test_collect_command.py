@@ -33,6 +33,9 @@ class KeepAllAgent:
     def review_keywords(self, items: Sequence[ReviewItem], *, today: date) -> tuple[KeywordReview, str]:
         return KeywordReview(keep=[item.id for item in items], reject=[], topic_changes=[]), "session-test"
 
+    def review_criteria_hash(self) -> str:
+        return "criteria-test"
+
 
 class NoPhrases:
     def top_phrases(self, titles: Iterable[str], queries: Sequence[str], top_n: int) -> list[str]:

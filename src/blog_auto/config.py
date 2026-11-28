@@ -1,5 +1,6 @@
 import re
 import tomllib
+from collections.abc import Mapping
 from datetime import time
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, get_args
@@ -29,7 +30,8 @@ DEFAULT_LOCAL_FILE = DEFAULT_CONFIG_FILE.with_name(LOCAL_CONFIG_NAME)
 LOCAL_KEYS: dict[str, frozenset[str]] = {"blog": frozenset({"blog_id"}), "agent": frozenset({"accounts"})}
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
-Topic = Literal["policy", "economy", "finance"]
+Topic = Literal["policy", "economy", "finance", "realestate"]
+FORMAT_NAMES: Mapping[Topic, str] = {"policy": "정책", "economy": "경제", "finance": "재테크", "realestate": "부동산"}
 ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 PALETTE_COLORS_MIN = 5
 TITLE_CARD_TEXT_COLOR = "#FFFFFF"
@@ -243,7 +245,7 @@ class WriterConfig(_Section):
 class GatesConfig(_Section):
     min_queries: PositiveInt
     min_sources: PositiveInt
-    policy_min_official: NonNegativeInt
+    min_official: NonNegativeInt
     similarity_max: UnitInterval
     similarity_recent_days: PositiveInt
     reference_overlap_min_chars: PositiveInt

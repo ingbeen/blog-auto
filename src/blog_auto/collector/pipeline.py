@@ -69,6 +69,8 @@ class KeywordAgent(Protocol):
 
     def review_keywords(self, items: Sequence[ReviewItem], *, today: date) -> tuple[KeywordReview, str]: ...
 
+    def review_criteria_hash(self) -> str: ...
+
 
 @dataclass(frozen=True)
 class Sources:
@@ -252,7 +254,8 @@ class Collector:
             return None
 
         since = iso(self._now() - timedelta(days=self._config.review_valid_days))
-        cached = latest_reviews(self._connection, [c.keyword for c in pool], since)
+        criteria_hash = agent.review_criteria_hash()
+        cached = latest_reviews(self._connection, [c.keyword for c in pool], since, criteria_hash)
         for candidate in pool:
             record = cached.get(candidate.keyword)
             if record is not None:
@@ -276,7 +279,7 @@ class Collector:
             summary.problems = problems
             if problems:
                 self._log.event("collect", "review_problems", problems=problems)
-            self._save_reviews(verdicts, session_id)
+            self._save_reviews(verdicts, session_id, criteria_hash)
             for candidate in to_ask:
                 candidate.review = verdicts.get(candidate.keyword)
 
@@ -293,7 +296,7 @@ class Collector:
                 summary.rejected += 1
         return {c.keyword.upper() for c in pool if c.review is None or c.review.keep}
 
-    def _save_reviews(self, verdicts: dict[str, ReviewVerdict], session_id: str) -> None:
+    def _save_reviews(self, verdicts: dict[str, ReviewVerdict], session_id: str, criteria_hash: str) -> None:
         now = iso(self._now())
         records = [
             KeywordReviewRecord(
@@ -304,6 +307,7 @@ class Collector:
                 note=verdict.note,
                 session_id=session_id,
                 reviewed_at=now,
+                criteria_hash=criteria_hash,
             )
             for keyword, verdict in verdicts.items()
         ]

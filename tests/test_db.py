@@ -342,13 +342,31 @@ def test_latest_review_within_period_wins(connection: sqlite3.Connection) -> Non
         connection,
         None,
         [
-            KeywordReviewRecord("A", "policy", "REJECT", "person", "x", "s1", "2026-10-01T00:00:00+09:00"),
-            KeywordReviewRecord("A", "policy", "REJECT", "person", "x", "s2", "2026-11-10T00:00:00+09:00"),
-            KeywordReviewRecord("A", "policy", "KEEP", None, None, "s3", "2026-11-17T00:00:00+09:00"),
-            KeywordReviewRecord("B", "policy", "KEEP", None, None, "s1", "2026-10-01T00:00:00+09:00"),
+            KeywordReviewRecord("A", "policy", "REJECT", "person", "x", "s1", "2026-10-01T00:00:00+09:00", "c1"),
+            KeywordReviewRecord("A", "policy", "REJECT", "person", "x", "s2", "2026-11-10T00:00:00+09:00", "c1"),
+            KeywordReviewRecord("A", "policy", "KEEP", None, None, "s3", "2026-11-17T00:00:00+09:00", "c1"),
+            KeywordReviewRecord("B", "policy", "KEEP", None, None, "s1", "2026-10-01T00:00:00+09:00", "c1"),
         ],
     )
 
-    found = latest_reviews(connection, ["A", "B"], "2026-10-19T00:00:00+09:00")
+    found = latest_reviews(connection, ["A", "B"], "2026-10-19T00:00:00+09:00", "c1")
 
     assert {keyword: record.verdict for keyword, record in found.items()} == {"A": "KEEP"}
+
+
+def test_reviews_under_other_criteria_are_ignored_even_if_newer(connection: sqlite3.Connection) -> None:
+    record_reviews(
+        connection,
+        None,
+        [
+            KeywordReviewRecord("A", "policy", "REJECT", "person", "x", "s1", "2026-11-10T00:00:00+09:00", "c-now"),
+            KeywordReviewRecord("A", "realestate", "KEEP", None, None, "s2", "2026-11-17T00:00:00+09:00", "c-old"),
+            KeywordReviewRecord("B", "policy", "KEEP", None, None, "s2", "2026-11-17T00:00:00+09:00", "c-old"),
+        ],
+    )
+
+    found = latest_reviews(connection, ["A", "B"], "2026-10-19T00:00:00+09:00", "c-now")
+
+    assert {keyword: (record.verdict, record.criteria_hash) for keyword, record in found.items()} == {
+        "A": ("REJECT", "c-now")
+    }

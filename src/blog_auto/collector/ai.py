@@ -1,21 +1,24 @@
+import hashlib
 import json
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
-from typing import Any, Literal
+from pathlib import Path
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
 
 from blog_auto.agent.invoke import Runner, run_subprocess
 from blog_auto.agent.pool import step_caller
-from blog_auto.agent.prompts import render_prompt, topic_policy
+from blog_auto.agent.prompts import prompt_source, render_prompt, topic_policy
 from blog_auto.config import AgentConfig, Topic
 from blog_auto.runlog import RunLog
 from blog_auto.text import compact
 
 STEP_NEWS_KEYWORDS = "NEWS_KEYWORDS"
 STEP_KEYWORD_REVIEW = "KEYWORD_REVIEW"
+REVIEW_PROMPT = "keyword_review.md"
 
 RejectReason = Literal[
     "stock_or_coin",
@@ -36,7 +39,7 @@ REJECT_REASONS: Mapping[str, str] = {
     "entertainment": "연예",
     "incident": "사건 · 사고 · 재난 소식",
     "health": "질병 · 치료 같은 건강 · 의료 조언",
-    "off_topic": "정책 · 경제 · 재테크와 무관",
+    "off_topic": "정책 · 경제 · 재테크 · 부동산과 무관",
     "too_broad": "너무 넓어 검색 의도를 알 수 없음",
 }
 
@@ -148,6 +151,17 @@ def apply_review(items: Sequence[ReviewItem], review: KeywordReview) -> tuple[di
     return verdicts, problems
 
 
+def review_criteria_hash(system_prompt_file: Path) -> str:
+    parts = [
+        system_prompt_file.read_text(encoding="utf-8"),
+        prompt_source(REVIEW_PROMPT),
+        topic_policy(),
+        _json(REJECT_REASONS),
+        _json(list(get_args(Topic))),
+    ]
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
 class ClaudeKeywordAgent:
     def __init__(
         self,
@@ -187,9 +201,12 @@ class ClaudeKeywordAgent:
         )
         return output
 
+    def review_criteria_hash(self) -> str:
+        return review_criteria_hash(self._agent.system_prompt_file)
+
     def review_keywords(self, items: Sequence[ReviewItem], *, today: date) -> tuple[KeywordReview, str]:
         prompt = render_prompt(
-            "keyword_review.md",
+            REVIEW_PROMPT,
             today=today.isoformat(),
             candidates_json=_json([asdict(item) for item in items]),
             reasons="\n".join(

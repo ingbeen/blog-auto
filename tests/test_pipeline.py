@@ -32,6 +32,7 @@ from blog_auto.db.reviews import KeywordReviewRecord, record_reviews
 WriteConfig = Callable[[dict[str, str]], Path]
 TODAY = date(2026, 11, 18)
 NOW = datetime(2026, 11, 18, 0, 10, tzinfo=KST)
+CRITERIA_HASH = "criteria-now"
 
 
 def _stat(keyword: str, pc: int | None, mobile: int | None = 0) -> KeywordStat:
@@ -346,6 +347,10 @@ class FakeAgent:
     fail_pick: bool = False
     fail_review: bool = False
     reviewed: list[list[str]] = field(default_factory=list)
+    criteria_hash: str = CRITERIA_HASH
+
+    def review_criteria_hash(self) -> str:
+        return self.criteria_hash
 
     def pick_news_keywords(self, inputs: Sequence[NewsTopicInput], *, per_topic: int, today: date) -> NewsKeywordPick:
         if self.fail_pick:
@@ -431,8 +436,10 @@ def test_valid_previous_verdict_is_not_asked_again(config: CollectorConfig, conn
         connection,
         None,
         [
-            KeywordReviewRecord("A", "policy", "REJECT", "person", "인물", "old", "2026-11-17T00:10:00+09:00"),
-            KeywordReviewRecord("B", "policy", "KEEP", None, None, "older", "2026-10-09T00:10:00+09:00"),
+            KeywordReviewRecord(
+                "A", "policy", "REJECT", "person", "인물", "old", "2026-11-17T00:10:00+09:00", CRITERIA_HASH
+            ),
+            KeywordReviewRecord("B", "policy", "KEEP", None, None, "older", "2026-10-09T00:10:00+09:00", CRITERIA_HASH),
         ],
     )
     agent = FakeAgent()
@@ -443,11 +450,48 @@ def test_valid_previous_verdict_is_not_asked_again(config: CollectorConfig, conn
     assert _stored(connection)["A"]["STATUS"] == "EXCLUDED"
 
 
+def test_verdict_not_made_under_the_current_criteria_is_asked_again(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    record_reviews(
+        connection,
+        None,
+        [KeywordReviewRecord("A", "policy", "KEEP", None, None, "old", "2026-11-17T00:10:00+09:00", "criteria-before")],
+    )
+    connection.execute(
+        "INSERT INTO keyword_reviews (KEYWORD, TOPIC, VERDICT, SESSION_ID, REVIEWED_AT) VALUES (?, ?, ?, ?, ?)",
+        ("B", "policy", "KEEP", "before-v9", "2026-11-17T00:10:00+09:00"),
+    )
+    agent = FakeAgent(topic_changes={"A": "realestate"})
+
+    _run(
+        config.model_copy(update={"topics": ("policy", "realestate")}),
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("A", 2000), _stat("B", 1000)]}),
+        agent=agent,
+    )
+
+    assert agent.reviewed == [["A", "B"]]
+    assert _stored(connection)["A"]["TOPIC"] == "REALESTATE"
+
+
+def test_verdicts_saved_by_a_collect_are_reused_under_the_same_criteria(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    agent = FakeAgent()
+    searchad = FakeSearchAd({"시드": [_stat("A", 2000)]})
+
+    _run(config, connection, searchad=searchad, agent=agent)
+    _run(config, connection, searchad=searchad, agent=agent)
+
+    assert agent.reviewed == [["A"]]
+
+
 def test_cached_verdict_with_unknown_topic_stops(config: CollectorConfig, connection: sqlite3.Connection) -> None:
     record_reviews(
         connection,
         None,
-        [KeywordReviewRecord("A", "health", "KEEP", None, None, "old", "2026-11-17T00:10:00+09:00")],
+        [KeywordReviewRecord("A", "health", "KEEP", None, None, "old", "2026-11-17T00:10:00+09:00", CRITERIA_HASH)],
     )
 
     with pytest.raises(RuntimeError, match="내부 불변조건 위반"):
