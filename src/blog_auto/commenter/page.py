@@ -28,10 +28,6 @@ from blog_auto.publisher.session import logged_in
 from blog_auto.style.extract import (
     EXTRACT_JS,
     RSS_URL,
-    ChromeReader,
-    ExtractStop,
-    PostRef,
-    chrome_reader,
     component_from_raw,
     is_read_host,
     parse_rss,
@@ -358,50 +354,7 @@ class ChromeCommentDriver:
         )
 
 
-class PreviewDriver:
-    def __init__(self, reader: ChromeReader) -> None:
-        self._reader = reader
-
-    def latest_log_no(self, blog_id: str) -> str | None:
-        try:
-            refs = parse_rss(self._reader.rss(blog_id), blog_id)
-        except ExtractStop as exc:
-            raise CommentStop(FailureKind.OTHER, str(exc)) from exc
-        return refs[0].log_no if refs else None
-
-    def open_post(self, blog_id: str, log_no: str, *, shots_dir: Path) -> PostView:
-        try:
-            raw = self._reader.read(PostRef(blog_id=blog_id, log_no=log_no))
-        except ExtractStop as exc:
-            raise CommentStop(FailureKind.OTHER, str(exc)) from exc
-        title, body, readable = post_text(raw.data)
-        return PostView(title=title, body=body, readable=readable, like="off", comment_count=0)
-
-    def dwell(self, seconds: float) -> None:
-        return None
-
-    def open_comments(self) -> CommentsView:
-        return CommentsView(mine=False)
-
-    def post_comment(
-        self,
-        text: str,
-        *,
-        shots_dir: Path,
-        before_click: Callable[[], None],
-        after_posted: Callable[[], None],
-        confirm: Confirm | None,
-    ) -> Posted:
-        raise RuntimeError("내부 불변조건 위반: 미리보기 드라이버로 댓글을 등록하려 함")
-
-
 @contextmanager
 def chrome_comment_driver(settings: Settings) -> Iterator[CommentDriver]:
     with sync_playwright() as playwright, chrome.chrome_session(playwright, settings.browser) as browser:
         yield ChromeCommentDriver(browser.contexts[0], settings, random.Random())
-
-
-@contextmanager
-def preview_driver(settings: Settings) -> Iterator[CommentDriver]:
-    with chrome_reader(settings) as reader:
-        yield PreviewDriver(reader)

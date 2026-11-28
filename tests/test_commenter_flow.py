@@ -173,7 +173,7 @@ class World:
     def remaining(self) -> list[str]:
         return [line for line in self.targets.read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
 
-    def run(self, *, dry_run: bool = False, confirm: Confirm | None = None) -> CommentReport:
+    def run(self, *, confirm: Confirm | None = None) -> CommentReport:
         return run_comments(
             self.settings,
             self.connection,
@@ -181,7 +181,6 @@ class World:
             run_log=self.run_log,
             caller=self.caller,
             driver_factory=lambda _settings: contextlib.nullcontext(self.driver),
-            dry_run=dry_run,
             confirm=confirm,
             now=lambda: NOW,
             rng=random.Random(7),
@@ -579,20 +578,13 @@ def test_failures_with_only_skips_between_them_stop_the_run(world: World) -> Non
     assert world.remaining() == lines[3:]
 
 
-@pytest.mark.parametrize(
-    ("dry_run", "passed"),
-    [(False, "DECLINED"), (True, "DRAFTED")],
-    ids=["declined_at_the_prompt", "drafted_in_dry_run"],
-)
-def test_a_post_that_passed_every_page_check_starts_the_failure_count_over(
-    world: World, dry_run: bool, passed: str
-) -> None:
+def test_a_post_that_passed_every_page_check_starts_the_failure_count_over(world: World) -> None:
     failing = FakePost(fail_on_open=True)
     _list_posts(world, failing, FakePost(), failing, FakePost())
 
-    report = world.run(dry_run=dry_run, confirm=None if dry_run else lambda _summary: False)
+    report = world.run(confirm=lambda _summary: False)
 
-    assert [outcome.result for outcome in report.outcomes] == ["FAILED", passed, "FAILED", passed]
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "DECLINED", "FAILED", "DECLINED"]
     assert report.stopped is None
 
 
@@ -773,22 +765,12 @@ def test_declined_comment_keeps_its_line_and_is_not_counted(world: World) -> Non
     assert comment_db.count_clicks_since(world.connection, "2026-11-26T00:00:00+09:00") == 0
 
 
-def test_dry_run_drafts_without_posting_recording_or_touching_the_list(world: World) -> None:
+def test_a_declined_draft_still_reaches_the_next_prompt_as_a_recent_comment(world: World) -> None:
     world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
 
-    report = world.run(dry_run=True)
+    world.run(confirm=lambda _summary: False)
 
-    assert [outcome.result for outcome in report.outcomes] == ["DRAFTED", "DRAFTED"]
-    assert all(outcome.comment for outcome in report.outcomes)
-    assert (world.driver.posted, world.driver.dwelled, world.rows()) == ([], [], [])
-    assert world.remaining() == [_line("a_blog", "1"), _line("b_blog", "2")]
-
-
-def test_dry_run_passes_its_own_earlier_drafts_as_recent_comments(world: World) -> None:
-    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
-
-    world.run(dry_run=True)
-
+    assert comment_db.recent_comments(world.connection, 10) == []
     assert _good(1) in world.caller.prompts[1]
 
 

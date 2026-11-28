@@ -26,7 +26,7 @@ from blog_auto.gates.banned import Rule
 from blog_auto.models import CommentSkipReason
 from blog_auto.runlog import RunLog
 
-Result = Literal["COMMENTED", "SKIPPED", "FAILED", "DECLINED", "DRAFTED", "STOPPED"]
+Result = Literal["COMMENTED", "SKIPPED", "FAILED", "DECLINED", "STOPPED"]
 LikeView = Literal["none", "on", "off", "unknown"]
 SkipKind = Literal[
     "no_latest",
@@ -56,7 +56,7 @@ Confirm = Callable[[str], bool]
 COMMENT_DIR_NAME = "comment"
 FAILURES_WITHOUT_PASS_MAX = 2
 SAME_SKIPS_MAX = 3
-PAGE_PASSED: frozenset[Result] = frozenset({"COMMENTED", "DECLINED", "DRAFTED"})
+PAGE_PASSED: frozenset[Result] = frozenset({"COMMENTED", "DECLINED"})
 DB_SKIPS: frozenset[SkipKind] = frozenset({"clicked_before"})
 READ_JITTER = 0.2
 AI_STOP_KINDS = frozenset({FailureKind.LIMIT, FailureKind.AUTH})
@@ -135,7 +135,6 @@ class CommentOutcome:
 
 @dataclass
 class CommentReport:
-    dry_run: bool = False
     list_missing: bool = False
     outcomes: list[CommentOutcome] = field(default_factory=list)
     invalid: list[tuple[str, str]] = field(default_factory=list)
@@ -159,7 +158,6 @@ class _Run:
     caller: StepCaller
     driver: CommentDriver
     rules: tuple[Rule, ...]
-    dry_run: bool
     confirm: Confirm | None
     now: Callable[[], datetime]
     rng: random.Random
@@ -174,7 +172,6 @@ def run_comments(
     run_log: RunLog,
     caller: StepCaller,
     driver_factory: DriverFactory,
-    dry_run: bool,
     confirm: Confirm | None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
@@ -184,13 +181,13 @@ def run_comments(
     try:
         listed = read_targets(config.targets_file)
     except ValueError as exc:
-        report = CommentReport(dry_run=dry_run, stopped=str(exc), stop_kind=FailureKind.OTHER)
+        report = CommentReport(stopped=str(exc), stop_kind=FailureKind.OTHER)
         run_log.event("comment", "refused", reason=report.stopped)
         return report
-    report = CommentReport(dry_run=dry_run, list_missing=not listed.exists, invalid=listed.invalid)
-    run_log.event("comment", "list", targets=len(listed.targets), invalid=len(listed.invalid), dry_run=dry_run)
+    report = CommentReport(list_missing=not listed.exists, invalid=listed.invalid)
+    run_log.event("comment", "list", targets=len(listed.targets), invalid=len(listed.invalid))
     rules: tuple[Rule, ...] = ()
-    if listed.targets and not dry_run and config.daily_limit == 0:
+    if listed.targets and config.daily_limit == 0:
         report.stopped = "설정 [comment] daily_limit 가 0 이라 댓글을 달지 않았습니다"
     elif listed.targets:
         try:
@@ -208,7 +205,6 @@ def run_comments(
             listed.targets,
             rules,
             report,
-            dry_run=dry_run,
             confirm=confirm,
             now=now,
             rng=rng or random.Random(),
@@ -234,7 +230,6 @@ def _visit_all(
     rules: tuple[Rule, ...],
     report: CommentReport,
     *,
-    dry_run: bool,
     confirm: Confirm | None,
     now: Callable[[], datetime],
     rng: random.Random,
@@ -244,15 +239,15 @@ def _visit_all(
     done_blogs: set[str] = set()
     visits = failures = 0
     skips: Counter[SkipKind] = Counter()
-    remaining = config.daily_limit if dry_run else max(config.daily_limit - _clicks_today(connection, now), 0)
+    remaining = max(config.daily_limit - _clicks_today(connection, now), 0)
     max_visits = visit_cap(config, remaining)
     try:
         with driver_factory(settings) as driver:
-            run = _Run(settings, connection, run_id, run_log, caller, driver, rules, dry_run, confirm, now, rng)
+            run = _Run(settings, connection, run_id, run_log, caller, driver, rules, confirm, now, rng)
             for target in targets:
                 if target.blog_id in done_blogs:
                     continue
-                if not dry_run and _clicks_today(connection, now) >= config.daily_limit:
+                if _clicks_today(connection, now) >= config.daily_limit:
                     report.stopped = (
                         f"오늘 댓글 상한({config.daily_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
                     )
@@ -268,13 +263,12 @@ def _visit_all(
                 visits += 1
                 outcome = _one(run, target, visits)
                 report.outcomes.append(outcome)
-                if not dry_run:
-                    try:
-                        _drop_after(config, target, outcome, done_blogs)
-                    except ValueError as exc:
-                        report.stopped = f"댓글 대상 목록을 고치지 못해 멈췄습니다 — {exc}"
-                        report.stop_kind = FailureKind.OTHER
-                        break
+                try:
+                    _drop_after(config, target, outcome, done_blogs)
+                except ValueError as exc:
+                    report.stopped = f"댓글 대상 목록을 고치지 못해 멈췄습니다 — {exc}"
+                    report.stop_kind = FailureKind.OTHER
+                    break
                 if outcome.result in PAGE_PASSED:
                     failures = 0
                     skips.clear()
@@ -329,21 +323,18 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
         log_no = log_no or run.driver.latest_log_no(target.blog_id)
         if log_no is None:
             raise _Skip("no_latest", "블로그의 최신 글을 찾지 못했습니다 — 블로그 ID 를 확인하세요")
-        if not run.dry_run and comment_db.clicked_before(run.connection, target.blog_id, log_no):
+        if comment_db.clicked_before(run.connection, target.blog_id, log_no):
             raise _Skip("clicked_before", "이미 댓글을 단 글입니다 (댓글 기록)")
         shots_dir = run.run_log.run_dir / COMMENT_DIR_NAME / f"{index:02d}-{target.blog_id}-{log_no}"
         view = run.driver.open_post(target.blog_id, log_no, shots_dir=shots_dir)
         title = view.title
         record.set_post(log_no, title)
         _check_post(view, run.settings.comment)
-        if not run.dry_run:
-            run.driver.dwell(read_seconds(run.settings.comment, len(view.body), run.rng))
-            comments = run.driver.open_comments()
-            if comments.mine:
-                raise _Skip("mine", "이미 내 댓글이 있는 글입니다")
+        run.driver.dwell(read_seconds(run.settings.comment, len(view.body), run.rng))
+        comments = run.driver.open_comments()
+        if comments.mine:
+            raise _Skip("mine", "이미 내 댓글이 있는 글입니다")
         text = _draft(run, view, shots_dir)
-        if run.dry_run:
-            return _outcome(target, log_no, title, "DRAFTED", comment=text)
         drafted_text = text
         posted = run.driver.post_comment(
             text,
@@ -469,25 +460,20 @@ class _Record:
         self._target = target
         self.was_clicked = False
         self.was_posted = False
-        self._id: int | None = None
-        if not run.dry_run:
-            self._id = comment_db.start_comment(
-                run.connection,
-                run_id=run.run_id,
-                target_line=target.line,
-                blog_id=target.blog_id,
-                log_no=target.log_no,
-                started_at=iso(run.now()),
-            )
+        self._id = comment_db.start_comment(
+            run.connection,
+            run_id=run.run_id,
+            target_line=target.line,
+            blog_id=target.blog_id,
+            log_no=target.log_no,
+            started_at=iso(run.now()),
+        )
         run.run_log.event("comment", "target_start", comment_id=self._id, blog_id=target.blog_id, log_no=target.log_no)
 
     def set_post(self, log_no: str, title: str | None) -> None:
-        if self._id is not None:
-            comment_db.set_post(self._run.connection, self._id, log_no=log_no, title=title)
+        comment_db.set_post(self._run.connection, self._id, log_no=log_no, title=title)
 
     def clicked(self, text: str) -> None:
-        if self._id is None:
-            raise RuntimeError("내부 불변조건 위반: 미리보기에서 「등록」을 누르려 함")
         try:
             drop_blog(self._run.settings.comment.targets_file, self._target.blog_id)
         except ValueError as exc:
@@ -502,16 +488,15 @@ class _Record:
 
     def finish(self, outcome: CommentOutcome) -> CommentOutcome:
         outcome = replace(outcome, clicked=self.was_clicked, posted=self.was_posted)
-        if self._id is not None:
-            comment_db.finish_comment(
-                self._run.connection,
-                self._id,
-                finished_at=iso(self._run.now()),
-                result=outcome.result,
-                reason=outcome.reason,
-                liked=outcome.liked,
-                comment=outcome.comment,
-            )
+        comment_db.finish_comment(
+            self._run.connection,
+            self._id,
+            finished_at=iso(self._run.now()),
+            result=outcome.result,
+            reason=outcome.reason,
+            liked=outcome.liked,
+            comment=outcome.comment,
+        )
         self._run.run_log.event(
             "comment",
             "target_end",

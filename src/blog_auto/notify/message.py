@@ -2,6 +2,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
 
 from blog_auto.agent.failures import FailureKind
@@ -23,6 +24,7 @@ TRIGGER_NAMES: dict[Trigger, str] = {"MANUAL": "수동", "SCHEDULE": "예약"}
 SAVE_STATES = {"FAILED": "저장 실패", "NOT_STARTED": "저장 안 함", "DECLINED": "누르지 않음"}
 CLOSED_CHROME_ALERT = "켜져 있던 전용 크롬을 닫고 저장했습니다 — 그 창에서 저장하지 않은 수정은 사라졌을 수 있습니다"
 MAYBE_SAVED_GUIDE = "저장됐을 수 있음 — 임시저장 목록을 확인하세요 (다시 저장하면 둘이 됩니다)"
+UNMEASURED = "잴 수 없음"
 
 
 @dataclass(frozen=True)
@@ -185,6 +187,9 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
     accounts = _post_accounts(post.post_id, report.usage)
     if accounts:
         lines.append(f"{INDENT}계정: {' → '.join(accounts)}")
+    usage = _post_usage(post.post_id, report.usage)
+    if usage is not None:
+        lines.append(f"{INDENT}{usage}")
     if post.rewrites:
         lines.append(f"{INDENT}재작성 {post.rewrites}번")
     if post.status != STATUS_DRAFTED:
@@ -217,6 +222,49 @@ def _post_accounts(post_id: int, usage: Sequence[AgentCallUsage]) -> list[str]:
         if not accounts or accounts[-1] != call.account:
             accounts.append(call.account)
     return accounts
+
+
+def _post_usage(post_id: int, usage: Sequence[AgentCallUsage]) -> str | None:
+    own = [index for index, call in enumerate(usage) if call.post_id == post_id and call.step != STEP_USAGE_CHECK]
+    if not own:
+        return None
+    cost = sum(usage[index].cost_usd or 0.0 for index in own)
+    segments: list[list[int]] = []
+    for index in own:
+        if segments and usage[segments[-1][-1]].account == usage[index].account:
+            segments[-1].append(index)
+        else:
+            segments.append([index])
+    rises = [_five_hour_rise(usage, segment) for segment in segments]
+    if len(segments) == 1:
+        five = rises[0]
+    else:
+        five = " · ".join(
+            f"{usage[segment[0]].account or '계정 모름'} {rise}" for segment, rise in zip(segments, rises, strict=True)
+        )
+    return f"사용량: {cost:.2f} USD · 5시간 {five}"
+
+
+def _five_hour_rise(usage: Sequence[AgentCallUsage], segment: Sequence[int]) -> str:
+    account = usage[segment[0]].account
+    start = next(
+        (
+            index
+            for index in range(segment[0] - 1, -1, -1)
+            if usage[index].account == account and usage[index].five_hour_utilization is not None
+        ),
+        None,
+    )
+    if start is None:
+        return UNMEASURED
+    readings = [
+        call.five_hour_utilization
+        for call in usage[start : segment[-1] + 1]
+        if call.account == account and call.five_hour_utilization is not None
+    ]
+    if len(readings) < 2 or any(later < earlier for earlier, later in pairwise(readings)):
+        return UNMEASURED
+    return f"약 +{(readings[-1] - readings[0]) * 100:.0f}%p"
 
 
 def _save_state(saved: SaveOutcome | None, save: bool) -> str:

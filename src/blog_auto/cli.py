@@ -449,35 +449,23 @@ COMMENT_RESULTS = {
     "SKIPPED": "건너뜀",
     "FAILED": "실패",
     "DECLINED": "누르지 않음",
-    "DRAFTED": "미리보기",
     "STOPPED": "멈춤",
 }
 
 
 @app.command()
 def comment(
-    dry_run: Annotated[
-        bool,
-        typer.Option(
-            "--dry-run",
-            help="로그인 안 된 임시 프로필로 글을 읽어 댓글만 만든다 — 등록 · 공감 · 목록 · 댓글 기록은 그대로",
-        ),
-    ] = False,
     confirm: Annotated[
         bool, typer.Option("--confirm", help="「등록」을 누르기 직전 댓글 · 화면 폴더를 보이고 y 를 받아야 누른다")
     ] = False,
 ) -> None:
     """댓글 대상 목록의 이웃 글에 댓글을 달고 공감을 누른다 — 목록 · 하루 상한 · 간격은 설정 [comment]."""
     console = Console()
-    if dry_run and confirm:
-        console.print("--dry-run 은 「등록」을 누르지 않아 --confirm 과 함께 쓸 수 없습니다")
-        raise typer.Exit(code=2)
     with _exit_on(console, ConfigError, DatabaseError, LockError, BillingGuardError, AccountError):
         settings = load_settings()
         with run_lock(lock_path(settings.paths.home_dir)):
             outcome = run_comment(
                 settings,
-                dry_run=dry_run,
                 confirm=_ask_comment if confirm else None,
                 trigger_type="MANUAL",
                 environ=os.environ,
@@ -497,7 +485,7 @@ def _print_comments(console: Console, report: CommentReport) -> None:
         console.print("댓글 대상 목록 파일이 없습니다 — 설정 [comment] targets_file 의 자리에 만드세요")
     table = Table("블로그 · 글", "결과", "제목", Column("댓글 · 사유", overflow="fold"))
     for outcome in report.outcomes:
-        detail = outcome.comment if outcome.result in ("COMMENTED", "DRAFTED") else outcome.reason
+        detail = outcome.comment if outcome.result in ("COMMENTED", "DECLINED") else outcome.reason
         if outcome.result == "COMMENTED" and not outcome.liked:
             detail = f"{detail} (공감은 눌림 표시를 확인하지 못함)"
         label = COMMENT_RESULTS[outcome.result]

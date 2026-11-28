@@ -11,7 +11,7 @@ from blog_auto.agent.billing_guard import ensure_no_api_key
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import iso, now_kst
 from blog_auto.commenter.flow import CommentReport, Confirm, DriverFactory, run_comments
-from blog_auto.commenter.page import chrome_comment_driver, preview_driver
+from blog_auto.commenter.page import chrome_comment_driver
 from blog_auto.config import Settings
 from blog_auto.db.connection import connect
 from blog_auto.db.runs import Trigger, finish_run, start_run
@@ -32,7 +32,6 @@ class CommentCommandOutcome:
 def run_comment(
     settings: Settings,
     *,
-    dry_run: bool,
     confirm: Confirm | None,
     trigger_type: Trigger,
     environ: Mapping[str, str],
@@ -51,8 +50,8 @@ def run_comment(
         run_id = start_run(
             connection, run_key=run_key, command=COMMAND_COMMENT, trigger_type=trigger_type, started_at=iso(started)
         )
-        run_log.event("comment", "start", dry_run=dry_run, confirm=confirm is not None)
-        report = CommentReport(dry_run=dry_run)
+        run_log.event("comment", "start", confirm=confirm is not None)
+        report = CommentReport()
         error: str | None = None
         try:
             report = comment_in_run(
@@ -60,7 +59,6 @@ def run_comment(
                 connection,
                 run_id,
                 run_log,
-                dry_run=dry_run,
                 confirm=confirm,
                 driver_factory=driver_factory,
                 caller_factory=caller_factory,
@@ -89,7 +87,6 @@ def comment_in_run(
     run_id: int,
     run_log: RunLog,
     *,
-    dry_run: bool,
     confirm: Confirm | None,
     driver_factory: DriverFactory | None = None,
     caller_factory: CallerFactory | None = None,
@@ -105,8 +102,7 @@ def comment_in_run(
         caller=(caller_factory or claude_caller(settings, five_hour_max=settings.agent.comment_start_five_hour_max))(
             connection, run_id, run_log
         ),
-        driver_factory=driver_factory or (preview_driver if dry_run else chrome_comment_driver),
-        dry_run=dry_run,
+        driver_factory=driver_factory or chrome_comment_driver,
         confirm=confirm,
         now=now,
         rng=rng,
@@ -124,7 +120,6 @@ def comment_exit_code(report: CommentReport) -> int:
 
 def comment_summary(report: CommentReport, error: str | None) -> dict[str, Any]:
     return {
-        "dry_run": report.dry_run,
         "list_missing": report.list_missing,
         "invalid": [line for line, _ in report.invalid],
         "stopped": report.stopped,

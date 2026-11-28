@@ -70,7 +70,6 @@ uv run blog save --post-dir runs/<실행 키>/<글 폴더> --confirm    # post.j
 ### 댓글 · 공감
 
 ```bash
-uv run blog comment --dry-run    # 목록의 글을 로그인 안 된 임시 프로필로 읽어 댓글만 만든다 — 등록 · 공감 · 목록 · 댓글 기록은 그대로
 uv run blog comment --confirm    # 목록의 글에 댓글 · 공감 — 「등록」을 누르기 직전마다 y 를 받는다
 ```
 

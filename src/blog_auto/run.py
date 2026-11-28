@@ -301,7 +301,6 @@ def _comment(
             connection,
             run_id,
             run_log,
-            dry_run=False,
             confirm=None,
             driver_factory=deps.comment_driver_factory,
             caller_factory=deps.caller_factory,

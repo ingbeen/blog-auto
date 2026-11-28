@@ -359,6 +359,88 @@ def test_post_block_names_the_accounts_that_wrote_it(tmp_path: Path) -> None:
     assert lines[start + 2] == "   계정: dbzoqltm3 → dbzoqltm1"
 
 
+def test_post_block_shows_its_cost_and_the_approximate_five_hour_rise_from_the_reading_before_it_to_its_last_call(
+    tmp_path: Path,
+) -> None:
+    run_dir = tmp_path / "20261127-1912-abcd"
+    posts = [_post(run_dir, 1), _post(run_dir, 2)]
+    usage = [
+        _call(None, "SELECT", "dbzoqltm3", 0.01, 0.76),
+        _call(1, "USAGE_CHECK", "dbzoqltm3", 0.02, 0.76, cost_usd=0.1),
+        _call(1, "USAGE_CHECK", "dbzoqltm", 0.99, 0.13, cost_usd=0.1),
+        _call(1, "RESEARCH", "dbzoqltm3", 0.15, 0.77, cost_usd=1.6),
+        _call(1, "FACTCHECK", "dbzoqltm3", 0.33, 0.78, cost_usd=0.25),
+        _call(2, "RESEARCH", "dbzoqltm3", 0.50, 0.79, cost_usd=1.0),
+    ]
+    saves = [SaveOutcome(post.post_dir, post.title or "", "SAVED") for post in posts]
+
+    lines = summary_message(_report(_write(run_dir, posts, saves), run_dir, usage=usage)).splitlines()
+
+    assert lines[lines.index("1. 제목 1") + 3] == "   사용량: 1.85 USD · 5시간 약 +31%p"
+    assert lines[lines.index("2. 제목 2") + 3] == "   사용량: 1.00 USD · 5시간 약 +17%p"
+
+
+def test_post_usage_names_each_account_when_the_post_switched_accounts(tmp_path: Path) -> None:
+    run_dir = tmp_path / "20261125-0030-abcd"
+    post = _post(run_dir, 1)
+    usage = [
+        _call(None, "SELECT", "dbzoqltm3", 0.30, 0.3),
+        _call(1, "RESEARCH", "dbzoqltm3", 0.35, 0.3, cost_usd=1.5),
+        _call(1, "WRITE", "dbzoqltm3", 1.02, 0.3, cost_usd=0.0, failure_kind="limit"),
+        _call(1, "USAGE_CHECK", "dbzoqltm1", 0.10, 0.4),
+        _call(1, "WRITE", "dbzoqltm1", 0.12, 0.4, cost_usd=0.5),
+        _call(1, "FACTCHECK", "dbzoqltm1", 0.15, 0.4, cost_usd=0.2),
+    ]
+
+    lines = summary_message(
+        _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir, usage=usage)
+    ).splitlines()
+
+    assert lines[lines.index("1. 제목 1") + 3] == ("   사용량: 2.20 USD · 5시간 dbzoqltm3 약 +72%p · dbzoqltm1 약 +5%p")
+
+
+@pytest.mark.parametrize(
+    ("usage", "cost"),
+    [
+        ([_call(1, "RESEARCH", "a", 0.15, 0.3), _call(1, "WRITE", "a", 0.30, 0.3)], "0.20"),
+        ([_call(None, "SELECT", "a", 0.95, 0.3), _call(1, "RESEARCH", "a", 0.10, 0.3)], "0.10"),
+        (
+            [
+                _call(None, "SELECT", "a", 0.02, 0.3),
+                _call(1, "RESEARCH", "a", 0.0, 0.3, five_hour_utilization=None),
+            ],
+            "0.10",
+        ),
+        (
+            [
+                _call(None, "SELECT", "a", 0.10, 0.3),
+                _call(1, "RESEARCH", "a", 0.40, 0.3),
+                _call(1, "FACTCHECK", "a", 0.05, 0.3),
+                _call(1, "FACTCHECK", "a", 0.35, 0.3),
+            ],
+            "0.30",
+        ),
+    ],
+    ids=[
+        "no_reading_before_the_post",
+        "window_refilled_during_the_post",
+        "post_calls_without_a_reading",
+        "window_refilled_and_climbed_back_above_the_reading_before",
+    ],
+)
+def test_post_usage_says_the_five_hour_rise_is_unmeasured_when_the_readings_cannot_bound_it(
+    tmp_path: Path, usage: list[AgentCallUsage], cost: str
+) -> None:
+    run_dir = tmp_path / "20261125-0030-abcd"
+    post = _post(run_dir, 1)
+
+    lines = summary_message(
+        _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir, usage=usage)
+    ).splitlines()
+
+    assert lines[lines.index("1. 제목 1") + 3] == f"   사용량: {cost} USD · 5시간 잴 수 없음"
+
+
 def test_usage_block_without_any_call_shows_zero_and_dashes(tmp_path: Path) -> None:
     run_dir = tmp_path / "20261120-0030-abcd"
     post = _post(run_dir, 1)
