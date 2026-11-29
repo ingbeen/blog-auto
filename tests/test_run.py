@@ -47,9 +47,9 @@ NAVER_ENV = {
     "NAVER_AD_API_KEY": "ad-access-license-0001",
     "NAVER_AD_SECRET_KEY": "ad-secret-key-0001",
 }
-SCHEDULE = RunRequest(count=None, save=True, trigger="SCHEDULE", comments=True)
-MANUAL_ONE = RunRequest(count=1, save=True, trigger="MANUAL", comments=False)
-RUN_ONE = RunRequest(count=1, save=True, trigger="MANUAL", comments=True)
+SCHEDULE = RunRequest(post_count=None, comment_count=None, save=True, trigger="SCHEDULE", comments=True)
+MANUAL_ONE = RunRequest(post_count=1, comment_count=None, save=True, trigger="MANUAL", comments=False)
+RUN_ONE = RunRequest(post_count=1, comment_count=None, save=True, trigger="MANUAL", comments=True)
 COMMENT = CommentDraft(
     comment="창가 룸이라니 아기 동반으로 가기 정말 편하겠어요. 방 번호만 알려 주면 된다는 점도 센스 있네요 ㅎㅎ",
     skip_reason=None,
@@ -372,7 +372,7 @@ def _runs(settings: Settings) -> list[sqlite3.Row]:
 
 
 def test_scheduled_run_collects_writes_saves_and_notifies_once(write_config: WriteConfig, tmp_path: Path) -> None:
-    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_drafts = 2": "daily_drafts = 1"})
+    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_posts = 2": "daily_posts = 1"})
     sender, driver = FakeSender(), FakeDriver()
 
     outcome = _run(settings, SCHEDULE, sender=sender, driver=driver)
@@ -451,7 +451,7 @@ def test_limit_stops_remaining_posts_and_is_reported(no_keys: Settings) -> None:
 
     outcome = _run(
         no_keys,
-        RunRequest(count=2, save=True, trigger="MANUAL", comments=False),
+        RunRequest(post_count=2, comment_count=None, save=True, trigger="MANUAL", comments=False),
         caller=caller,
         sender=sender,
         driver=driver,
@@ -502,14 +502,18 @@ def test_crash_sends_urgent_notice_closes_the_run_and_reraises(no_keys: Settings
     assert json.loads(row["SUMMARY_JSON"])["error"] == "RuntimeError: 그리는 쪽 고장"
 
 
-@pytest.mark.parametrize("count", [None, 1], ids=["daily_drafts", "with_count"])
-def test_schedule_with_zero_daily_drafts_is_refused_and_notified(
+@pytest.mark.parametrize("count", [None, 1], ids=["daily_posts", "with_post_count"])
+def test_schedule_with_zero_daily_posts_is_refused_and_notified(
     write_config: WriteConfig, tmp_path: Path, count: int | None
 ) -> None:
-    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_drafts = 2": "daily_drafts = 0"})
+    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_posts = 2": "daily_posts = 0"})
     sender = FakeSender()
 
-    outcome = _run(settings, RunRequest(count=count, save=True, trigger="SCHEDULE", comments=True), sender=sender)
+    outcome = _run(
+        settings,
+        RunRequest(post_count=count, comment_count=None, save=True, trigger="SCHEDULE", comments=True),
+        sender=sender,
+    )
 
     assert outcome.exit_code == 1
     assert outcome.refused is not None and "예약 실행을 하지 않습니다" in outcome.refused
@@ -518,12 +522,16 @@ def test_schedule_with_zero_daily_drafts_is_refused_and_notified(
 
 
 def test_manual_run_without_count_and_zero_drafts_is_refused_quietly(write_config: WriteConfig, tmp_path: Path) -> None:
-    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_drafts = 2": "daily_drafts = 0"})
+    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_posts = 2": "daily_posts = 0"})
     sender = FakeSender()
 
-    outcome = _run(settings, RunRequest(count=None, save=True, trigger="MANUAL", comments=True), sender=sender)
+    outcome = _run(
+        settings,
+        RunRequest(post_count=None, comment_count=None, save=True, trigger="MANUAL", comments=True),
+        sender=sender,
+    )
 
-    assert outcome.refused is not None and "--count" in outcome.refused
+    assert outcome.refused is not None and "--post-count" in outcome.refused
     assert sender.sent == []
 
 
@@ -627,12 +635,33 @@ def test_run_comments_after_every_planned_post_is_saved_in_the_same_run_record(s
     assert (run_row["COMMAND"], run_row["EXIT_CODE"], outcome.exit_code) == ("RUN", 0, 0)
 
 
+def test_run_comment_count_reaches_the_comment_step_and_ends_the_run_normally(settings: Settings) -> None:
+    _targets(settings, "https://blog.naver.com/a_blog/1", "https://blog.naver.com/b_blog/2")
+    sender, comments = FakeSender(), FakeCommentDriver([])
+    request = RunRequest(post_count=1, comment_count=1, save=True, trigger="MANUAL", comments=True)
+
+    outcome = _run(settings, request, caller=_commenting_post(), sender=sender, comment_driver=comments)
+
+    assert comments.opened == [("a_blog", "1")]
+    assert settings.comment.targets_file.read_text(encoding="utf-8") == "https://blog.naver.com/b_blog/2\n"
+    assert any("이 실행의 댓글 수(1개)" in line for line in sender.sent[0][0].splitlines())
+    assert outcome.exit_code == 0
+
+
 @pytest.mark.parametrize(
     ("request_", "driver", "reason"),
     [
-        (RunRequest(count=2, save=True, trigger="MANUAL", comments=True), FakeDriver(), "2편 중 1편 저장"),
+        (
+            RunRequest(post_count=2, comment_count=None, save=True, trigger="MANUAL", comments=True),
+            FakeDriver(),
+            "2편 중 1편 저장",
+        ),
         (RUN_ONE, FakeDriver(stop=FailureKind.AUTH), "1편 중 0편 저장"),
-        (RunRequest(count=1, save=False, trigger="MANUAL", comments=True), FakeDriver(), "임시저장하지 않는 실행"),
+        (
+            RunRequest(post_count=1, comment_count=None, save=False, trigger="MANUAL", comments=True),
+            FakeDriver(),
+            "임시저장하지 않는 실행",
+        ),
     ],
     ids=["fewer_picked_than_planned", "none_saved", "no_save"],
 )

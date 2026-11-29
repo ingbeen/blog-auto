@@ -81,7 +81,7 @@ def summary_message(report: RunReport) -> str:
     others = []
     kinds = _failure_kinds(write)
     if kinds:
-        others.append("실패 갈래: " + " · ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())))
+        others.append("글 실패 갈래: " + " · ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())))
     if report.backup is not None:
         others.append(f"DB 백업: {_display(report.backup)}")
     others += [f"[경고] {warning}" for warning in report.warnings]

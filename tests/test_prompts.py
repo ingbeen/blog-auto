@@ -107,6 +107,12 @@ def _builders() -> dict[str, dict[str, Any]]:
                 select_candidate_days=7,
                 select_recent_days=90,
                 avoid_recent_count=5,
+                max_rewrites=1,
+                factcheck_samples=1,
+                finalize_max_rounds=2,
+                max_research_reruns=1,
+                other_max_retries=2,
+                candidate_multiplier=3,
             ),
         ),
         "factcheck.md": factcheck_variables(

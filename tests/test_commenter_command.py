@@ -47,10 +47,10 @@ def test_comment_ai_chooses_its_account_with_the_comment_five_hour_bar(
     monkeypatch.setattr(command, "claude_caller", recording)
 
     with pytest.raises(AccountError):
-        run_comment(settings, confirm=None, trigger_type="MANUAL", environ={}, now=lambda: NOW)
+        run_comment(settings, confirm=None, run_limit=None, trigger_type="MANUAL", environ={}, now=lambda: NOW)
 
     assert bars == [settings.agent.comment_start_five_hour_max]
-    assert settings.agent.comment_start_five_hour_max != settings.agent.start_five_hour_max
+    assert settings.agent.comment_start_five_hour_max != settings.agent.post_start_five_hour_max
 
 
 def test_account_error_while_preparing_the_ai_still_closes_the_run_record(
@@ -65,6 +65,7 @@ def test_account_error_while_preparing_the_ai_still_closes_the_run_record(
         run_comment(
             settings,
             confirm=None,
+            run_limit=None,
             trigger_type="MANUAL",
             environ={},
             caller_factory=no_account,

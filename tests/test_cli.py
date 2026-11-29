@@ -402,6 +402,24 @@ def test_comment_table_shows_the_text_of_a_declined_comment(
     assert "거절한 초안도 끝 표에서 다시 본다" in shown.output
 
 
+@pytest.mark.parametrize(("args", "run_limit"), [([], None), (["--comment-count", "3"], 3)], ids=["daily", "count"])
+def test_comment_passes_its_comment_count_as_the_run_limit(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, args: list[str], run_limit: int | None
+) -> None:
+    received: list[object] = []
+
+    def fake_comment(*_args: object, **kwargs: object) -> CommentCommandOutcome:
+        received.append(kwargs["run_limit"])
+        return CommentCommandOutcome(exit_code=0, report=CommentReport(), run_dir=tmp_path / "runs" / "r")
+
+    monkeypatch.setattr(cli, "run_comment", fake_comment)
+
+    shown = runner.invoke(cli.app, ["comment", *args])
+
+    assert shown.exit_code == 0
+    assert received == [run_limit]
+
+
 def test_db_backup_does_not_migrate_before_copying(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -479,14 +497,38 @@ def test_run_refuses_unknown_trigger(settings: Settings, monkeypatch: pytest.Mon
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (["run"], RunRequest(count=None, save=True, trigger="MANUAL", comments=True)),
-        (["run", "--count", "1"], RunRequest(count=1, save=True, trigger="MANUAL", comments=True)),
-        (["run", "--trigger", "schedule"], RunRequest(count=None, save=True, trigger="SCHEDULE", comments=True)),
-        (["run", "--no-save"], RunRequest(count=None, save=False, trigger="MANUAL", comments=True)),
-        (["post"], RunRequest(count=None, save=True, trigger="MANUAL", comments=False)),
-        (["post", "--count", "1", "--no-save"], RunRequest(count=1, save=False, trigger="MANUAL", comments=False)),
+        (["run"], RunRequest(post_count=None, comment_count=None, save=True, trigger="MANUAL", comments=True)),
+        (
+            ["run", "--post-count", "1"],
+            RunRequest(post_count=1, comment_count=None, save=True, trigger="MANUAL", comments=True),
+        ),
+        (
+            ["run", "--post-count", "1", "--comment-count", "5"],
+            RunRequest(post_count=1, comment_count=5, save=True, trigger="MANUAL", comments=True),
+        ),
+        (
+            ["run", "--trigger", "schedule"],
+            RunRequest(post_count=None, comment_count=None, save=True, trigger="SCHEDULE", comments=True),
+        ),
+        (
+            ["run", "--no-save"],
+            RunRequest(post_count=None, comment_count=None, save=False, trigger="MANUAL", comments=True),
+        ),
+        (["post"], RunRequest(post_count=None, comment_count=None, save=True, trigger="MANUAL", comments=False)),
+        (
+            ["post", "--post-count", "1", "--no-save"],
+            RunRequest(post_count=1, comment_count=None, save=False, trigger="MANUAL", comments=False),
+        ),
     ],
-    ids=["run_from_settings", "run_count", "run_schedule", "run_no_save", "post_from_settings", "post_options"],
+    ids=[
+        "run_from_settings",
+        "run_post_count",
+        "run_both_counts",
+        "run_schedule",
+        "run_no_save",
+        "post_from_settings",
+        "post_options",
+    ],
 )
 def test_run_passes_request_and_exit_code(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, args: list[str], expected: RunRequest
@@ -510,7 +552,7 @@ def test_trigger_option_is_left_out_of_the_run_help() -> None:
     result = runner.invoke(cli.app, ["run", "--help"])
 
     assert result.exit_code == 0
-    assert "--count" in result.output
+    assert "--post-count" in result.output
     assert "--trigger" not in result.output
 
 

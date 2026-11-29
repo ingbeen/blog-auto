@@ -64,7 +64,7 @@ def test_a_key_in_both_files_is_rejected(write_config: WriteConfig, tmp_path: Pa
         load_settings(config_file, tmp_path / ".env")
 
 
-@pytest.mark.parametrize("local", ["[run]\ndaily_drafts = 1\n", '[blog]\nfont = "x"\n', 'blog_id = "my_blog"\n'])
+@pytest.mark.parametrize("local", ["[run]\ndaily_posts = 1\n", '[blog]\nfont = "x"\n', 'blog_id = "my_blog"\n'])
 def test_local_file_refuses_anything_but_its_keys(write_config: WriteConfig, tmp_path: Path, local: str) -> None:
     config_file = write_config({})
     (tmp_path / LOCAL_CONFIG_NAME).write_text(local, encoding="utf-8")
@@ -191,7 +191,7 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         ('weekend_quiet = ["00:00", "10:00"]', 'weekend_quiet = ["10:00", "10:00"]', "notify.weekend_quiet"),
         ("accounts = []", 'accounts = ["sub3", "../keys"]', "agent.accounts"),
         ("accounts = []", 'accounts = ["sub3", "sub3"]', "agent.accounts"),
-        ("start_five_hour_max = 0.5", "start_five_hour_max = 50", "agent.start_five_hour_max"),
+        ("post_start_five_hour_max = 0.5", "post_start_five_hour_max = 50", "agent.post_start_five_hour_max"),
         ("body_chars_min = 200", "body_chars_min = 0", "comment.body_chars_min"),
         ("body_tail_chars = 600", "body_tail_chars = 2001", "comment"),
         (

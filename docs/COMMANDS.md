@@ -8,10 +8,11 @@
 ### 글 · 댓글 실행
 
 ```bash
-uv run blog run               # 글 → 댓글 (글이 편수만큼 임시저장됐을 때만 댓글) — 편수는 [run] daily_drafts, 댓글 수는 [comment] daily_limit
-uv run blog post              # 글만 — 수집 → 선정 → 작성 → 임시저장 → 텔레그램 요약 (daily_drafts 가 0 이면 --count 1)
+uv run blog run               # 글 → 댓글 (글이 편수만큼 임시저장됐을 때만 댓글) — 편수는 [run] daily_posts, 댓글 수는 [comment] daily_limit
+uv run blog run --post-count 1 --comment-count 5   # 이 실행만 글 1편 · 댓글 5개까지 (하루 댓글 상한은 그대로)
+uv run blog post              # 글만 — 수집 → 선정 → 작성 → 임시저장 → 텔레그램 요약 (daily_posts 가 0 이면 --post-count 1)
 uv run blog write --pick 1    # 같은 날 한 편 더 — 수집 없이 쌓인 후보에서 (blog post 를 다시 돌리면 그날 수집 결과를 통째로 바꾼다)
-uv run blog comment           # 댓글만 — 목록의 이웃 글에 댓글 · 공감
+uv run blog comment           # 댓글만 — 목록의 이웃 글에 댓글 · 공감 (--comment-count N 이면 이 실행은 N개까지)
 ```
 
 ### 설정 바꾸기 — `config/config.toml` · `config/local.toml` 한 줄
@@ -21,14 +22,14 @@ uv run blog comment           # 댓글만 — 목록의 이웃 글에 댓글 · 
 | 하고 싶은 것 | 고칠 곳 | 반영 |
 | --- | --- | --- |
 | 예약 시각 | `[run] schedule_time` | `uv run blog schedule install` 로 다시 등록한다(plist 를 보이고 y 를 받는다). 안 하면 `blog schedule status` 가 「설정과 다릅니다」 |
-| 하루 편수 | `[run] daily_drafts` | 다음 예약 실행부터. 0 이면 예약 실행이 시작하지 않고 그 까닭을 알린다 |
+| 하루 편수 | `[run] daily_posts` | 다음 예약 실행부터. 0 이면 예약 실행이 시작하지 않고 그 까닭을 알린다 |
 | 계정 우선순위 | `local.toml` 의 `[agent] accounts` 순서 | 다음 실행부터 — 앞 계정부터 여유 기준 안인지 본다 |
 | 계정 쉬게 하기 · 다시 쓰기 | `local.toml` 의 `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |
 | 계정 추가 · 토큰 만료 | `docs/SETUP.md` §3 대로 토큰을 저장한 뒤 `local.toml` 의 `[agent] accounts` 에 넣기 | 다음 실행부터 |
 | 계정 지우기 | 아래 「계정 지우기」 | 순서를 거꾸로 하면 `blog run` · `post` 가 시작을 거부한다 |
 | 댓글 대상 넣기 | 설정 `[comment] targets_file` 의 파일에 주소 한 줄 — 글 주소면 그 글, 블로그 주소면 그 블로그의 최신 글 | 다음 댓글 실행부터. 시도한 줄은 프로그램이 지운다 |
 | 대표 이미지 색 | `[images] title_card_palettes` 에 배경 · 강조색 한 쌍을 더하거나 빼기, 최근 몇 편의 배경을 피할지는 `title_card_avoid_recent_count` — 흰 글자 · 강조색 대비가 4.5 미만이거나, 배경이 겹치거나, 쌍 수가 피할 편수 이하면 시작을 거부한다 | 다음 실행부터 |
-| 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `visits_extra_*`(한 실행에서 여는 글 수 = 오늘 남은 등록 수 + 여유) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
+| 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `visits_extra_*`(한 실행에서 여는 글 수 = 오늘 남은 등록 수(`--comment-count` 가 더 작으면 그 수) + 여유) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
 
 ### 계정 지우기
 

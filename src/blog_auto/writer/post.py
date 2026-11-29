@@ -186,7 +186,7 @@ class _PostFlow:
     def _research(self) -> Research:
         settings = self._run.settings
         feedback: list[str] = []
-        for _ in range(settings.run.max_research_reruns + 1):
+        for _ in range(settings.writer.max_research_reruns + 1):
             prompt = render_prompt(
                 "research.md",
                 **research_variables(
@@ -267,7 +267,7 @@ class _PostFlow:
                 draft, review = passing
                 from_earlier = True
                 break
-            if self._rewrites >= run.settings.run.max_rewrites:
+            if self._rewrites >= run.settings.writer.max_rewrites:
                 break
             self._rewrites += 1
             self._revised += len(review.should_fix)
@@ -295,7 +295,7 @@ class _PostFlow:
         feedback = (*review.checks, *texts, *self._readability(draft))
         current = draft
         problems: list[str] = []
-        for number in range(1, settings.run.finalize_max_rounds + 1):
+        for number in range(1, settings.writer.finalize_max_rounds + 1):
             prompt = render_prompt("write.md", **variables(feedback, current, True))
             try:
                 result, _ = self._call(STEP_FINALIZE, settings.agent.steps.finalize, prompt, FinalDraft)
@@ -325,7 +325,7 @@ class _PostFlow:
                 notes = (*(note for note in review.notes if note not in drafted), *self._readability(current))
                 return current, replace(review, checks=(), findings=(), readability=(), notes=notes)
             feedback = tuple(problems)
-        raise _Quality(f"AI 마무리 {settings.run.finalize_max_rounds}번 뒤에도 자동 검사 실패 {len(problems)}건")
+        raise _Quality(f"AI 마무리 {settings.writer.finalize_max_rounds}번 뒤에도 자동 검사 실패 {len(problems)}건")
 
     def _recheck(
         self, draft: PostDraft, research: Research, allowed: frozenset[Decimal], dismissed: tuple[NumberFlag, ...]
@@ -386,7 +386,7 @@ class _PostFlow:
         )
         checks: list[FactCheck] = []
         errors: list[str] = []
-        for _ in range(settings.run.factcheck_samples):
+        for _ in range(settings.writer.factcheck_samples):
             try:
                 check, _ = self._call(STEP_FACTCHECK, settings.agent.steps.factcheck, prompt, FactCheck)
             except AgentStepError as exc:
@@ -485,7 +485,7 @@ class _PostFlow:
             model,
             raw_dir=self._raw,
             post_id=self._post_id,
-            max_retries=self._run.settings.run.other_max_retries,
+            max_retries=self._run.settings.writer.other_max_retries,
             log=self._run.run_log,
         )
 

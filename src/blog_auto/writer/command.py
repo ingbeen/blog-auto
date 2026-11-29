@@ -297,7 +297,7 @@ def _select(
         candidates = candidate_pool(
             connection,
             topics=settings.collector.topics,
-            per_topic=request.pick * settings.run.candidate_multiplier,
+            per_topic=request.pick * settings.writer.candidate_multiplier,
             today=today,
             days=settings.writer.select_candidate_days,
         )
@@ -321,7 +321,7 @@ def _select(
         SelectResult,
         raw_dir=run_log.run_dir / "raw" / "agent",
         post_id=None,
-        max_retries=settings.run.other_max_retries,
+        max_retries=settings.writer.other_max_retries,
         log=run_log,
     )
     picks, problems = accept_selection(result, candidates, count=count, fixed_format=request.fmt)

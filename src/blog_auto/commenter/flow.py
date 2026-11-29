@@ -173,6 +173,7 @@ def run_comments(
     caller: StepCaller,
     driver_factory: DriverFactory,
     confirm: Confirm | None,
+    run_limit: int | None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
     sleep: Callable[[float], None] = time.sleep,
@@ -206,6 +207,7 @@ def run_comments(
             rules,
             report,
             confirm=confirm,
+            run_limit=run_limit,
             now=now,
             rng=rng or random.Random(),
             sleep=sleep,
@@ -231,6 +233,7 @@ def _visit_all(
     report: CommentReport,
     *,
     confirm: Confirm | None,
+    run_limit: int | None,
     now: Callable[[], datetime],
     rng: random.Random,
     sleep: Callable[[float], None],
@@ -240,6 +243,8 @@ def _visit_all(
     visits = failures = 0
     skips: Counter[SkipKind] = Counter()
     remaining = max(config.daily_limit - _clicks_today(connection, now), 0)
+    if run_limit is not None:
+        remaining = min(remaining, run_limit)
     max_visits = visit_cap(config, remaining)
     try:
         with driver_factory(settings) as driver:
@@ -252,6 +257,9 @@ def _visit_all(
                         f"오늘 댓글 상한({config.daily_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
                     )
                     report.stop_kind = FailureKind.LIMIT
+                    break
+                if run_limit is not None and sum(outcome.clicked for outcome in report.outcomes) >= run_limit:
+                    report.stopped = f"이 실행의 댓글 수({run_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
                     break
                 if visits >= max_visits:
                     report.stopped = (

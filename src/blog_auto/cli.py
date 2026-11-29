@@ -451,6 +451,10 @@ COMMENT_RESULTS = {
     "DECLINED": "누르지 않음",
     "STOPPED": "멈춤",
 }
+COMMENT_COUNT_HELP = (
+    "이 실행에서 「등록」을 누를 최대 수 — 하루 상한(설정의 comment.daily_limit)이 먼저 차면 거기까지"
+    " (없으면 하루 상한까지)"
+)
 
 
 @app.command()
@@ -458,6 +462,7 @@ def comment(
     confirm: Annotated[
         bool, typer.Option("--confirm", help="「등록」을 누르기 직전 댓글 · 화면 폴더를 보이고 y 를 받아야 누른다")
     ] = False,
+    comment_count: Annotated[int | None, typer.Option(min=1, help=COMMENT_COUNT_HELP)] = None,
 ) -> None:
     """댓글 대상 목록의 이웃 글에 댓글을 달고 공감을 누른다 — 목록 · 하루 상한 · 간격은 설정 [comment]."""
     console = Console()
@@ -467,6 +472,7 @@ def comment(
             outcome = run_comment(
                 settings,
                 confirm=_ask_comment if confirm else None,
+                run_limit=comment_count,
                 trigger_type="MANUAL",
                 environ=os.environ,
             )
@@ -507,13 +513,14 @@ def _percent(value: float | None) -> str:
     return "-" if value is None else f"{value * 100:.0f}%"
 
 
-COUNT_HELP = "쓸 편수 (없으면 설정의 run.daily_drafts)"
+POST_COUNT_HELP = "쓸 편수 (없으면 설정의 run.daily_posts)"
 NO_SAVE_HELP = "임시저장하지 않고 글 패키지만 만든다"
 
 
 @app.command()
 def run(
-    count: Annotated[int | None, typer.Option(min=1, help=COUNT_HELP)] = None,
+    post_count: Annotated[int | None, typer.Option(min=1, help=POST_COUNT_HELP)] = None,
+    comment_count: Annotated[int | None, typer.Option(min=1, help=COMMENT_COUNT_HELP)] = None,
     no_save: Annotated[bool, typer.Option("--no-save", help=f"{NO_SAVE_HELP} — 댓글도 달지 않는다")] = False,
     trigger: Annotated[str, typer.Option(hidden=True)] = "manual",
 ) -> None:
@@ -526,16 +533,20 @@ def run(
         console.print(Text(f"--trigger 는 {' · '.join(TRIGGERS)} 중 하나여야 합니다 (받은 값: {trigger})"))
         raise typer.Exit(code=2)
     trigger_type = "SCHEDULE" if trigger.lower() == "schedule" else "MANUAL"
-    _run_pipeline(console, RunRequest(count=count, save=not no_save, trigger=trigger_type, comments=True))
+    request = RunRequest(
+        post_count=post_count, comment_count=comment_count, save=not no_save, trigger=trigger_type, comments=True
+    )
+    _run_pipeline(console, request)
 
 
 @app.command("post")
 def post_only(
-    count: Annotated[int | None, typer.Option(min=1, help=COUNT_HELP)] = None,
+    post_count: Annotated[int | None, typer.Option(min=1, help=POST_COUNT_HELP)] = None,
     no_save: Annotated[bool, typer.Option("--no-save", help=NO_SAVE_HELP)] = False,
 ) -> None:
     """수집 → 선정 → 글마다 작성 · 검사 · 조립 → 다 쓴 뒤 임시저장 → 텔레그램 요약까지 한 번에 (발행하지 않는다)."""
-    _run_pipeline(Console(), RunRequest(count=count, save=not no_save, trigger="MANUAL", comments=False))
+    request = RunRequest(post_count=post_count, comment_count=None, save=not no_save, trigger="MANUAL", comments=False)
+    _run_pipeline(Console(), request)
 
 
 def _run_pipeline(console: Console, request: RunRequest) -> None:

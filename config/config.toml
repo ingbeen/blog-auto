@@ -24,22 +24,16 @@ finance = 10
 realestate = 12
 
 [run]
-daily_drafts = 0                                # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
+daily_posts = 0                                 # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
 schedule_time = "00:30"                         # launchd 실행 시각 (KST). 바꾼 뒤 `blog schedule install`
-max_rewrites = 3                                # 검사 · 검토 재작성 횟수 — 다 쓰고도 지적이 남으면 AI 마무리
-factcheck_samples = 2                           # 검사 회차마다 AI 검증 횟수 — 찾은 지적을 합친다
-finalize_max_rounds = 3                         # AI 마무리 횟수 상한 — 마무리 원고가 자동 검사에 걸리면 그 사유만 고쳐 다시
-max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수
-other_max_retries = 2                           # 'other' 실패 재시도 횟수
 backup_weekday = 7                              # 1=월 … 7=일. 이 요일 첫 실행 때 DB 백업
-candidate_multiplier = 3                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값
 
 # ---------------------------------------------------------------- 에이전트
 [agent]
 claude_bin = "claude"
 config_dir = "~/.blog-auto/claude-home"         # CLAUDE_CONFIG_DIR
 token_file = "~/.blog-auto/keys/claude-oauth-token"
-start_five_hour_max = 0.5                       # 수집 · 글 시작 때 5시간 사용률이 이 이하인 계정만 (댓글은 아래 comment_start_five_hour_max)
+post_start_five_hour_max = 0.5                  # 수집 · 글 시작 때 5시간 사용률이 이 이하인 계정만 (댓글은 아래 comment_start_five_hour_max)
 start_seven_day_max = 0.8                       # 7일 사용률이 이 이하인 계정만
 comment_start_five_hour_max = 0.9               # 댓글 단계를 시작할 때 5시간 사용률이 이 이하인 계정만 (7일은 위 기준)
 cwd = "agent"                                   # 저장소 기준
@@ -210,6 +204,12 @@ official_domains = [                            # 도메인 경계로 판정 —
 select_candidate_days = 7                       # 선정 후보로 볼 수집 결과의 일수 (오늘 포함)
 select_recent_days = 30                         # 선정이 겹치지 않게 볼 최근 내 글의 일수
 avoid_recent_count = 5                          # 작성이 제목 · 소제목 · 첫 문장을 피할 최근 내 글 수
+max_rewrites = 3                                # 검사 · 검토 재작성 횟수 — 다 쓰고도 지적이 남으면 AI 마무리
+factcheck_samples = 2                           # 검사 회차마다 AI 검증 횟수 — 찾은 지적을 합친다
+finalize_max_rounds = 3                         # AI 마무리 횟수 상한 — 마무리 원고가 자동 검사에 걸리면 그 사유만 고쳐 다시
+max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수
+other_max_retries = 2                           # 'other' 실패 재시도 횟수
+candidate_multiplier = 3                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값
 
 [gates]
 min_queries = 3
@@ -262,7 +262,7 @@ allowed_click_texts = ["임시저장"]
 [comment]
 targets_file = "data/comment_targets.txt"      # 댓글 대상 목록 — 한 줄에 주소 하나. 시도한 줄은 프로그램이 지운다
 daily_limit = 10                                # 하루 등록 상한 (KST 날짜, 「등록」을 누른 수). 0 이면 댓글을 달지 않는다
-visits_extra_min = 10                           # 한 실행에서 여는 글 수 = 오늘 남은 등록 수 + 여유. 여유는 이 값과 남은 수 × visits_extra_ratio(올림) 중 큰 것
+visits_extra_min = 10                           # 한 실행에서 여는 글 수 = 오늘 남은 등록 수(--comment-count 가 더 작으면 그 수) + 여유. 여유는 이 값과 남은 수 × visits_extra_ratio(올림) 중 큰 것
 visits_extra_ratio = 0.4                        # 비율 (0.4 = 40%)
 existing_comments_below = 100                   # 이미 달린 댓글이 이 수 미만인 글에만 단다 (글의 「댓글」 버튼에 보이는 수)
 body_chars_min = 200                            # 본문 글자 수(공백 · 해시태그만 있는 줄 빼고)가 이보다 적은 글은 건너뛴다

@@ -56,7 +56,8 @@ SenderFactory = Callable[[Settings], Sender | None]
 
 @dataclass(frozen=True)
 class RunRequest:
-    count: int | None
+    post_count: int | None
+    comment_count: int | None
     save: bool
     trigger: Trigger
     comments: bool
@@ -101,7 +102,7 @@ def run_pipeline(
         sender = used.sender_factory(settings)
     except NotifyError as exc:
         return RunOutcome(exit_code=1, refused=str(exc))
-    count = settings.run.daily_drafts if request.count is None else request.count
+    count = settings.run.daily_posts if request.post_count is None else request.post_count
     refusal = _preflight(settings, request, environ, count)
     if refusal is not None:
         return _refuse(settings, request, sender, refusal, used.now)
@@ -126,13 +127,13 @@ def _preflight(settings: Settings, request: RunRequest, environ: Mapping[str, st
         status, detail = check_key_file(settings.agent.token_file)
         if status is not Status.OK:
             return f"Claude 키 파일 — {detail}"
-    if request.trigger == "SCHEDULE" and settings.run.daily_drafts == 0:
+    if request.trigger == "SCHEDULE" and settings.run.daily_posts == 0:
         return (
-            "설정의 daily_drafts 가 0 이라 예약 실행을 하지 않습니다"
-            " → 켜려면 config/config.toml 의 [run] daily_drafts 를 1 이상으로"
+            "설정의 daily_posts 가 0 이라 예약 실행을 하지 않습니다"
+            " → 켜려면 config/config.toml 의 [run] daily_posts 를 1 이상으로"
         )
     if count < 1:
-        return "쓸 편수가 0 입니다 → --count N 을 주거나 config/config.toml 의 [run] daily_drafts 를 1 이상으로"
+        return "쓸 편수가 0 입니다 → --post-count N 을 주거나 config/config.toml 의 [run] daily_posts 를 1 이상으로"
     return None
 
 
@@ -161,7 +162,13 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
             started_at=iso(started),
         )
         run_log.event(
-            "run", "start", count=count, save=request.save, trigger_type=request.trigger, comments=request.comments
+            "run",
+            "start",
+            count=count,
+            comment_count=request.comment_count,
+            save=request.save,
+            trigger_type=request.trigger,
+            comments=request.comments,
         )
         outcome = RunOutcome(exit_code=1, run_key=run_key, run_dir=run_log.run_dir)
         write = WriteOutcome(run_key=run_key, run_dir=run_log.run_dir)
@@ -189,7 +196,7 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                 not_run = _comments_not_run(write, count=count, save=request.save)
                 if not_run is None:
                     outcome.comments = RunComments(error=COMMENTS_INTERRUPTED)
-                    outcome.comments = _comment(settings, connection, run_id, run_log, deps)
+                    outcome.comments = _comment(settings, connection, run_id, run_log, deps, request.comment_count)
                 else:
                     outcome.comments = RunComments(not_run=not_run)
                     run_log.event("run", "comments_not_run", reason=not_run)
@@ -293,7 +300,12 @@ def _comments_not_run(write: WriteOutcome, *, count: int, save: bool) -> str | N
 
 
 def _comment(
-    settings: Settings, connection: sqlite3.Connection, run_id: int, run_log: RunLog, deps: RunDeps
+    settings: Settings,
+    connection: sqlite3.Connection,
+    run_id: int,
+    run_log: RunLog,
+    deps: RunDeps,
+    run_limit: int | None,
 ) -> RunComments:
     try:
         report = comment_in_run(
@@ -302,6 +314,7 @@ def _comment(
             run_id,
             run_log,
             confirm=None,
+            run_limit=run_limit,
             driver_factory=deps.comment_driver_factory,
             caller_factory=deps.caller_factory,
             now=deps.now,
@@ -345,6 +358,7 @@ def _run_summary(
     collect = outcome.collect
     return {
         "count": count,
+        "comment_count": request.comment_count,
         "save": request.save,
         "backup": None if outcome.backup is None else str(outcome.backup),
         "warnings": outcome.warnings,

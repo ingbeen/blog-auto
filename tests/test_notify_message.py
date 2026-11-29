@@ -151,7 +151,7 @@ def test_unsaved_post_gets_the_save_command(tmp_path: Path) -> None:
     assert "   상태: 저장 안 함(other): 앞 글에서 멈춰 저장하지 않았습니다" in text
     assert f"   → blog save --post-dir {first.post_dir}" in text
     assert f"   → blog save --post-dir {second.post_dir}" in text
-    assert "실패 갈래: other 1" in text
+    assert "글 실패 갈래: other 1" in text
 
 
 def test_skipped_post_shows_status_and_reason(tmp_path: Path) -> None:
@@ -466,10 +466,10 @@ def test_no_save_run_counts_packages(tmp_path: Path) -> None:
 def test_refusal_shows_its_reason_and_crash_is_urgent_with_the_log_path(tmp_path: Path) -> None:
     run_dir = tmp_path / "20261120-0030-abcd"
 
-    refusal = refusal_message("SCHEDULE", STARTED, "daily_drafts 가 0")
+    refusal = refusal_message("SCHEDULE", STARTED, "daily_posts 가 0")
     crash = crash_message("SCHEDULE", STARTED, "RuntimeError: 깨짐", run_dir)
 
-    assert refusal == "[blog-auto] 11-20(금) 00:30 예약 실행을 시작하지 않았습니다 — daily_drafts 가 0"
+    assert refusal == "[blog-auto] 11-20(금) 00:30 예약 실행을 시작하지 않았습니다 — daily_posts 가 0"
     assert crash.startswith("[blog-auto] [긴급] 11-20(금) 00:30 예약 실행이 예외로 끝났습니다 — RuntimeError: 깨짐")
     assert str(run_dir / "run.jsonl") in crash
 

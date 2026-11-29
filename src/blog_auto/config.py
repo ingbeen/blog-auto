@@ -93,15 +93,9 @@ class BlogConfig(_Section):
 
 
 class RunConfig(_Section):
-    daily_drafts: NonNegativeInt
+    daily_posts: NonNegativeInt
     schedule_time: time
-    max_rewrites: NonNegativeInt
-    factcheck_samples: PositiveInt
-    finalize_max_rounds: PositiveInt
-    max_research_reruns: NonNegativeInt
-    other_max_retries: NonNegativeInt
     backup_weekday: Weekday
-    candidate_multiplier: PositiveInt
 
 
 class StepConfig(_Section):
@@ -137,7 +131,7 @@ class AgentConfig(_Section):
     config_dir: RepoPath
     token_file: RepoPath
     accounts: tuple[str, ...]
-    start_five_hour_max: UnitInterval
+    post_start_five_hour_max: UnitInterval
     start_seven_day_max: UnitInterval
     comment_start_five_hour_max: UnitInterval
     cwd: RepoPath
@@ -242,6 +236,12 @@ class WriterConfig(_Section):
     select_candidate_days: PositiveInt
     select_recent_days: PositiveInt
     avoid_recent_count: NonNegativeInt
+    max_rewrites: NonNegativeInt
+    factcheck_samples: PositiveInt
+    finalize_max_rounds: PositiveInt
+    max_research_reruns: NonNegativeInt
+    other_max_retries: NonNegativeInt
+    candidate_multiplier: PositiveInt
 
     @model_validator(mode="after")
     def _check_length_range(self) -> Self:

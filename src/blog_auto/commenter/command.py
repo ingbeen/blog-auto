@@ -33,6 +33,7 @@ def run_comment(
     settings: Settings,
     *,
     confirm: Confirm | None,
+    run_limit: int | None,
     trigger_type: Trigger,
     environ: Mapping[str, str],
     driver_factory: DriverFactory | None = None,
@@ -50,7 +51,7 @@ def run_comment(
         run_id = start_run(
             connection, run_key=run_key, command=COMMAND_COMMENT, trigger_type=trigger_type, started_at=iso(started)
         )
-        run_log.event("comment", "start", confirm=confirm is not None)
+        run_log.event("comment", "start", confirm=confirm is not None, comment_count=run_limit)
         report = CommentReport()
         error: str | None = None
         try:
@@ -60,6 +61,7 @@ def run_comment(
                 run_id,
                 run_log,
                 confirm=confirm,
+                run_limit=run_limit,
                 driver_factory=driver_factory,
                 caller_factory=caller_factory,
                 now=now,
@@ -88,6 +90,7 @@ def comment_in_run(
     run_log: RunLog,
     *,
     confirm: Confirm | None,
+    run_limit: int | None,
     driver_factory: DriverFactory | None = None,
     caller_factory: CallerFactory | None = None,
     now: Callable[[], datetime] = now_kst,
@@ -104,6 +107,7 @@ def comment_in_run(
         ),
         driver_factory=driver_factory or chrome_comment_driver,
         confirm=confirm,
+        run_limit=run_limit,
         now=now,
         rng=rng,
         sleep=sleep,

@@ -173,7 +173,7 @@ class World:
     def remaining(self) -> list[str]:
         return [line for line in self.targets.read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
 
-    def run(self, *, confirm: Confirm | None = None) -> CommentReport:
+    def run(self, *, confirm: Confirm | None = None, run_limit: int | None = None) -> CommentReport:
         return run_comments(
             self.settings,
             self.connection,
@@ -182,6 +182,7 @@ class World:
             caller=self.caller,
             driver_factory=lambda _settings: contextlib.nullcontext(self.driver),
             confirm=confirm,
+            run_limit=run_limit,
             now=lambda: NOW,
             rng=random.Random(7),
             sleep=self.slept.append,
@@ -511,6 +512,80 @@ def test_visit_cap_shrinks_with_the_clicks_already_made_today(write_config: Writ
 
         assert len(world.driver.opened) == 3
         assert report.stopped is not None and "여는 글 상한" in report.stopped
+
+
+def test_run_limit_stops_the_run_and_keeps_the_rest_while_the_daily_limit_is_left(world: World) -> None:
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"), _line("c_blog", "3"))
+
+    report = world.run(run_limit=1)
+
+    assert [outcome.blog_id for outcome in report.outcomes] == ["a_blog"]
+    assert report.stopped is not None and "이 실행의 댓글 수(1개)" in report.stopped
+    assert report.stop_kind is None
+    assert world.remaining() == [_line("b_blog", "2"), _line("c_blog", "3")]
+
+
+def test_run_limit_not_reached_ends_without_a_stop(world: World) -> None:
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    report = world.run(run_limit=5)
+
+    assert [outcome.result for outcome in report.outcomes] == ["COMMENTED", "COMMENTED"]
+    assert report.stopped is None
+
+
+def test_daily_limit_comes_first_when_fewer_clicks_are_left_today_than_the_run_limit(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    with _world(write_config, tmp_path, daily_limit="2") as world:
+        earlier = comment_db.start_comment(
+            world.connection, run_id=world.run_id, target_line="x", blog_id="z", log_no="9", started_at="t"
+        )
+        comment_db.mark_clicked(world.connection, earlier, clicked_at="2026-11-26T00:10:00+09:00", comment="오늘 앞")
+        world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"), _line("c_blog", "3"))
+
+        report = world.run(run_limit=5)
+
+        assert [outcome.blog_id for outcome in report.outcomes] == ["a_blog"]
+        assert report.stop_kind is FailureKind.LIMIT
+        assert world.remaining() == [_line("b_blog", "2"), _line("c_blog", "3")]
+
+
+def test_visit_cap_counts_from_the_smaller_of_todays_remaining_clicks_and_the_run_limit(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    with _world(write_config, tmp_path, visits_extra_min="1", visits_extra_ratio="0.0") as world:
+        posts = {"a_blog": FakePost(like="on"), "b_blog": FakePost(like="none"), "c_blog": FakePost(mine=True)}
+        posts["d_blog"] = FakePost(like="on")
+        for blog_id, post in posts.items():
+            world.driver.posts[(blog_id, "1")] = post
+        world.write_targets(*(_line(blog_id, "1") for blog_id in posts))
+
+        report = world.run(run_limit=1)
+
+        assert len(world.driver.opened) == 2
+        assert report.stopped is not None and "여는 글 상한" in report.stopped
+        assert world.remaining() == [_line("c_blog", "1"), _line("d_blog", "1")]
+
+
+def test_declined_comment_does_not_count_toward_the_run_limit(world: World) -> None:
+    answers = iter([False, True])
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"), _line("c_blog", "3"))
+
+    report = world.run(confirm=lambda _summary: next(answers), run_limit=1)
+
+    assert [outcome.result for outcome in report.outcomes] == ["DECLINED", "COMMENTED"]
+    assert world.remaining() == [_line("a_blog", "1"), _line("c_blog", "3")]
+
+
+def test_click_that_ends_in_a_failure_still_counts_toward_the_run_limit(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(fail_after_click=True)
+    world.write_targets(_line("a_blog", "1"), _line("b_blog", "2"))
+
+    report = world.run(run_limit=1)
+
+    assert [(outcome.result, outcome.clicked) for outcome in report.outcomes] == [("FAILED", True)]
+    assert ("b_blog", "2") not in world.driver.opened
 
 
 def test_stop_before_clicking_keeps_the_current_and_later_lines(world: World) -> None:
