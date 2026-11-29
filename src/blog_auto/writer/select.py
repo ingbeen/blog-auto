@@ -36,9 +36,9 @@ class Candidate:
     keyword: str
     topic: Topic | None
     monthly_volume: int | None
-    doc_count: int | None
     trend_multiple: float | None
-    score: float | None
+    search_increase: float | None
+    rising: bool
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ def manual_candidate(connection: sqlite3.Connection, keyword: str, topic: Topic 
     rows = query_trends(connection, since="0000-00-00", topic=None, status=None, limit=1, keyword=keyword)
     if rows:
         return _candidate(MANUAL_CANDIDATE_ID, rows[0])
-    return Candidate(MANUAL_CANDIDATE_ID, find_keyword_id(connection, keyword), keyword, topic, None, None, None, None)
+    return Candidate(MANUAL_CANDIDATE_ID, find_keyword_id(connection, keyword), keyword, topic, None, None, None, False)
 
 
 def select_variables(
@@ -159,9 +159,9 @@ def _candidate(candidate_id: str, row: TrendRow) -> Candidate:
         keyword=row.keyword,
         topic=as_topic(row.topic),
         monthly_volume=sum(volumes) if volumes else None,
-        doc_count=row.doc_count,
         trend_multiple=row.trend_multiple,
-        score=row.score,
+        search_increase=row.search_increase,
+        rising=bool(row.rising),
     )
 
 
@@ -169,8 +169,8 @@ def _candidate_view(candidate: Candidate) -> dict[str, Any]:
     view = asdict(candidate)
     del view["keyword_id"]
     trend = view.pop("trend_multiple")
-    view["growth"] = None if trend is None else f"{(trend - 1) * 100:+.0f}%"
-    view["score"] = None if candidate.score is None else round(candidate.score, 2)
+    view["growth"] = None if trend is None else f"{round((trend - 1) * 100):+}%"
+    view["search_increase"] = None if candidate.search_increase is None else round(candidate.search_increase)
     return view
 
 

@@ -233,13 +233,15 @@ def _settings(write_config: WriteConfig, tmp_path: Path, extra: dict[str, str] |
     )
     loaded = load_settings(config_file, tmp_path / ".env")
     connection = connect(loaded.paths.db_file)
-    for keyword, topic, score in (
+    for keyword, topic, increase in (
         ("근로장려금", "POLICY", 9.0),
         ("자녀장려금", "POLICY", 8.0),
         ("파킹통장", "FINANCE", 3.0),
     ):
         keyword_id = save_keyword(connection, keyword=keyword, topic=topic, exclusion_reason=None, now=NOW.isoformat())
-        upsert_snapshot(connection, Snapshot(keyword_id, "2026-11-18", "SEED", 100, 200, "높음", 10, 1.1, score, {}))
+        upsert_snapshot(
+            connection, Snapshot(keyword_id, "2026-11-18", "SEED", 100, 200, "높음", 1.1, increase, False, {})
+        )
     connection.close()
     return loaded
 

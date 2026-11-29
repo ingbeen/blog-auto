@@ -186,9 +186,7 @@ class EcosSeriesConfig(_Section):
 
 class CollectorConfig(_Section):
     topics: tuple[Topic, ...]
-    volume_per_doc_cap: PositiveFloat
     datalab_top_n: PositiveInt
-    doc_count_top_n: PositiveInt
     news_display: NewsDisplay
     news_phrase_pool: PositiveInt
     news_phrase_top_n: PositiveInt
@@ -196,7 +194,9 @@ class CollectorConfig(_Section):
     review_valid_days: PositiveInt
     trend_recent_days: PositiveInt
     trend_base_days: PositiveInt
-    trend_multiple_cap: Annotated[float, Field(ge=1.0)]
+    trend_multiple_cap: Annotated[float, Field(ge=1.0, allow_inf_nan=False)]
+    rising_increase_min: NonNegativeFloat
+    rising_growth_min: NonNegativeFloat
     request_timeout_seconds: PositiveFloat
     exclude_terms: tuple[str, ...]
     seeds: dict[Topic, tuple[str, ...]]
@@ -207,6 +207,13 @@ class CollectorConfig(_Section):
     @model_validator(mode="after")
     def _check_news_pool(self) -> Self:
         _require_not_greater(self.news_phrase_top_n, self.news_phrase_pool, "news_phrase_top_n", "news_phrase_pool")
+        return self
+
+    @model_validator(mode="after")
+    def _check_rising_reachable(self) -> Self:
+        _require_not_greater(
+            1 + self.rising_growth_min, self.trend_multiple_cap, "1 + rising_growth_min", "trend_multiple_cap"
+        )
         return self
 
     @field_validator("ecos_series")

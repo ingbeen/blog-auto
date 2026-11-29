@@ -9,7 +9,6 @@ from blog_auto.agent.failures import FailureKind
 from blog_auto.collector.apihub import BASE_URL, ApiHubAuth
 from blog_auto.collector.http import Api, ApiCaller, CollectorError, classify_by_status
 
-BLOG_PATH = "/search/v1/blog"
 NEWS_PATH = "/search/v1/news"
 OTHER_RETRY_WAIT_SECONDS = 1.0
 
@@ -30,13 +29,6 @@ class NaverSearchClient:
     def __init__(self, caller: ApiCaller, auth: ApiHubAuth) -> None:
         self._caller = caller
         self._auth = auth
-
-    def blog_total(self, query: str) -> int:
-        data = self._get(BLOG_PATH, {"query": query, "display": "1", "format": "json"})
-        total = data.get("total")
-        if not isinstance(total, int):
-            raise CollectorError(Api.SEARCH, FailureKind.OTHER, f"블로그 검색 응답에 정수 total 이 없습니다 ({query})")
-        return total
 
     def news(self, query: str, display: int) -> list[NewsItem]:
         data = self._get(NEWS_PATH, {"query": query, "display": str(display), "sort": "date", "format": "json"})

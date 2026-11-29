@@ -1,8 +1,9 @@
-import math
-
 import pytest
 
-from blog_auto.collector.scoring import doc_count_priority, exclusion_term, score, trend_multiple
+from blog_auto.collector.scoring import exclusion_term, is_rising, search_increase, trend_multiple
+
+INCREASE_MIN = 1000
+GROWTH_MIN = 0.10
 
 
 @pytest.mark.parametrize(
@@ -28,17 +29,84 @@ def test_trend_multiple_rejects_wrong_length() -> None:
         trend_multiple([1.0, 2.0], recent_days=1, base_days=2, cap=5.0)
 
 
-def test_score_is_log_volume_times_capped_ratio_times_floored_trend() -> None:
-    assert score(1000, 99, 2.0, volume_per_doc_cap=5.0) == pytest.approx(math.log1p(1000) * 5 * 2)
+def _window(base: list[float], recent: list[float]) -> list[float]:
+    assert (len(base), len(recent)) == (21, 7)
+    return [*base, *recent]
 
 
-@pytest.mark.parametrize("trend", [None, 0.5])
-def test_score_does_not_penalize_missing_or_falling_trend(trend: float | None) -> None:
-    assert score(100, 0, trend, volume_per_doc_cap=5.0) == pytest.approx(math.log1p(100) * 5)
+@pytest.mark.parametrize(
+    ("base", "recent"),
+    [
+        ([10.0] * 21, [20.0] * 7),
+        ([12.0, 8.0, 10.0] * 7, [30.0, 10.0, 25.0, 15.0, 20.0, 18.0, 22.0]),
+        ([20.0] * 21, [10.0] * 7),
+    ],
+    ids=["doubled", "uneven_days", "halved_goes_negative"],
+)
+def test_search_increase_is_monthly_times_28_over_30_times_t_minus_1_over_t_plus_3(
+    base: list[float], recent: list[float]
+) -> None:
+    volume = 30_000
+    t = (sum(recent) / 7) / (sum(base) / 21)
+
+    increase = search_increase(_window(base, recent), volume=volume, recent_days=7, base_days=21)
+
+    assert increase == pytest.approx(volume * 28 / 30 * (t - 1) / (t + 3))
 
 
-def test_doc_count_priority_lets_rising_mid_volume_overtake() -> None:
-    assert doc_count_priority(600, 2.0) > doc_count_priority(1000, None)
+def test_search_increase_of_a_keyword_new_in_the_last_week_is_the_whole_window() -> None:
+    increase = search_increase(_window([0.0] * 21, [5.0] * 7), volume=3000, recent_days=7, base_days=21)
+
+    assert increase == pytest.approx(3000 * 28 / 30)
+
+
+def test_search_increase_without_any_search_is_none() -> None:
+    assert search_increase([0.0] * 28, volume=3000, recent_days=7, base_days=21) is None
+
+
+def test_search_increase_rejects_a_negative_volume_and_a_wrong_window() -> None:
+    with pytest.raises(ValueError, match="음수"):
+        search_increase([1.0] * 28, volume=-1, recent_days=7, base_days=21)
+    with pytest.raises(ValueError, match="28개"):
+        search_increase([1.0] * 27, volume=10, recent_days=7, base_days=21)
+
+
+@pytest.mark.parametrize(
+    ("increase", "trend", "expected"),
+    [
+        (1442.0, 1.20, True),
+        (939.0, 1.17, False),
+        (2696.0, 1.08, False),
+        (1000.0, 1.10, True),
+        (999.9, 1.50, False),
+        (5000.0, 1.0999, False),
+    ],
+    ids=[
+        "jaechohwan_rising",
+        "time_deposit_below_increase",
+        "brazil_fx_below_growth",
+        "exactly_at_both_thresholds",
+        "just_below_increase",
+        "just_below_growth",
+    ],
+)
+def test_rising_needs_both_the_increase_and_the_growth_threshold(increase: float, trend: float, expected: bool) -> None:
+    rising = is_rising(reviewed=True, increase=increase, trend=trend, increase_min=INCREASE_MIN, growth_min=GROWTH_MIN)
+
+    assert rising is expected
+
+
+@pytest.mark.parametrize(
+    ("reviewed", "increase", "trend"),
+    [(False, 5000.0, 2.0), (True, None, 2.0), (True, 5000.0, None)],
+    ids=["not_passed_by_ai_review", "datalab_not_measured", "no_growth"],
+)
+def test_rising_needs_ai_review_and_datalab(reviewed: bool, increase: float | None, trend: float | None) -> None:
+    rising = is_rising(
+        reviewed=reviewed, increase=increase, trend=trend, increase_min=INCREASE_MIN, growth_min=GROWTH_MIN
+    )
+
+    assert rising is False
 
 
 @pytest.mark.parametrize(

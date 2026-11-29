@@ -65,7 +65,7 @@ def _builders() -> dict[str, dict[str, Any]]:
     return {
         "illustration.md": illustration_variables("신청 절차 3단계", settings),
         "select.md": select_variables(
-            [Candidate("c1", 1, "근로장려금", "policy", 100, 10, 1.2, 3.0)],
+            [Candidate("c1", 1, "근로장려금", "policy", 100, 1.2, 3000.0, True)],
             count=1,
             today=TODAY,
             recent=[],
@@ -146,7 +146,7 @@ def test_every_format_has_a_format_document_in_the_default_pack(fmt: Topic) -> N
 
 
 def test_select_format_rule_appears_only_when_fixed() -> None:
-    candidate = [Candidate("c1", None, "청년도약계좌", None, None, None, None, None)]
+    candidate = [Candidate("c1", None, "청년도약계좌", None, None, None, None, False)]
     common: dict[str, Any] = {"count": 1, "today": TODAY, "recent": [], "topic_policy": "정책"}
 
     fixed = render_prompt("select.md", **select_variables(candidate, fixed_format="finance", **common))

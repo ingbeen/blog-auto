@@ -196,9 +196,8 @@ def _naver(request: httpx.Request) -> httpx.Response:
     host, path = request.url.host, request.url.path
     if host == "api.searchad.naver.com":
         return httpx.Response(200, text=(FIXTURES / "searchad-keywordstool.json").read_text(encoding="utf-8"))
-    if path in ("/search/v1/news", "/search/v1/blog"):
-        name = "search-news.json" if path.endswith("news") else "search-blog.json"
-        return httpx.Response(200, text=(FIXTURES / name).read_text(encoding="utf-8"))
+    if path == "/search/v1/news":
+        return httpx.Response(200, text=(FIXTURES / "search-news.json").read_text(encoding="utf-8"))
     if path == "/search-trend/v1/search":
         recorded = json.loads((FIXTURES / "datalab-search.json").read_text(encoding="utf-8"))
         sample = recorded["results"][0]
@@ -302,11 +301,13 @@ def no_keys(write_config: WriteConfig, tmp_path: Path) -> Settings:
 
 def _seed(settings: Settings) -> None:
     connection = connect(settings.paths.db_file)
-    for keyword, score in (("근로장려금", 9.0), ("자녀장려금", 8.0)):
+    for keyword, increase in (("근로장려금", 9.0), ("자녀장려금", 8.0)):
         keyword_id = save_keyword(
             connection, keyword=keyword, topic="POLICY", exclusion_reason=None, now=NOW.isoformat()
         )
-        upsert_snapshot(connection, Snapshot(keyword_id, "2026-11-19", "SEED", 100, 200, "높음", 10, 1.1, score, {}))
+        upsert_snapshot(
+            connection, Snapshot(keyword_id, "2026-11-19", "SEED", 100, 200, "높음", 1.1, increase, False, {})
+        )
     connection.close()
 
 

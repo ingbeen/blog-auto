@@ -92,7 +92,7 @@ def test_test_config_loads_with_typed_values(write_config: WriteConfig, tmp_path
     assert settings.run.schedule_time == time(0, 30)
     assert settings.notify.weekend_quiet == (time(0, 0), time(10, 0))
     assert settings.agent.steps.research.tools == ("WebSearch", "WebFetch")
-    assert settings.collector.volume_per_doc_cap == pytest.approx(5.0)
+    assert settings.collector.rising_growth_min == pytest.approx(0.10)
 
 
 def test_test_config_never_points_at_real_chrome_profile(write_config: WriteConfig, tmp_path: Path) -> None:
@@ -185,6 +185,8 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         ('stat_code = "722Y001"', 'stat_code = ""', "collector.ecos_series.0.stat_code"),
         ('id = "cpi"', 'id = "usd_krw"', "collector.ecos_series"),
         ("news_phrase_top_n = 20", "news_phrase_top_n = 50", "collector"),
+        ("rising_growth_min = 0.10", "rising_growth_min = 4.5", "collector"),
+        ("trend_multiple_cap = 5.0", "trend_multiple_cap = inf", "collector.trend_multiple_cap"),
         ('weekday_quiet = ["00:00", "08:00"]', 'weekday_quiet = ["22:00", "08:00"]', "notify.weekday_quiet"),
         ('weekend_quiet = ["00:00", "10:00"]', 'weekend_quiet = ["10:00", "10:00"]', "notify.weekend_quiet"),
         ("accounts = []", 'accounts = ["sub3", "../keys"]', "agent.accounts"),

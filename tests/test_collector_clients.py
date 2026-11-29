@@ -169,24 +169,14 @@ def _hub_auth() -> ApiHubAuth:
     return ApiHubAuth(SecretStr(HUB_ID), SecretStr(HUB_SECRET))
 
 
-def test_blog_total_reads_total_with_hub_headers() -> None:
-    handler, sent = _replies(httpx.Response(200, text=_fixture("search-blog.json")))
-
-    total = NaverSearchClient(_caller(handler), _hub_auth()).blog_total("기준금리")
-
-    request = sent[0]
-    assert total == 5297811
-    assert request.url.path == "/search/v1/blog"
-    assert request.url.params["display"] == "1"
-    assert request.headers["X-NCP-APIGW-API-KEY-ID"] == HUB_ID
-
-
 def test_news_titles_are_cleaned_and_sorted_by_date() -> None:
     handler, sent = _replies(httpx.Response(200, text=_fixture("search-news.json")))
 
     items = NaverSearchClient(_caller(handler), _hub_auth()).news("한국은행 발표", 3)
 
     assert len(items) == 3
+    assert sent[0].url.path == "/search/v1/news"
+    assert sent[0].headers["X-NCP-APIGW-API-KEY-ID"] == HUB_ID
     assert sent[0].url.params["sort"] == "date"
     assert "&quot;" not in items[0].title
     assert '"성장 동력' in items[0].title
@@ -197,7 +187,7 @@ def test_hub_401_is_auth_failure() -> None:
     handler, _ = _replies(httpx.Response(401, text=_fixture("apihub-401.json")))
 
     with pytest.raises(CollectorError) as excinfo:
-        NaverSearchClient(_caller(handler), _hub_auth()).blog_total("기준금리")
+        NaverSearchClient(_caller(handler), _hub_auth()).news("기준금리", 1)
 
     assert excinfo.value.kind is FailureKind.AUTH
 

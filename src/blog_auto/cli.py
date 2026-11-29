@@ -232,7 +232,7 @@ def collect() -> None:
             "월간 검색수 확인",
             "후보",
             "제외",
-            "블로그 문서 수 조회",
+            "뜨는 후보",
             "저장",
         )
         for topic, item in summary.topics.items():
@@ -243,7 +243,7 @@ def collect() -> None:
                 item.news_hits,
                 item.candidates,
                 item.excluded,
-                item.doc_counted,
+                item.rising,
                 item.stored,
             )
             table.add_row(topic, *(str(value) for value in counts))
@@ -663,7 +663,7 @@ def trends(
     limit: Annotated[int, typer.Option(min=1, help="최대 행 수")] = 30,
     as_json: Annotated[bool, typer.Option("--json", help="표 대신 JSON 으로")] = False,
 ) -> None:
-    """쌓인 후보를 키워드마다 가장 최근 스냅샷으로, 점수 높은 순으로 보여 준다."""
+    """쌓인 후보를 키워드마다 가장 최근 스냅샷으로, 뜨는 후보 먼저 늘어난 검색수가 큰 순으로 보여 준다."""
     console = Console()
     if topic is not None and topic.lower() not in TOPICS:
         console.print(Text(f"--topic 은 {' · '.join(TOPICS)} 중 하나여야 합니다 (받은 값: {topic})"))
@@ -691,7 +691,7 @@ def trends(
         console.print(f"{since} 이후 조건에 맞는 후보가 없습니다 — blog collect 로 먼저 수집하세요")
         return
     table = Table(
-        "주제", "상태", "출처", "월간 PC", "월간 모바일", "경쟁 정도", "블로그 문서 수", "증가율", "점수", "수집일"
+        "주제", "상태", "출처", "월간 PC", "월간 모바일", "경쟁 정도", "증가율", "늘어난 검색수", "뜨는 후보", "수집일"
     )
     table.columns.insert(0, Column("키워드", no_wrap=True, min_width=12))
     for row in rows:
@@ -709,15 +709,15 @@ def _trend_cells(row: TrendRow) -> tuple[str, ...]:
         _count(row.monthly_pc),
         _count(row.monthly_mobile),
         row.comp_idx or "-",
-        "-" if row.doc_count is None else f"{row.doc_count:,}",
         _growth(row.trend_multiple),
-        "-" if row.score is None else f"{row.score:.2f}",
+        "-" if row.search_increase is None else f"{round(row.search_increase):+,}",
+        "예" if row.rising else "",
         row.collected_on,
     )
 
 
 def _growth(multiple: float | None) -> str:
-    return "-" if multiple is None else f"{(multiple - 1) * 100:+.0f}%"
+    return "-" if multiple is None else f"{round((multiple - 1) * 100):+}%"
 
 
 def _count(value: int | None) -> str:

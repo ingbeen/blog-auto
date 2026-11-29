@@ -57,18 +57,14 @@ class FakeSearchAd:
 @dataclass
 class FakeSearch:
     titles: dict[str, list[str]] = field(default_factory=dict)
-    doc_counts: dict[str, int] = field(default_factory=dict)
     limit_after: int | None = None
-    blog_calls: list[str] = field(default_factory=list)
+    news_calls: list[str] = field(default_factory=list)
 
     def news(self, query: str, display: int) -> list[NewsItem]:
-        return [NewsItem(title=title, raw={}) for title in self.titles.get(query, [])]
-
-    def blog_total(self, query: str) -> int:
-        self.blog_calls.append(query)
-        if self.limit_after is not None and len(self.blog_calls) > self.limit_after:
+        self.news_calls.append(query)
+        if self.limit_after is not None and len(self.news_calls) > self.limit_after:
             raise CollectorError(Api.SEARCH, FailureKind.LIMIT, "오늘 호출 상한에 닿았습니다")
-        return self.doc_counts.get(query, 0)
+        return [NewsItem(title=title, raw={}) for title in self.titles.get(query, [])]
 
 
 @dataclass
@@ -127,7 +123,6 @@ def config(write_config: WriteConfig, tmp_path: Path) -> CollectorConfig:
             "news_queries": {"policy": ("뉴스 질의",)},
             "exclude_terms": ("선거",),
             "datalab_top_n": 10,
-            "doc_count_top_n": 10,
             "trend_recent_days": 2,
             "trend_base_days": 2,
             "trend_multiple_cap": 5.0,
@@ -159,8 +154,8 @@ def _run(
 
 def _stored(connection: sqlite3.Connection) -> dict[str, sqlite3.Row]:
     rows = connection.execute(
-        "SELECT k.KEYWORD, k.TOPIC, k.STATUS, k.STATUS_REASON, s.ORIGIN, s.DOC_COUNT, s.TREND_MULTIPLE, s.SCORE"
-        " FROM keywords k JOIN keyword_snapshots s ON s.KEYWORD_ID = k.ID"
+        "SELECT k.KEYWORD, k.TOPIC, k.STATUS, k.STATUS_REASON, s.ORIGIN, s.TREND_MULTIPLE, s.SEARCH_INCREASE,"
+        " s.RISING FROM keywords k JOIN keyword_snapshots s ON s.KEYWORD_ID = k.ID"
     ).fetchall()
     return {row["KEYWORD"]: row for row in rows}
 
@@ -215,62 +210,143 @@ def test_lower_case_news_keyword_finds_the_upper_case_row_searchad_returns(
     assert _stored(connection)["ISA"]["ORIGIN"] == "NEWS"
 
 
-def test_doc_count_order_is_volume_times_trend(config: CollectorConfig, connection: sqlite3.Connection) -> None:
-    flat = {date(2026, 11, day): 1.0 for day in range(14, 18)}
-    rising = {date(2026, 11, 14): 1.0, date(2026, 11, 15): 1.0, date(2026, 11, 16): 2.0, date(2026, 11, 17): 2.0}
-    search = FakeSearch()
-
-    _run(
-        config.model_copy(update={"doc_count_top_n": 1}),
-        connection,
-        searchad=FakeSearchAd({"시드": [_stat("A", 1000), _stat("B", 600)]}),
-        search=search,
-        datalab=FakeDatalab(series={"A": flat, "B": rising}),
-    )
-
-    assert search.blog_calls == ["B"]
+RISING_SERIES = {date(2026, 11, 14): 1.0, date(2026, 11, 15): 1.0, date(2026, 11, 16): 3.0, date(2026, 11, 17): 3.0}
 
 
-def test_excluded_above_cutoff_are_stored_without_calls(
+def test_review_asks_news_keywords_first_then_seeds_by_volume(
     config: CollectorConfig, connection: sqlite3.Connection
 ) -> None:
-    search = FakeSearch(doc_counts={"A": 10})
+    agent = FakeAgent(pick=NewsKeywordPick(keywords=[NewsKeyword(topic="policy", keyword="뉴스구")]))
 
     _run(
-        config.model_copy(update={"doc_count_top_n": 1}),
+        config.model_copy(update={"review_top_n": 2}),
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("A", 2000), _stat("B", 1000)], "뉴스구": [_stat("뉴스구", 100)]}),
+        search=FakeSearch(titles={"뉴스 질의": ["뉴스구 제목"]}),
+        agent=agent,
+    )
+
+    assert agent.reviewed == [["뉴스구", "A"]]
+    assert set(_stored(connection)) == {"뉴스구", "A"}
+
+
+def test_line_keeps_excluded_rows_above_it_and_drops_candidates_below_it(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    _run(
+        config.model_copy(update={"review_top_n": 1}),
         connection,
         searchad=FakeSearchAd({"시드": [_stat("지방선거X", 2000), _stat("A", 1000), _stat("B", 500)]}),
-        search=search,
     )
 
     stored = _stored(connection)
     excluded = stored["지방선거X"]
-    assert search.blog_calls == ["A"]
-    assert (excluded["STATUS"], excluded["STATUS_REASON"], excluded["SCORE"]) == (
-        "EXCLUDED",
-        "제외 키워드: 선거",
-        None,
+    assert set(stored) == {"지방선거X", "A"}
+    assert (excluded["STATUS"], excluded["STATUS_REASON"], excluded["RISING"]) == ("EXCLUDED", "제외 키워드: 선거", 0)
+    assert stored["A"]["STATUS"] == "NEW"
+
+
+def test_without_ai_review_datalab_still_measures_only_inside_the_line(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    datalab = FakeDatalab()
+
+    _run(
+        config.model_copy(update={"review_top_n": 1}),
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("A", 2000), _stat("B", 1000)]}),
+        datalab=datalab,
     )
-    assert stored["A"]["SCORE"] is not None
-    assert "B" not in stored
+
+    assert datalab.batches == [["A"]]
+
+
+def test_measured_candidate_stores_its_search_increase(config: CollectorConfig, connection: sqlite3.Connection) -> None:
+    _run(
+        config,
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("A", 30_000)]}),
+        datalab=FakeDatalab(series={"A": RISING_SERIES}),
+    )
+
+    assert _stored(connection)["A"]["SEARCH_INCREASE"] == pytest.approx(2000.0)
+
+
+@pytest.mark.parametrize(("with_ai", "expected"), [(True, 1), (False, 0)], ids=["ai_passed", "no_ai_review"])
+def test_rising_needs_an_ai_review_pass(
+    config: CollectorConfig, connection: sqlite3.Connection, with_ai: bool, expected: int
+) -> None:
+    summary = _run(
+        config,
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("A", 30_000)]}),
+        datalab=FakeDatalab(series={"A": RISING_SERIES}),
+        agent=FakeAgent() if with_ai else None,
+    )
+
+    assert _stored(connection)["A"]["RISING"] == expected
+    assert summary.topics["policy"].rising == expected
+
+
+def test_second_collect_on_the_same_day_reuses_that_days_datalab_measurement(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad = FakeSearchAd({"시드": [_stat("A", 30_000)]})
+    _run(config, connection, searchad=searchad, datalab=FakeDatalab(series={"A": RISING_SERIES}), agent=FakeAgent())
+    second_datalab = FakeDatalab()
+
+    _run(config, connection, searchad=searchad, datalab=second_datalab, agent=FakeAgent())
+
+    stored = _stored(connection)["A"]
+    assert second_datalab.batches == []
+    assert (stored["SEARCH_INCREASE"], stored["RISING"]) == (pytest.approx(2000.0), 1)
+
+
+def test_same_day_rerun_measures_only_the_slots_the_earlier_run_left(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad = FakeSearchAd({"시드": [_stat("A", 30_000), _stat("B", 20_000), _stat("C", 10_000)]})
+    series = {"A": RISING_SERIES, "B": RISING_SERIES, "C": RISING_SERIES}
+    _run(config.model_copy(update={"datalab_top_n": 1}), connection, searchad=searchad, datalab=FakeDatalab(series))
+    second_datalab = FakeDatalab(series)
+
+    _run(config.model_copy(update={"datalab_top_n": 2}), connection, searchad=searchad, datalab=second_datalab)
+
+    assert second_datalab.batches == [["B"]]
+    assert {name: row["SEARCH_INCREASE"] is None for name, row in _stored(connection).items()} == {
+        "A": False,
+        "B": False,
+        "C": True,
+    }
+
+
+def test_same_day_rerun_measures_again_when_the_window_length_changed(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad = FakeSearchAd({"시드": [_stat("A", 30_000)]})
+    _run(config, connection, searchad=searchad, datalab=FakeDatalab(series={"A": RISING_SERIES}))
+    second_datalab = FakeDatalab(series={"A": {date(2026, 11, 13): 1.0, **RISING_SERIES}})
+
+    _run(config.model_copy(update={"trend_base_days": 3}), connection, searchad=searchad, datalab=second_datalab)
+
+    assert second_datalab.batches == [["A"]]
 
 
 def test_search_limit_stops_further_calls_but_keeps_rows(
     config: CollectorConfig, connection: sqlite3.Connection
 ) -> None:
-    search = FakeSearch(doc_counts={"A": 10}, limit_after=1)
+    search = FakeSearch(limit_after=1)
 
     summary = _run(
-        config,
+        config.model_copy(update={"news_queries": {"policy": ("질의1", "질의2", "질의3")}}),
         connection,
-        searchad=FakeSearchAd({"시드": [_stat("A", 3000), _stat("B", 2000), _stat("C", 1000)]}),
+        searchad=FakeSearchAd({"시드": [_stat("A", 3000)]}),
         search=search,
     )
 
-    stored = _stored(connection)
-    assert search.blog_calls == ["A", "B"]
-    assert [stored[name]["SCORE"] is None for name in ("A", "B", "C")] == [False, True, True]
+    assert search.news_calls == ["질의1", "질의2"]
     assert summary.exhausted == ["SEARCH"]
+    assert "A" in _stored(connection)
 
 
 def test_auth_failure_stops_collect(config: CollectorConfig, connection: sqlite3.Connection) -> None:
@@ -377,22 +453,22 @@ class FakeAgent:
         return review, "session-1"
 
 
-def test_ai_rejected_candidate_gives_up_its_doc_count_slot(
+def test_ai_rejected_candidate_is_stored_as_excluded_and_not_measured(
     config: CollectorConfig, connection: sqlite3.Connection
 ) -> None:
-    search = FakeSearch()
+    datalab = FakeDatalab()
     agent = FakeAgent(reject={"대형종목": ("stock_or_coin", "개별 종목 시세")})
 
     _run(
-        config.model_copy(update={"doc_count_top_n": 1}),
+        config,
         connection,
         searchad=FakeSearchAd({"시드": [_stat("대형종목", 3000), _stat("A", 1000)]}),
-        search=search,
+        datalab=datalab,
         agent=agent,
     )
 
     rejected = _stored(connection)["대형종목"]
-    assert search.blog_calls == ["A"]
+    assert datalab.batches == [["A"]]
     assert (rejected["STATUS"], rejected["STATUS_REASON"]) == ("EXCLUDED", "AI 검토: stock_or_coin — 개별 종목 시세")
 
 
@@ -416,19 +492,35 @@ def test_ai_topic_change_is_saved(config: CollectorConfig, connection: sqlite3.C
 
 
 def test_review_failure_falls_back_to_exclude_keywords(config: CollectorConfig, connection: sqlite3.Connection) -> None:
-    search = FakeSearch()
-
     summary = _run(
-        config.model_copy(update={"doc_count_top_n": 2}),
+        config,
         connection,
         searchad=FakeSearchAd({"시드": [_stat("A", 2000), _stat("B", 1000)]}),
-        search=search,
         agent=FakeAgent(fail_review=True),
     )
 
-    assert search.blog_calls == ["A", "B"]
+    assert {name: row["STATUS"] for name, row in _stored(connection).items()} == {"A": "NEW", "B": "NEW"}
     assert summary.review.mode == "MECHANICAL"
     assert any("AI 후보 검토 실패" in warning for warning in summary.warnings)
+
+
+def test_on_review_failure_cached_verdicts_still_apply_their_topic(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    record_reviews(
+        connection,
+        None,
+        [KeywordReviewRecord("A", "realestate", "KEEP", None, None, "old", "2026-11-17T00:10:00+09:00", CRITERIA_HASH)],
+    )
+
+    _run(
+        config.model_copy(update={"topics": ("policy", "realestate")}),
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("A", 2000), _stat("B", 1000)]}),
+        agent=FakeAgent(fail_review=True),
+    )
+
+    assert _stored(connection)["A"]["TOPIC"] == "REALESTATE"
 
 
 def test_valid_previous_verdict_is_not_asked_again(config: CollectorConfig, connection: sqlite3.Connection) -> None:
@@ -499,19 +591,17 @@ def test_cached_verdict_with_unknown_topic_stops(config: CollectorConfig, connec
 
 
 def test_review_covers_top_n_only(config: CollectorConfig, connection: sqlite3.Connection) -> None:
-    search = FakeSearch()
     agent = FakeAgent()
 
     _run(
-        config.model_copy(update={"review_top_n": 1, "doc_count_top_n": 2}),
+        config.model_copy(update={"review_top_n": 1}),
         connection,
         searchad=FakeSearchAd({"시드": [_stat("A", 2000), _stat("B", 1000)]}),
-        search=search,
         agent=agent,
     )
 
     assert agent.reviewed == [["A"]]
-    assert search.blog_calls == ["A"]
+    assert set(_stored(connection)) == {"A"}
 
 
 def test_news_keywords_not_in_titles_are_dropped(config: CollectorConfig, connection: sqlite3.Connection) -> None:
@@ -553,7 +643,7 @@ def test_same_day_rerun_replaces_the_days_result(config: CollectorConfig, connec
         keyword_id = save_keyword(connection, keyword=keyword, topic="POLICY", exclusion_reason=None, now="x")
         upsert_snapshot(
             connection,
-            Snapshot(keyword_id, day, "NEWS", 10, 10, None, 1, None, 1.0, raw={}),
+            Snapshot(keyword_id, day, "NEWS", 10, 10, None, None, 1.0, False, raw={}),
         )
 
     summary = _run(config, connection, searchad=FakeSearchAd({"시드": [_stat("A", 1000)]}))
@@ -571,7 +661,7 @@ def test_same_day_rerun_replaces_the_days_result(config: CollectorConfig, connec
 
 def test_run_that_wrote_nothing_keeps_earlier_rows(config: CollectorConfig, connection: sqlite3.Connection) -> None:
     keyword_id = save_keyword(connection, keyword="옛키워드", topic="POLICY", exclusion_reason=None, now="x")
-    upsert_snapshot(connection, Snapshot(keyword_id, "2026-11-18", "NEWS", 10, 10, None, 1, None, 1.0, raw={}))
+    upsert_snapshot(connection, Snapshot(keyword_id, "2026-11-18", "NEWS", 10, 10, None, None, 1.0, False, raw={}))
 
     summary = _run(config, connection, searchad=FakeSearchAd({}))
 

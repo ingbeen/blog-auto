@@ -198,6 +198,12 @@ _V8_STATEMENTS = (
 _V9_STATEMENTS = ("ALTER TABLE keyword_reviews ADD COLUMN CRITERIA_HASH TEXT",)
 
 
+_V10_STATEMENTS = (
+    "ALTER TABLE keyword_snapshots ADD COLUMN SEARCH_INCREASE REAL",
+    "ALTER TABLE keyword_snapshots ADD COLUMN RISING INTEGER",
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -208,6 +214,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V7_STATEMENTS,
     _V8_STATEMENTS,
     _V9_STATEMENTS,
+    _V10_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

@@ -20,18 +20,33 @@ def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     opened.close()
 
 
-def _snapshot(keyword_id: int, collected_on: str, score: float | None, doc_count: int | None = 10) -> Snapshot:
+def _snapshot(
+    keyword_id: int,
+    collected_on: str,
+    increase: float | None,
+    rising: bool = False,
+    volume: int = 100,
+    origin: str = "SEED",
+) -> Snapshot:
     return Snapshot(
         keyword_id=keyword_id,
         collected_on=collected_on,
-        origin="SEED",
-        monthly_pc=100,
+        origin=origin,
+        monthly_pc=volume,
         monthly_mobile=None,
         comp_idx="높음",
-        doc_count=doc_count,
         trend_multiple=None,
-        score=score,
+        search_increase=increase,
+        rising=rising,
         raw={"searchad": {"relKeyword": "x"}},
+    )
+
+
+def _old_format_snapshot(connection: sqlite3.Connection, keyword_id: int, collected_on: str, score: float) -> None:
+    connection.execute(
+        "INSERT INTO keyword_snapshots (KEYWORD_ID, COLLECTED_ON, ORIGIN, DOC_COUNT, SCORE, RAW_JSON)"
+        " VALUES (?, ?, 'SEED', 10, ?, '{}')",
+        (keyword_id, collected_on, score),
     )
 
 
@@ -266,8 +281,22 @@ def test_same_day_snapshot_is_overwritten(connection: sqlite3.Connection) -> Non
     upsert_snapshot(connection, _snapshot(keyword_id, "2026-11-18", 1.0))
     upsert_snapshot(connection, _snapshot(keyword_id, "2026-11-18", 2.5))
 
-    rows = connection.execute("SELECT SCORE FROM keyword_snapshots WHERE KEYWORD_ID = ?", (keyword_id,)).fetchall()
-    assert [row["SCORE"] for row in rows] == [pytest.approx(2.5)]
+    rows = connection.execute(
+        "SELECT SEARCH_INCREASE FROM keyword_snapshots WHERE KEYWORD_ID = ?", (keyword_id,)
+    ).fetchall()
+    assert [row["SEARCH_INCREASE"] for row in rows] == [pytest.approx(2.5)]
+
+
+def test_overwriting_an_old_format_row_clears_its_score_and_doc_count(connection: sqlite3.Connection) -> None:
+    keyword_id = save_keyword(connection, keyword="연말정산", topic="POLICY", exclusion_reason=None, now=NOW)
+    _old_format_snapshot(connection, keyword_id, "2026-11-18", 12.5)
+
+    upsert_snapshot(connection, _snapshot(keyword_id, "2026-11-18", 300.0, rising=True))
+
+    row = connection.execute(
+        "SELECT SCORE, DOC_COUNT, SEARCH_INCREASE, RISING FROM keyword_snapshots WHERE KEYWORD_ID = ?", (keyword_id,)
+    ).fetchone()
+    assert tuple(row) == (None, None, pytest.approx(300.0), 1)
 
 
 def test_api_calls_are_counted_from_kst_boundary(connection: sqlite3.Connection) -> None:
@@ -281,23 +310,58 @@ def test_api_calls_are_counted_from_kst_boundary(connection: sqlite3.Connection)
     assert count_api_calls(connection, "SEARCH", "2026-11-18T00:00:00+09:00") == 1
 
 
-def test_trends_use_latest_snapshot_ordered_by_score(connection: sqlite3.Connection) -> None:
+def test_news_origin_only_breaks_ties_after_rising_and_increase(connection: sqlite3.Connection) -> None:
     ids = {
         name: save_keyword(connection, keyword=name, topic="ECONOMY", exclusion_reason=None, now=NOW)
-        for name in ("A", "B", "C")
+        for name in ("시드뜸", "시드큼", "뉴스작음", "뉴스안잼")
     }
-    upsert_snapshot(connection, _snapshot(ids["A"], "2026-11-17", 1.0))
-    upsert_snapshot(connection, _snapshot(ids["A"], "2026-11-18", 5.0))
-    upsert_snapshot(connection, _snapshot(ids["B"], "2026-11-18", 3.0))
-    upsert_snapshot(connection, _snapshot(ids["C"], "2026-11-18", None, doc_count=None))
+    upsert_snapshot(connection, _snapshot(ids["시드뜸"], "2026-11-18", 1500.0, rising=True))
+    upsert_snapshot(connection, _snapshot(ids["시드큼"], "2026-11-18", 800.0))
+    upsert_snapshot(connection, _snapshot(ids["뉴스작음"], "2026-11-18", 10.0, origin="NEWS"))
+    upsert_snapshot(connection, _snapshot(ids["뉴스안잼"], "2026-11-18", None, origin="NEWS"))
+
+    rows = query_trends(connection, since="2026-11-18", topic=None, status=None, limit=10)
+
+    assert [row.keyword for row in rows] == ["시드뜸", "시드큼", "뉴스작음", "뉴스안잼"]
+
+
+def test_trends_use_latest_snapshot_rising_first_then_by_increase_with_unmeasured_as_zero(
+    connection: sqlite3.Connection,
+) -> None:
+    ids = {
+        name: save_keyword(connection, keyword=name, topic="ECONOMY", exclusion_reason=None, now=NOW)
+        for name in ("A", "B", "C", "D", "E")
+    }
+    upsert_snapshot(connection, _snapshot(ids["A"], "2026-11-17", 9000.0, rising=True))
+    upsert_snapshot(connection, _snapshot(ids["A"], "2026-11-18", 50.0))
+    upsert_snapshot(connection, _snapshot(ids["B"], "2026-11-18", 10.0, rising=True))
+    upsert_snapshot(connection, _snapshot(ids["C"], "2026-11-18", None))
+    _old_format_snapshot(connection, ids["D"], "2026-11-18", 64.0)
+    upsert_snapshot(connection, _snapshot(ids["E"], "2026-11-18", -100.0))
 
     rows = query_trends(connection, since="2026-11-17", topic=None, status=None, limit=10)
 
     assert [(row.keyword, row.collected_on) for row in rows] == [
-        ("A", "2026-11-18"),
         ("B", "2026-11-18"),
+        ("A", "2026-11-18"),
         ("C", "2026-11-18"),
+        ("D", "2026-11-18"),
+        ("E", "2026-11-18"),
     ]
+
+
+def test_trends_break_equal_increases_news_first_then_by_monthly_volume(connection: sqlite3.Connection) -> None:
+    ids = {
+        name: save_keyword(connection, keyword=name, topic="ECONOMY", exclusion_reason=None, now=NOW)
+        for name in ("가계부채", "달러인덱스", "환율")
+    }
+    upsert_snapshot(connection, _snapshot(ids["가계부채"], "2026-11-18", None, volume=1_000, origin="NEWS"))
+    upsert_snapshot(connection, _snapshot(ids["달러인덱스"], "2026-11-18", None, volume=9_000))
+    upsert_snapshot(connection, _snapshot(ids["환율"], "2026-11-18", None, volume=90_000))
+
+    rows = query_trends(connection, since="2026-11-18", topic=None, status=None, limit=10)
+
+    assert [row.keyword for row in rows] == ["가계부채", "환율", "달러인덱스"]
 
 
 def test_trends_filter_topic_status_and_since(connection: sqlite3.Connection) -> None:

@@ -48,8 +48,6 @@ def _respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=(FIXTURES / "searchad-keywordstool.json").read_text(encoding="utf-8"))
     if path == "/search/v1/news":
         return httpx.Response(200, text=(FIXTURES / "search-news.json").read_text(encoding="utf-8"))
-    if path == "/search/v1/blog":
-        return httpx.Response(200, text=(FIXTURES / "search-blog.json").read_text(encoding="utf-8"))
     if path == "/search-trend/v1/search":
         recorded = json.loads((FIXTURES / "datalab-search.json").read_text(encoding="utf-8"))
         groups = json.loads(request.content)["keywordGroups"]

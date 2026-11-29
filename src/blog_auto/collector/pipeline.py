@@ -21,12 +21,12 @@ from blog_auto.collector.datalab import MAX_GROUPS_PER_REQUEST
 from blog_auto.collector.ecos import period_range
 from blog_auto.collector.http import Api, CollectorError
 from blog_auto.collector.naver_search import NewsItem
-from blog_auto.collector.scoring import doc_count_priority, exclusion_term, score, trend_multiple
+from blog_auto.collector.scoring import exclusion_term, is_rising, search_increase, trend_multiple
 from blog_auto.collector.searchad import MAX_HINTS_PER_REQUEST, KeywordStat, hint_form
 from blog_auto.config import CollectorConfig, EcosCycle, Topic, as_topic
 from blog_auto.db.connection import transaction
 from blog_auto.db.indicators import upsert_points
-from blog_auto.db.keywords import Snapshot, prune_day, save_keyword, upsert_snapshot
+from blog_auto.db.keywords import Snapshot, prune_day, same_day_datalab, save_keyword, upsert_snapshot
 from blog_auto.db.reviews import VERDICT_KEEP, VERDICT_REJECT, KeywordReviewRecord, latest_reviews, record_reviews
 from blog_auto.runlog import EventLog
 from blog_auto.text import compact
@@ -43,8 +43,6 @@ class KeywordStatsSource(Protocol):
 
 
 class SearchSource(Protocol):
-    def blog_total(self, query: str) -> int: ...
-
     def news(self, query: str, display: int) -> list[NewsItem]: ...
 
 
@@ -91,7 +89,8 @@ class Candidate:
     review: ReviewVerdict | None = None
     trend: float | None = None
     trend_daily: list[tuple[str, float]] = field(default_factory=list)
-    doc_count: int | None = None
+    increase: float | None = None
+    within_line: bool = False
 
     @property
     def keyword(self) -> str:
@@ -121,7 +120,7 @@ class TopicSummary:
     news_hits: int = 0
     candidates: int = 0
     excluded: int = 0
-    doc_counted: int = 0
+    rising: int = 0
     stored: int = 0
 
 
@@ -172,7 +171,7 @@ class Collector:
         self._now = now
         self._run_id = run_id
         self._summary = CollectSummary(topics={topic: TopicSummary() for topic in config.topics})
-        self._allowed: set[str] | None = None
+        self._allowed: set[str] = set()
         self._written: set[int] = set()
 
     def run(self) -> CollectSummary:
@@ -181,7 +180,7 @@ class Collector:
             candidate.exclusion = exclusion_term(candidate.keyword, self._config.exclude_terms)
         self._allowed = self._review(candidates)
         self._summary.trend_measured = self._measure_trends(candidates)
-        self._count_and_store(candidates)
+        self._store_lines(candidates)
         self._summary.pruned = self._prune_day()
         self._summary.indicators = self._collect_indicators()
         self._log.event("collect", "summary", **self._summary.as_dict())
@@ -239,19 +238,14 @@ class Collector:
             self._log.event("collect", "news_keywords_problems", problems=problems)
         return accepted
 
-    def _review(self, candidates: dict[str, Candidate]) -> set[str] | None:
+    def _review(self, candidates: dict[str, Candidate]) -> set[str]:
         summary = self._summary.review
-        pool: list[Candidate] = []
-        for topic in self._config.topics:
-            ranked = sorted(
-                (c for c in candidates.values() if c.topic == topic and c.exclusion is None and c.volume > 0),
-                key=lambda c: (-c.volume, c.keyword),
-            )
-            pool.extend(ranked[: self._config.review_top_n])
+        pool = [candidate for topic in self._config.topics for candidate in self._draw_line(candidates, topic)]
         summary.pool = len(pool)
+        in_pool = {c.keyword.upper() for c in pool}
         agent = self._sources.agent
         if agent is None or not pool:
-            return None
+            return in_pool
 
         since = iso(self._now() - timedelta(days=self._config.review_valid_days))
         criteria_hash = agent.review_criteria_hash()
@@ -274,7 +268,8 @@ class Collector:
                 review, session_id = agent.review_keywords(items, today=self._today)
             except AgentStepError as exc:
                 self._warn(f"AI 후보 검토 실패 — 제외 키워드만으로 진행: {exc}")
-                return None
+                self._apply_verdicts(pool)
+                return in_pool
             verdicts, problems = apply_review(items, review)
             summary.problems = problems
             if problems:
@@ -284,6 +279,11 @@ class Collector:
                 candidate.review = verdicts.get(candidate.keyword)
 
         summary.mode = REVIEW_AI
+        self._apply_verdicts(pool)
+        return {c.keyword.upper() for c in pool if c.review is None or c.review.keep}
+
+    def _apply_verdicts(self, pool: Sequence[Candidate]) -> None:
+        summary = self._summary.review
         for candidate in pool:
             if candidate.review is None:
                 continue
@@ -294,7 +294,17 @@ class Collector:
                     candidate.topic = candidate.review.topic
             else:
                 summary.rejected += 1
-        return {c.keyword.upper() for c in pool if c.review is None or c.review.keep}
+
+    def _draw_line(self, candidates: dict[str, Candidate], topic: Topic) -> list[Candidate]:
+        pool: list[Candidate] = []
+        ranked = sorted((c for c in candidates.values() if c.topic == topic and c.volume > 0), key=_news_first)
+        for candidate in ranked:
+            if len(pool) >= self._config.review_top_n:
+                break
+            candidate.within_line = True
+            if candidate.exclusion is None:
+                pool.append(candidate)
+        return pool
 
     def _save_reviews(self, verdicts: dict[str, ReviewVerdict], session_id: str, criteria_hash: str) -> None:
         now = iso(self._now())
@@ -317,17 +327,33 @@ class Collector:
     def _usable(self, candidate: Candidate) -> bool:
         if candidate.exclusion is not None or candidate.rejected_by_review or candidate.volume <= 0:
             return False
-        return self._allowed is None or candidate.keyword.upper() in self._allowed
+        return candidate.keyword.upper() in self._allowed
+
+    def _rising(self, candidate: Candidate) -> bool:
+        return self._usable(candidate) and is_rising(
+            reviewed=candidate.review is not None and candidate.review.keep,
+            increase=candidate.increase,
+            trend=candidate.trend,
+            increase_min=self._config.rising_increase_min,
+            growth_min=self._config.rising_growth_min,
+        )
 
     def _measure_trends(self, candidates: dict[str, Candidate]) -> int:
         config = self._config
         eligible = [c for c in candidates.values() if self._usable(c)]
-        chosen = sorted(eligible, key=lambda c: (c.origin != ORIGIN_NEWS, -c.volume, c.keyword))[: config.datalab_top_n]
-        chosen.sort(key=lambda c: (-c.volume, c.keyword))
         days = config.trend_recent_days + config.trend_base_days
+        earlier = same_day_datalab(self._connection, self._today.isoformat(), [c.keyword for c in eligible])
+        measured = 0
+        for candidate in eligible:
+            daily = earlier.get(candidate.keyword)
+            if daily is not None and len(daily) == days:
+                self._set_measurement(candidate, daily)
+                measured += 1
+        slots = max(config.datalab_top_n - measured, 0)
+        chosen = sorted((c for c in eligible if not c.trend_daily), key=_news_first)[:slots]
+        chosen.sort(key=lambda c: (-c.volume, c.keyword))
         end = self._today - timedelta(days=1)
         start = end - timedelta(days=days - 1 + DATALAB_EXTRA_DAYS)
-        measured = 0
         for batch in _chunks(chosen, MAX_GROUPS_PER_REQUEST):
             ratios = self._guard(
                 Api.DATALAB, partial(self._sources.datalab.daily_ratios, [c.keyword for c in batch], start, end)
@@ -341,43 +367,32 @@ class Collector:
                 series = ratios.get(candidate.keyword)
                 if series is None:
                     continue
-                daily = [series.get(day, 0.0) for day in window]
-                candidate.trend = trend_multiple(
-                    daily,
-                    recent_days=config.trend_recent_days,
-                    base_days=config.trend_base_days,
-                    cap=config.trend_multiple_cap,
-                )
-                candidate.trend_daily = [(day.isoformat(), value) for day, value in zip(window, daily, strict=True)]
+                self._set_measurement(candidate, [(day.isoformat(), series.get(day, 0.0)) for day in window])
                 measured += 1
         return measured
 
-    def _count_and_store(self, candidates: dict[str, Candidate]) -> None:
+    def _set_measurement(self, candidate: Candidate, daily: list[tuple[str, float]]) -> None:
+        config = self._config
+        values = [value for _, value in daily]
+        candidate.trend = trend_multiple(
+            values,
+            recent_days=config.trend_recent_days,
+            base_days=config.trend_base_days,
+            cap=config.trend_multiple_cap,
+        )
+        candidate.increase = search_increase(
+            values, volume=candidate.volume, recent_days=config.trend_recent_days, base_days=config.trend_base_days
+        )
+        candidate.trend_daily = daily
+
+    def _store_lines(self, candidates: dict[str, Candidate]) -> None:
         for topic in self._config.topics:
             summary = self._summary.topics[topic]
-            pool = sorted(
-                (c for c in candidates.values() if c.topic == topic and c.volume > 0),
-                key=lambda c: (-doc_count_priority(c.volume, c.trend), c.keyword),
-            )
-            summary.candidates = sum(1 for c in pool if self._usable(c))
-            selected: list[Candidate] = []
-            excluded: list[Candidate] = []
-            for candidate in pool:
-                if candidate.exclusion_reason() is not None:
-                    excluded.append(candidate)
-                    continue
-                if not self._usable(candidate):
-                    continue
-                if len(selected) >= self._config.doc_count_top_n:
-                    break
-                selected.append(candidate)
-            for candidate in selected:
-                candidate.doc_count = self._guard(
-                    Api.SEARCH, partial(self._sources.search.blog_total, candidate.keyword)
-                )
-            summary.excluded = len(excluded)
-            summary.doc_counted = sum(1 for c in selected if c.doc_count is not None)
-            summary.stored = self._store([*selected, *excluded])
+            rows = sorted((c for c in candidates.values() if c.topic == topic and c.within_line), key=_news_first)
+            summary.candidates = sum(1 for c in rows if self._usable(c))
+            summary.excluded = sum(1 for c in rows if c.exclusion_reason() is not None)
+            summary.rising = sum(1 for c in rows if self._rising(c))
+            summary.stored = self._store(rows)
 
     def _store(self, rows: Sequence[Candidate]) -> int:
         now = iso(self._now())
@@ -392,16 +407,6 @@ class Collector:
                     reassign_topic=candidate.review is not None and candidate.review.keep,
                 )
                 self._written.add(keyword_id)
-                candidate_score = (
-                    None
-                    if candidate.doc_count is None
-                    else score(
-                        candidate.volume,
-                        candidate.doc_count,
-                        candidate.trend,
-                        volume_per_doc_cap=self._config.volume_per_doc_cap,
-                    )
-                )
                 upsert_snapshot(
                     self._connection,
                     Snapshot(
@@ -411,13 +416,12 @@ class Collector:
                         monthly_pc=candidate.stat.monthly_pc,
                         monthly_mobile=candidate.stat.monthly_mobile,
                         comp_idx=candidate.stat.comp_idx,
-                        doc_count=candidate.doc_count,
                         trend_multiple=candidate.trend,
-                        score=candidate_score,
+                        search_increase=candidate.increase,
+                        rising=self._rising(candidate),
                         raw={
                             "searchad": candidate.stat.raw,
                             "datalab_daily": candidate.trend_daily or None,
-                            "blog_total": candidate.doc_count,
                             "review": None if candidate.review is None else asdict(candidate.review),
                         },
                     ),
@@ -479,6 +483,10 @@ class Collector:
     def _warn(self, message: str) -> None:
         self._summary.warnings.append(message)
         self._log.event("collect", "warning", message=message)
+
+
+def _news_first(candidate: Candidate) -> tuple[bool, int, str]:
+    return candidate.origin != ORIGIN_NEWS, -candidate.volume, candidate.keyword
 
 
 def _add(candidates: dict[str, Candidate], stat: KeywordStat, topic: Topic, origin: str) -> None:

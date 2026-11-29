@@ -10,7 +10,13 @@ from blog_auto.config import Topic
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.models import RejectedCandidate, SelectedTopic, SelectRejectReason, SelectResult
-from blog_auto.writer.select import SELECT_REJECT_REASONS, Candidate, accept_selection, candidate_pool
+from blog_auto.writer.select import (
+    SELECT_REJECT_REASONS,
+    Candidate,
+    accept_selection,
+    candidate_pool,
+    select_variables,
+)
 
 NOW = "2026-11-18T00:10:00+09:00"
 TODAY = date(2026, 11, 18)
@@ -23,17 +29,17 @@ def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     opened.close()
 
 
-def _add(connection: sqlite3.Connection, keyword: str, topic: str, score: float, day: str = "2026-11-18") -> int:
+def _add(connection: sqlite3.Connection, keyword: str, topic: str, increase: float, day: str = "2026-11-18") -> int:
     keyword_id = save_keyword(connection, keyword=keyword, topic=topic, exclusion_reason=None, now=NOW)
     upsert_snapshot(
         connection,
-        Snapshot(keyword_id, day, "SEED", 100, 200, "높음", 10, 1.24, score, {}),
+        Snapshot(keyword_id, day, "SEED", 100, 200, "높음", 1.24, increase, False, {}),
     )
     return keyword_id
 
 
 def test_pool_takes_top_per_topic_not_global_top(connection: sqlite3.Connection) -> None:
-    for keyword, topic, score in [
+    for keyword, topic, increase in [
         ("엔화환율", "ECONOMY", 90),
         ("환율계산기", "ECONOMY", 80),
         ("바트환율", "ECONOMY", 70),
@@ -41,7 +47,7 @@ def test_pool_takes_top_per_topic_not_global_top(connection: sqlite3.Connection)
         ("퇴직금계산기", "POLICY", 4),
         ("적금계산기", "FINANCE", 3),
     ]:
-        _add(connection, keyword, topic, score)
+        _add(connection, keyword, topic, increase)
 
     pool = candidate_pool(connection, topics=("policy", "economy", "finance"), per_topic=2, today=TODAY, days=7)
 
@@ -64,11 +70,20 @@ def test_pool_ignores_collections_older_than_the_window(connection: sqlite3.Conn
     assert [c.keyword for c in pool] == ["근로장려금"]
 
 
+def test_candidates_for_the_ai_show_a_tiny_decline_as_zero_not_minus_zero() -> None:
+    candidate = Candidate("c1", 1, "근로장려금", "policy", 100, 0.997, -0.3, False)
+
+    variables = select_variables([candidate], count=1, today=TODAY, recent=[], topic_policy="정책", fixed_format=None)
+
+    assert '"growth": "+0%"' in variables["candidates_json"]
+    assert '"search_increase": 0' in variables["candidates_json"]
+
+
 CANDIDATES = [
-    Candidate("c1", 1, "엔화환율", "economy", 1, 1, 1.0, 9.0),
-    Candidate("c2", 2, "환율", "economy", 1, 1, 1.0, 8.0),
-    Candidate("c3", 3, "주휴수당계산기", "policy", 1, 1, 1.0, 7.0),
-    Candidate("c4", 4, "적금계산기", "finance", 1, 1, 1.0, 6.0),
+    Candidate("c1", 1, "엔화환율", "economy", 1, 1.0, 9.0, False),
+    Candidate("c2", 2, "환율", "economy", 1, 1.0, 8.0, False),
+    Candidate("c3", 3, "주휴수당계산기", "policy", 1, 1.0, 7.0, False),
+    Candidate("c4", 4, "적금계산기", "finance", 1, 1.0, 6.0, False),
 ]
 
 

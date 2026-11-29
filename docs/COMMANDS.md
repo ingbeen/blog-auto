@@ -10,6 +10,7 @@
 ```bash
 uv run blog run               # 글 → 댓글 (글이 편수만큼 임시저장됐을 때만 댓글) — 편수는 [run] daily_drafts, 댓글 수는 [comment] daily_limit
 uv run blog post              # 글만 — 수집 → 선정 → 작성 → 임시저장 → 텔레그램 요약 (daily_drafts 가 0 이면 --count 1)
+uv run blog write --pick 1    # 같은 날 한 편 더 — 수집 없이 쌓인 후보에서 (blog post 를 다시 돌리면 그날 수집 결과를 통째로 바꾼다)
 uv run blog comment           # 댓글만 — 목록의 이웃 글에 댓글 · 공감
 ```
 

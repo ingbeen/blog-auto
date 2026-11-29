@@ -122,17 +122,17 @@ max_turns = 3
 # ---------------------------------------------------------------- 수집
 [collector]
 topics = ["policy", "economy", "finance", "realestate"]
-volume_per_doc_cap = 5.0                        # 점수식의 「월간 검색수 / 블로그 문서 수」 상한
 datalab_top_n = 100                             # 검색량 증가율을 잴 후보 수 (요청 1회에 5개)
-doc_count_top_n = 60                            # 주제마다 블로그 문서 수를 조회할 후보 수 (검색 호출 = 이 값 × 주제 수)
 news_display = 100                              # 뉴스 질의당 받을 기사 수 (1 ~ 100, 호출 1회)
 news_phrase_pool = 40                           # 주제마다 AI 에 보여 줄 뉴스 키워드 후보 수 (kiwi 빈도순)
 news_phrase_top_n = 20                          # 주제마다 AI 가 고를 뉴스 키워드 수 — 고른 것만 검색광고로 월간 검색수 확인
-review_top_n = 200                              # 주제마다 AI 검토에 보낼 후보 수 (제외 키워드 1차 거름 뒤 월간 검색수 순)
+review_top_n = 200                              # 주제마다 검토 선 안의 후보 수 — 제외 키워드에 걸린 것은 세지 않는다
 review_valid_days = 30                          # AI 검토 판정을 다시 묻지 않고 쓰는 일수
 trend_recent_days = 7                           # 검색량 증가율 = 최근 이 일수 평균 / 그 앞 trend_base_days 일 평균
 trend_base_days = 21
 trend_multiple_cap = 5.0                        # 검색량 증가율 상한 (배) — 앞 기간이 0 인데 최근에 생긴 키워드도 이 값 (1 이상)
+rising_increase_min = 1000                      # 뜨는 후보 — 늘어난 검색수 하한 (검색 수)
+rising_growth_min = 0.10                        # 뜨는 후보 — 검색량 증가율 하한, 비율 (0.10 = 10%)
 request_timeout_seconds = 30                    # API 요청 하나의 시간 제한
 exclude_terms = [                             # 제외 키워드 — 걸리면 EXCLUDED (AI 검토 전 1차 거름)
     "정당", "의원", "후보", "선거", "탄핵", "여당", "야당",
@@ -154,7 +154,7 @@ finance = ["예금 금리"]
 realestate = ["청약 제도", "부동산 대책"]
 
 [collector.limits]                              # 코드가 세는 호출 상한 (KST 날짜 · 달) — 콘솔 한도보다 낮게
-search_per_day = 800                            # 네이버 검색 블로그 + 뉴스 합산
+search_per_day = 800                            # 네이버 검색 (뉴스)
 search_per_month = 18000
 datalab_per_day = 25
 datalab_per_month = 900

@@ -72,20 +72,20 @@ class Snapshot:
     monthly_pc: int | None
     monthly_mobile: int | None
     comp_idx: str | None
-    doc_count: int | None
     trend_multiple: float | None
-    score: float | None
+    search_increase: float | None
+    rising: bool
     raw: Mapping[str, Any]
 
 
 def upsert_snapshot(connection: sqlite3.Connection, snapshot: Snapshot) -> None:
     connection.execute(
         "INSERT INTO keyword_snapshots (KEYWORD_ID, COLLECTED_ON, ORIGIN, MONTHLY_PC, MONTHLY_MOBILE, COMP_IDX,"
-        " DOC_COUNT, TREND_MULTIPLE, SCORE, RAW_JSON) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " TREND_MULTIPLE, SEARCH_INCREASE, RISING, RAW_JSON) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT (KEYWORD_ID, COLLECTED_ON) DO UPDATE SET ORIGIN = excluded.ORIGIN,"
         " MONTHLY_PC = excluded.MONTHLY_PC, MONTHLY_MOBILE = excluded.MONTHLY_MOBILE, COMP_IDX = excluded.COMP_IDX,"
-        " DOC_COUNT = excluded.DOC_COUNT, TREND_MULTIPLE = excluded.TREND_MULTIPLE, SCORE = excluded.SCORE,"
-        " RAW_JSON = excluded.RAW_JSON",
+        " DOC_COUNT = NULL, TREND_MULTIPLE = excluded.TREND_MULTIPLE, SCORE = NULL,"
+        " SEARCH_INCREASE = excluded.SEARCH_INCREASE, RISING = excluded.RISING, RAW_JSON = excluded.RAW_JSON",
         (
             snapshot.keyword_id,
             snapshot.collected_on,
@@ -93,12 +93,31 @@ def upsert_snapshot(connection: sqlite3.Connection, snapshot: Snapshot) -> None:
             snapshot.monthly_pc,
             snapshot.monthly_mobile,
             snapshot.comp_idx,
-            snapshot.doc_count,
             snapshot.trend_multiple,
-            snapshot.score,
+            snapshot.search_increase,
+            int(snapshot.rising),
             json.dumps(snapshot.raw, ensure_ascii=False, default=str),
         ),
     )
+
+
+def same_day_datalab(
+    connection: sqlite3.Connection, collected_on: str, keywords: Collection[str]
+) -> dict[str, list[tuple[str, float]]]:
+    wanted = set(keywords)
+    found: dict[str, list[tuple[str, float]]] = {}
+    rows = connection.execute(
+        "SELECT k.KEYWORD, s.RAW_JSON FROM keyword_snapshots s JOIN keywords k ON k.ID = s.KEYWORD_ID"
+        " WHERE s.COLLECTED_ON = ?",
+        (collected_on,),
+    )
+    for row in rows:
+        if row["KEYWORD"] not in wanted:
+            continue
+        daily = json.loads(row["RAW_JSON"]).get("datalab_daily")
+        if daily:
+            found[row["KEYWORD"]] = [(str(day), float(value)) for day, value in daily]
+    return found
 
 
 def prune_day(connection: sqlite3.Connection, collected_on: str, keep_keyword_ids: Collection[int]) -> int:
@@ -124,9 +143,9 @@ class TrendRow:
     monthly_pc: int | None
     monthly_mobile: int | None
     comp_idx: str | None
-    doc_count: int | None
     trend_multiple: float | None
-    score: float | None
+    search_increase: float | None
+    rising: bool | None
 
 
 def query_trends(
@@ -145,13 +164,14 @@ def query_trends(
             FROM keyword_snapshots WHERE COLLECTED_ON >= :since GROUP BY KEYWORD_ID
         )
         SELECT k.ID, k.KEYWORD, k.TOPIC, k.STATUS, k.STATUS_REASON, s.COLLECTED_ON, s.ORIGIN, s.MONTHLY_PC,
-               s.MONTHLY_MOBILE, s.COMP_IDX, s.DOC_COUNT, s.TREND_MULTIPLE, s.SCORE
+               s.MONTHLY_MOBILE, s.COMP_IDX, s.TREND_MULTIPLE, s.SEARCH_INCREASE, s.RISING
         FROM latest
         JOIN keyword_snapshots s ON s.KEYWORD_ID = latest.KEYWORD_ID AND s.COLLECTED_ON = latest.COLLECTED_ON
         JOIN keywords k ON k.ID = s.KEYWORD_ID
         WHERE (:topic IS NULL OR k.TOPIC = :topic) AND (:status IS NULL OR k.STATUS = :status)
           AND (:keyword IS NULL OR k.KEYWORD = :keyword)
-        ORDER BY s.SCORE IS NULL, s.SCORE DESC, k.KEYWORD
+        ORDER BY COALESCE(s.RISING, 0) DESC, COALESCE(s.SEARCH_INCREASE, 0) DESC, s.ORIGIN <> 'NEWS',
+                 COALESCE(s.MONTHLY_PC, 0) + COALESCE(s.MONTHLY_MOBILE, 0) DESC, k.KEYWORD
         LIMIT :limit
         """,
         {"since": since, "topic": topic, "status": status, "limit": limit, "keyword": keyword},
@@ -168,9 +188,9 @@ def query_trends(
             monthly_pc=row["MONTHLY_PC"],
             monthly_mobile=row["MONTHLY_MOBILE"],
             comp_idx=row["COMP_IDX"],
-            doc_count=row["DOC_COUNT"],
             trend_multiple=row["TREND_MULTIPLE"],
-            score=row["SCORE"],
+            search_increase=row["SEARCH_INCREASE"],
+            rising=None if row["RISING"] is None else bool(row["RISING"]),
         )
         for row in rows
     ]

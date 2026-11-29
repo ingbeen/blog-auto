@@ -121,9 +121,9 @@ def db_settings(write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.M
             monthly_pc=None,
             monthly_mobile=21200,
             comp_idx="높음",
-            doc_count=1000,
             trend_multiple=1.5,
-            score=12.3,
+            search_increase=2345.6,
+            rising=True,
             raw={},
         ),
     )
@@ -136,7 +136,9 @@ def test_trends_json_lists_latest_candidates(db_settings: Settings) -> None:
 
     rows = json.loads(result.output)
     assert result.exit_code == 0
-    assert [(row["keyword"], row["monthly_pc"], row["score"]) for row in rows] == [("연말정산", None, 12.3)]
+    assert [(row["keyword"], row["monthly_pc"], row["search_increase"], row["rising"]) for row in rows] == [
+        ("연말정산", None, 2345.6, True)
+    ]
 
 
 def test_trends_table_shows_null_monthly_searches_as_under_ten(db_settings: Settings) -> None:
@@ -145,6 +147,23 @@ def test_trends_table_shows_null_monthly_searches_as_under_ten(db_settings: Sett
     assert result.exit_code == 0
     assert "< 10" in result.output
     assert "연말정산" in result.output
+    assert "+2,346" in result.output
+
+
+def test_trends_table_shows_tiny_decreases_as_zero_not_minus_zero(db_settings: Settings) -> None:
+    connection = connect(db_settings.paths.db_file)
+    keyword_id = save_keyword(
+        connection, keyword="근로장려금", topic="POLICY", exclusion_reason=None, now=NOW.isoformat()
+    )
+    upsert_snapshot(connection, Snapshot(keyword_id, "2026-11-18", "SEED", 10, 10, None, 0.997, -0.3, False, {}))
+    connection.close()
+
+    result = runner.invoke(cli.app, ["trends", "--json"])
+    table = runner.invoke(cli.app, ["trends"], env={"COLUMNS": "200"})
+
+    assert [row["search_increase"] for row in json.loads(result.output) if row["keyword"] == "근로장려금"] == [-0.3]
+    assert ("-0 " in table.output, "+0 " in table.output) == (False, True)
+    assert ("-0%" in table.output, "+0%" in table.output) == (False, True)
 
 
 @pytest.mark.parametrize("args", [["trends", "--topic", "sports"], ["trends", "--status", "DONE"]])
