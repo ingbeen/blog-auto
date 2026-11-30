@@ -2,11 +2,12 @@ from typing import Any
 
 import pytest
 
-from blog_auto.config import Topic
+from blog_auto.config import REPO_ROOT, Topic, load_settings
 from blog_auto.gates.research import check_research
 from blog_auto.models import Fact, Research, Source
 
 DOMAINS = (".go.kr", "korea.kr")
+FORMATS = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env").formats
 
 
 def _source(source_id: str, host: str) -> Source:
@@ -36,7 +37,9 @@ def _research(**fields: Any) -> Research:
 
 
 def _check(research: Research, fmt: Topic = "policy") -> list[str]:
-    return check_research(research, fmt=fmt, min_queries=3, min_sources=3, min_official=1, official_domains=DOMAINS)
+    return check_research(
+        research, fmt_config=FORMATS[fmt], min_queries=3, min_sources=3, min_official=1, official_domains=DOMAINS
+    )
 
 
 def test_research_meeting_every_minimum_exactly_passes() -> None:

@@ -322,7 +322,13 @@ def _select(
     prompt = render_prompt(
         "select.md",
         **select_variables(
-            candidates, count=count, today=today, recent=recent, topic_policy=policy, fixed_format=request.fmt
+            candidates,
+            count=count,
+            today=today,
+            recent=recent,
+            topic_policy=policy,
+            formats=settings.formats,
+            fixed_format=request.fmt,
         ),
     )
     result, session_id = call_with_retry(

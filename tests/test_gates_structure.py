@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from blog_auto.config import Topic
+from blog_auto.config import REPO_ROOT, Topic, load_settings
 from blog_auto.gates.structure import body_length, check_editor_shape, check_structure, order_problems
 from blog_auto.models import (
     Block,
@@ -47,6 +47,7 @@ def _image(kind: str = "illustration", spec: str = "신청 절차 3단계") -> I
 DIVIDER = DividerBlock(type="divider")
 LIST = ListBlock(type="list", items=["하나", "둘"], ordered=True, source_ids=[])
 DISCLAIMER = DisclaimerBlock(type="disclaimer", text="투자를 권유하지 않습니다.")
+FORMATS = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env").formats
 
 
 def _draft(blocks: list[Block], thumbnail: tuple[str, ...] = ("근로장려금", "5월에 신청")) -> PostDraft:
@@ -66,7 +67,7 @@ def _check(draft: PostDraft, fmt: Topic = "policy", **overrides: Any) -> list[st
         "table_columns_max": 3,
     }
     options.update(overrides)
-    return check_structure(draft, fmt=fmt, **options)
+    return check_structure(draft, fmt=fmt, fmt_config=FORMATS[fmt], **options)
 
 
 def test_tested_editor_shapes_pass() -> None:

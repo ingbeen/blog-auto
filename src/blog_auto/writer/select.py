@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from typing import Any, get_args
 
-from blog_auto.config import Topic, as_topic
+from blog_auto.config import FormatConfig, Topic, as_topic
 from blog_auto.db.keywords import STATUS_NEW, TrendRow, find_keyword_id, query_trends
 from blog_auto.db.posts import RecentPost
 from blog_auto.models import SelectResult
@@ -18,13 +18,6 @@ SELECT_REJECT_REASONS: Mapping[str, str] = {
     "recent_duplicate": "최근 내 글과 같은 제도 · 지표 · 검색 의도",
     "similar_to_selected": "이번에 고른 다른 후보와 같은 지표 · 비슷한 키워드",
     "hard_to_verify": "공식 출처로 확인하기 어려움",
-}
-FORMAT_DESCRIPTIONS: Mapping[Topic, str] = {
-    "policy": "정책 · 지원 제도 — 신청 · 자격 · 기한이 핵심",
-    "economy": "경제 지표 · 발표 해설 — 숫자 발표와 그 뜻이 핵심",
-    "finance": "재테크 제도 · 상품 유형 — 고르고 비교하는 기준이 핵심 (고지문 필수)",
-    "realestate": "부동산 · 주거 제도 — 집 · 땅의 세금 · 대출 · 청약 · 주거 지원 · 공급 대책, 대상 · 금액 · 일정이 핵심"
-    " (고지문 필수)",
 }
 TOPICS: tuple[Topic, ...] = get_args(Topic)
 
@@ -75,6 +68,7 @@ def select_variables(
     today: date,
     recent: Sequence[RecentPost],
     topic_policy: str,
+    formats: Mapping[Topic, FormatConfig],
     fixed_format: Topic | None,
 ) -> dict[str, Any]:
     return {
@@ -94,7 +88,7 @@ def select_variables(
             ]
         ),
         "topic_policy": topic_policy,
-        "formats": "\n".join(f"- {topic}: {FORMAT_DESCRIPTIONS[topic]}" for topic in TOPICS),
+        "formats": "\n".join(f"- {topic}: {formats[topic].description}" for topic in TOPICS),
         "format_rule": ""
         if fixed_format is None
         else f"형식은 `{fixed_format}` 로 정해져 있다 — 모든 선택에 이 형식을 쓴다",

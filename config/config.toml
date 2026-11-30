@@ -23,6 +23,30 @@ economy = 8
 finance = 8
 realestate = 8
 
+[formats.policy]                                # 형식마다 검사 · 선정이 쓰는 속성
+name = "정책"                                   # 검사 사유에 쓰는 형식 이름
+description = "정책 · 지원 제도 — 신청 · 자격 · 기한이 핵심"   # 선정에 주는 한 줄 설명
+official_source = true                          # 리서치에 공식 출처가 [gates] min_official 개 이상 있어야 한다
+disclaimer = false                              # 마지막 블록이 고지문이어야 한다
+
+[formats.economy]
+name = "경제"
+description = "경제 지표 · 발표 해설 — 숫자 발표와 그 뜻이 핵심"
+official_source = false
+disclaimer = false
+
+[formats.finance]
+name = "재테크"
+description = "재테크 제도 · 상품 유형 — 고르고 비교하는 기준이 핵심 (고지문 필수)"
+official_source = false
+disclaimer = true
+
+[formats.realestate]
+name = "부동산"
+description = "부동산 · 주거 제도 — 집 · 땅의 세금 · 대출 · 청약 · 주거 지원 · 공급 대책, 대상 · 금액 · 일정이 핵심 (고지문 필수)"
+official_source = true
+disclaimer = true
+
 [run]
 daily_posts = 0                                 # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
 schedule_time = "00:30"                         # launchd 실행 시각 (KST). 바꾼 뒤 `blog schedule install`

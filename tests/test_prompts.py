@@ -70,6 +70,7 @@ def _builders() -> dict[str, dict[str, Any]]:
             today=TODAY,
             recent=[],
             topic_policy="정책",
+            formats=settings.formats,
             fixed_format=None,
         ),
         "research.md": research_variables(
@@ -156,7 +157,14 @@ def test_every_format_has_a_format_document_in_the_default_pack(fmt: Topic) -> N
 
 def test_select_format_rule_appears_only_when_fixed() -> None:
     candidate = [Candidate("c1", None, "청년도약계좌", None, None, None, None, False)]
-    common: dict[str, Any] = {"count": 1, "today": TODAY, "recent": [], "topic_policy": "정책"}
+    settings = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env")
+    common: dict[str, Any] = {
+        "count": 1,
+        "today": TODAY,
+        "recent": [],
+        "topic_policy": "정책",
+        "formats": settings.formats,
+    }
 
     fixed = render_prompt("select.md", **select_variables(candidate, fixed_format="finance", **common))
     free = render_prompt("select.md", **select_variables(candidate, fixed_format=None, **common))

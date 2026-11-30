@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from blog_auto.config import Topic
+from blog_auto.config import FormatConfig, Topic
 from blog_auto.gates.banned import Rule, check_banned
 from blog_auto.gates.keyword import check_keyword
 from blog_auto.gates.location import block_location
@@ -60,6 +60,7 @@ def mechanical_failures(
     keyword: str,
     research: Research,
     fmt: Topic,
+    fmt_config: FormatConfig,
     allowed: frozenset[Decimal],
     rules: tuple[Rule, ...],
     limits: DraftLimits,
@@ -73,6 +74,7 @@ def mechanical_failures(
     reasons = check_structure(
         draft,
         fmt=fmt,
+        fmt_config=fmt_config,
         illustration_max=limits.illustration_max,
         chart_series=chart_series,
         sticker_emotions=sticker_emotions,

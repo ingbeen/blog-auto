@@ -6,7 +6,7 @@ from typing import Any, get_args
 
 import pytest
 
-from blog_auto.config import Topic
+from blog_auto.config import REPO_ROOT, Topic, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.models import RejectedCandidate, SelectedTopic, SelectRejectReason, SelectResult
@@ -20,6 +20,7 @@ from blog_auto.writer.select import (
 
 NOW = "2026-11-18T00:10:00+09:00"
 TODAY = date(2026, 11, 18)
+FORMATS = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env").formats
 
 
 @pytest.fixture
@@ -73,7 +74,9 @@ def test_pool_ignores_collections_older_than_the_window(connection: sqlite3.Conn
 def test_candidates_for_the_ai_show_a_tiny_decline_as_zero_not_minus_zero() -> None:
     candidate = Candidate("c1", 1, "근로장려금", "policy", 100, 0.997, -0.3, False)
 
-    variables = select_variables([candidate], count=1, today=TODAY, recent=[], topic_policy="정책", fixed_format=None)
+    variables = select_variables(
+        [candidate], count=1, today=TODAY, recent=[], topic_policy="정책", formats=FORMATS, fixed_format=None
+    )
 
     assert '"growth": "+0%"' in variables["candidates_json"]
     assert '"search_increase": 0' in variables["candidates_json"]

@@ -3,18 +3,16 @@ import tomllib
 from collections.abc import Callable
 from datetime import time
 from pathlib import Path
-from typing import get_args
 
 import pytest
 
 from blog_auto.config import (
     DEFAULT_CONFIG_FILE,
-    FORMAT_NAMES,
     LOCAL_CONFIG_NAME,
     LOCAL_KEYS,
     REPO_ROOT,
     ConfigError,
-    Topic,
+    Settings,
     as_topic,
     load_settings,
 )
@@ -22,6 +20,12 @@ from blog_auto.config import (
 WriteConfig = Callable[[dict[str, str]], Path]
 LOCAL_VALUES = '[blog]\nblog_id = "my_blog"\n\n[agent]\naccounts = ["main", "sub1"]\n'
 WITHOUT_LOCAL_KEYS = {'blog_id = ""': "", "accounts = []": ""}
+FINANCE_FORMAT_TABLE = """[formats.finance]
+name = "재테크"
+description = "재테크 제도 · 상품 유형 — 고르고 비교하는 기준이 핵심 (고지문 필수)"
+official_source = false
+disclaimer = true
+"""
 
 
 def test_tracked_config_loads_with_a_local_file(tmp_path: Path) -> None:
@@ -33,8 +37,36 @@ def test_tracked_config_loads_with_a_local_file(tmp_path: Path) -> None:
     assert set(settings.blog.categories) == {"policy", "economy", "finance", "realestate"}
 
 
-def test_every_format_has_a_korean_name() -> None:
-    assert set(FORMAT_NAMES) == set(get_args(Topic))
+def _load_tracked_config(tmp_path: Path) -> Settings:
+    config_file = Path(shutil.copy(DEFAULT_CONFIG_FILE, tmp_path / "config.toml"))
+    (tmp_path / LOCAL_CONFIG_NAME).write_text(LOCAL_VALUES, encoding="utf-8")
+    return load_settings(config_file, tmp_path / ".env")
+
+
+def test_tracked_config_keeps_the_disclaimer_on_finance_and_realestate(tmp_path: Path) -> None:
+    settings = _load_tracked_config(tmp_path)
+
+    assert {topic for topic, fmt in settings.formats.items() if fmt.disclaimer} >= {"finance", "realestate"}
+
+
+def test_tracked_config_keeps_official_sources_on_policy_and_realestate(tmp_path: Path) -> None:
+    settings = _load_tracked_config(tmp_path)
+
+    assert {topic for topic, fmt in settings.formats.items() if fmt.official_source} >= {"policy", "realestate"}
+
+
+def test_every_format_needs_a_format_table(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({FINANCE_FORMAT_TABLE: ""})
+
+    with pytest.raises(ConfigError, match=r"- formats: .*finance"):
+        load_settings(config_file, tmp_path / ".env")
+
+
+def test_format_table_keys_are_the_formats(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({"[formats.finance]": "[formats.stocks]"})
+
+    with pytest.raises(ConfigError, match=r"formats\.stocks"):
+        load_settings(config_file, tmp_path / ".env")
 
 
 def test_tracked_config_leaves_blog_and_account_values_to_the_local_file() -> None:

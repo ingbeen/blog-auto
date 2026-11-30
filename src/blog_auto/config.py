@@ -1,6 +1,5 @@
 import re
 import tomllib
-from collections.abc import Mapping
 from datetime import time
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, get_args
@@ -31,7 +30,6 @@ LOCAL_KEYS: dict[str, frozenset[str]] = {"blog": frozenset({"blog_id"}), "agent"
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
 Topic = Literal["policy", "economy", "finance", "realestate"]
-FORMAT_NAMES: Mapping[Topic, str] = {"policy": "정책", "economy": "경제", "finance": "재테크", "realestate": "부동산"}
 ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 PALETTE_COLORS_MIN = 5
 TITLE_CARD_TEXT_COLOR = "#FFFFFF"
@@ -91,6 +89,13 @@ class BlogConfig(_Section):
         if missing:
             raise ValueError(f"값이 없는 형식: {', '.join(missing)} — [blog.{info.field_name}] 에 적으세요")
         return value
+
+
+class FormatConfig(_Section):
+    name: NonEmptyStr
+    description: NonEmptyStr
+    official_source: bool
+    disclaimer: bool
 
 
 class RunConfig(_Section):
@@ -438,6 +443,7 @@ class Settings(BaseSettings):
 
     paths: PathsConfig
     blog: BlogConfig
+    formats: dict[Topic, FormatConfig]
     run: RunConfig
     agent: AgentConfig
     collector: CollectorConfig
@@ -469,6 +475,18 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         return (init_settings, dotenv_settings)
+
+    @field_validator("formats")
+    @classmethod
+    def _require_every_format(cls, value: dict[Topic, FormatConfig]) -> dict[Topic, FormatConfig]:
+        missing = [topic for topic in get_args(Topic) if topic not in value]
+        if missing:
+            raise ValueError(
+                f"속성 표가 없는 형식: {', '.join(missing)} — "
+                + " · ".join(f"[formats.{topic}]" for topic in missing)
+                + " 표를 적으세요"
+            )
+        return value
 
     def secret_values(self) -> tuple[str, ...]:
         values = (getattr(self, name) for name in type(self).model_fields)

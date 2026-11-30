@@ -208,7 +208,7 @@ class _PostFlow:
             cleaned, dropped = drop_dead_sources(research, checks)
             problems = check_research(
                 cleaned,
-                fmt=self._pick.format,
+                fmt_config=settings.formats[self._pick.format],
                 min_queries=settings.gates.min_queries,
                 min_sources=settings.gates.min_sources,
                 min_official=settings.gates.min_official,
@@ -360,6 +360,7 @@ class _PostFlow:
             keyword=pick.candidate.keyword,
             research=research,
             fmt=pick.format,
+            fmt_config=settings.formats[pick.format],
             allowed=allowed,
             rules=run.rules,
             limits=DraftLimits(

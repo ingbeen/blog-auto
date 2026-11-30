@@ -1,6 +1,6 @@
 from collections.abc import Collection, Sequence
 
-from blog_auto.config import FORMAT_NAMES, Topic
+from blog_auto.config import FormatConfig, Topic
 from blog_auto.models import (
     Block,
     DisclaimerBlock,
@@ -17,7 +17,6 @@ from blog_auto.models import (
 from blog_auto.text import one_line
 
 THUMBNAIL_LINE_COUNT = 2
-DISCLAIMER_FORMATS: frozenset[Topic] = frozenset({"finance", "realestate"})
 
 
 def body_length(draft: PostDraft) -> int:
@@ -33,6 +32,7 @@ def check_structure(
     draft: PostDraft,
     *,
     fmt: Topic,
+    fmt_config: FormatConfig,
     illustration_max: int,
     chart_series: Collection[str],
     sticker_emotions: Collection[str],
@@ -50,8 +50,8 @@ def check_structure(
                 f"블록 {index}(table): 표가 {len(block.headers)}열입니다 — 모바일에서 가로로 밀립니다. "
                 f"{table_columns_max}열 이하로 나누거나 목록으로 바꾸세요"
             )
-    if fmt in DISCLAIMER_FORMATS and not (draft.blocks and isinstance(draft.blocks[-1], DisclaimerBlock)):
-        reasons.append(f"{FORMAT_NAMES[fmt]}({fmt}) 글은 마지막 블록이 고지문(disclaimer)이어야 합니다")
+    if fmt_config.disclaimer and not (draft.blocks and isinstance(draft.blocks[-1], DisclaimerBlock)):
+        reasons.append(f"{fmt_config.name}({fmt}) 글은 마지막 블록이 고지문(disclaimer)이어야 합니다")
     illustrations = sum(isinstance(block, ImageBlock) and block.kind == "illustration" for block in draft.blocks)
     if illustrations > illustration_max:
         reasons.append(f"일러스트가 {illustrations}개입니다 — 최대 {illustration_max}개")
