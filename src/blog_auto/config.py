@@ -130,6 +130,7 @@ class AgentStepsConfig(_Section):
     news_keywords: StepConfig
     keyword_review: StepConfig
     comment: StepConfig
+    season_schedule: StepConfig
 
 
 class AgentConfig(_Section):
@@ -224,6 +225,22 @@ class CollectorConfig(_Section):
         if duplicates:
             raise ValueError(f"id 가 겹칩니다: {', '.join(duplicates)}")
         return value
+
+
+class SeasonConfig(_Section):
+    horizon_days: PositiveInt
+    publish_lead_days_max: PositiveInt
+    publish_lead_days_min: NonNegativeInt
+    news_display: SearchDisplay
+    news_queries: tuple[NonEmptyStr, ...]
+    news_month_words: tuple[NonEmptyStr, ...]
+
+    @model_validator(mode="after")
+    def _check_lead_range(self) -> Self:
+        _require_not_greater(
+            self.publish_lead_days_min, self.publish_lead_days_max, "publish_lead_days_min", "publish_lead_days_max"
+        )
+        return self
 
 
 class WriterConfig(_Section):
@@ -447,6 +464,7 @@ class Settings(BaseSettings):
     run: RunConfig
     agent: AgentConfig
     collector: CollectorConfig
+    season: SeasonConfig
     writer: WriterConfig
     gates: GatesConfig
     style: StyleConfig
@@ -462,6 +480,7 @@ class Settings(BaseSettings):
     naver_ad_api_key: SecretStr | None = None
     naver_ad_secret_key: SecretStr | None = None
     ecos_api_key: SecretStr | None = None
+    data_go_kr_service_key: SecretStr | None = None
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: SecretStr | None = None
 

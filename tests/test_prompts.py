@@ -10,6 +10,7 @@ from blog_auto.commenter.drafting import PostText, comment_variables
 from blog_auto.config import REPO_ROOT, Topic, WriterConfig, load_settings
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.models import Fact, ParagraphBlock, PostDraft, Research
+from blog_auto.season.schedules import NewsInput, schedule_variables
 from blog_auto.writer.assemble import illustration_variables
 from blog_auto.writer.drafting import ChartSeriesInfo, Style, write_variables
 from blog_auto.writer.research import research_variables
@@ -137,11 +138,15 @@ def _builders() -> dict[str, dict[str, Any]]:
             banned="- 금지",
             retry_feedback=["길이 30자"],
         ),
+        "season_schedule.md": schedule_variables(
+            [NewsInput("n1", "정가네 1월 13일 개봉", "", "p")], today=TODAY, last_day=date(2026, 12, 31)
+        ),
     }
 
 
 @pytest.mark.parametrize(
-    "name", ["select.md", "research.md", "write.md", "factcheck.md", "illustration.md", "comment.md"]
+    "name",
+    ["select.md", "research.md", "write.md", "factcheck.md", "illustration.md", "comment.md", "season_schedule.md"],
 )
 def test_code_passes_exactly_the_header_variables(name: str) -> None:
     variables = _builders()[name]

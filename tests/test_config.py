@@ -358,8 +358,11 @@ def test_unknown_env_key_is_rejected_without_echoing_value(write_config: WriteCo
 
 def test_secret_values_lists_env_values(write_config: WriteConfig, tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("ECOS_API_KEY=ecos-value-1234\nTELEGRAM_CHAT_ID=987654321\n", encoding="utf-8")
+    env_file.write_text(
+        "ECOS_API_KEY=ecos-value-1234\nTELEGRAM_CHAT_ID=987654321\nDATA_GO_KR_SERVICE_KEY=data-go-kr-5678\n",
+        encoding="utf-8",
+    )
 
     settings = load_settings(write_config({}), env_file)
 
-    assert set(settings.secret_values()) == {"ecos-value-1234", "987654321"}
+    assert set(settings.secret_values()) == {"ecos-value-1234", "987654321", "data-go-kr-5678"}
