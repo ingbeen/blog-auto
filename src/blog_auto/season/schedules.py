@@ -52,14 +52,17 @@ def month_queries(words: Sequence[str], *, today: date, last_day: date) -> list[
     return queries
 
 
-def news_inputs(raw_items: Sequence[Mapping[str, Any]]) -> list[NewsInput]:
+def news_inputs(raw_items: Sequence[Mapping[str, Any]], *, today: date, last_day: date) -> list[NewsInput]:
+    if last_day < today:
+        raise ValueError(f"마지막 날({last_day})이 오늘({today})보다 앞입니다")
     inputs: list[NewsInput] = []
     seen: set[str] = set()
     for raw in raw_items:
         title = clean_title(str(raw.get("title") or ""))
         description = clean_title(str(raw.get("description") or ""))
         key = compact(title)
-        if not key or key in seen or not (WRITTEN_DATE.search(title) or WRITTEN_DATE.search(description)):
+        written = _article_days(title, description)
+        if not key or key in seen or not any(_within(day, today=today, last_day=last_day) for day in written):
             continue
         seen.add(key)
         inputs.append(NewsInput(f"n{len(inputs) + 1}", title, description, str(raw.get("pubDate") or "")))
@@ -85,25 +88,23 @@ def accept_schedules(
         name = item.name.strip()
         article = by_id.get(item.news_id)
         if article is None:
-            problems.append(f"모르는 기사 id 버림: {item.news_id} ({name})")
+            problems.append(f"없는 기사를 가리킨 일정 버림: {name}")
             continue
-        raw_text = f"{article.title} {article.description}"
-        text = compact(raw_text)
+        parts = (article.title, article.description)
+        cited = f"— 「{article.title}」"
         written = WRITTEN_DATE.search(item.date_text)
         written_day = None if written is None else (int(written.group(1)), int(written.group(2)))
         day = _iso_day(item.day)
-        if not compact(name) or compact(name) not in text:
-            problems.append(f"기사에 없는 이름 버림: {name} ({item.news_id})")
+        if not _in_article(name, *parts):
+            problems.append(f"기사에 없는 이름 버림: {name} {cited}")
         elif written_day is None:
-            problems.append(f"날짜 꼴이 아닌 날짜 글자 버림: {name} 「{item.date_text}」 ({item.news_id})")
-        elif written_day not in _written_days(raw_text):
-            problems.append(f"기사에 없는 날짜 버림: {name} 「{item.date_text}」 ({item.news_id})")
+            problems.append(f"날짜 꼴이 아닌 날짜 글자 버림: {name} 「{item.date_text}」 {cited}")
+        elif written_day not in _article_days(*parts):
+            problems.append(f"기사에 없는 날짜 버림: {name} 「{item.date_text}」 {cited}")
         elif day is None:
-            problems.append(f"날짜 값을 읽지 못함 버림: {name} {item.day!r} ({item.news_id})")
+            problems.append(f"날짜 값을 읽지 못함 버림: {name} {item.day!r} {cited}")
         elif written_day != (day.month, day.day):
-            problems.append(
-                f"날짜 값이 날짜 글자와 다름 버림: {name} {day.isoformat()} 「{item.date_text}」 ({item.news_id})"
-            )
+            problems.append(f"날짜 값이 날짜 글자와 다름 버림: {name} {day.isoformat()} 「{item.date_text}」 {cited}")
         elif not today <= day <= last_day:
             problems.append(f"볼 기간 밖 버림: {name} {day.isoformat()}")
         elif (compact(name), day) in seen:
@@ -111,8 +112,8 @@ def accept_schedules(
         else:
             seen.add((compact(name), day))
             where = item.where.strip()
-            if where and (not compact(where) or compact(where) not in text):
-                problems.append(f"기사에 없는 「어디서」 뺌: {name} 「{where}」 ({item.news_id})")
+            if where and not _in_article(where, *parts):
+                problems.append(f"기사에 없는 「어디서」 뺌: {name} 「{where}」 {cited}")
                 where = ""
             detail = " · ".join(part for part in (KIND_LABELS[item.kind], where) if part)
             events.append(SeasonEvent("release", name, day, day, detail, f"{SOURCE} 「{article.title}」"))
@@ -121,6 +122,27 @@ def accept_schedules(
 
 def _written_days(text: str) -> set[tuple[int, int]]:
     return {(int(month), int(day)) for month, day in WRITTEN_DATE.findall(text)}
+
+
+def _article_days(*parts: str) -> set[tuple[int, int]]:
+    return {written for part in parts for written in _written_days(part)}
+
+
+def _in_article(text: str, *parts: str) -> bool:
+    key = compact(text)
+    return bool(key) and any(key in compact(part) for part in parts)
+
+
+def _within(written: tuple[int, int], *, today: date, last_day: date) -> bool:
+    month, day = written
+    for year in range(today.year, last_day.year + 1):
+        try:
+            candidate = date(year, month, day)
+        except ValueError:
+            continue
+        if today <= candidate <= last_day:
+            return True
+    return False
 
 
 def _iso_day(text: str) -> date | None:

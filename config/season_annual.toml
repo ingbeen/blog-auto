@@ -1,0 +1,43 @@
+# 시즌 연례 행사표 — 매년 돌아오지만 공공 API(특일 · 관광정보)에 없는 일정. 한 번 열리는 행사가 한 줄
+# key      같은 행사면 해가 바뀌어도 같은 ASCII 이름 (같은 키는 한 해에 한 줄)
+# kind     holiday 공휴일 · 기념일 / festival 축제 · 전시 · 공연 / release 개봉 · 방송 일정 / seasonal 제철 · 나들이
+# end      끝 날짜 — 공식 출처로 확인하지 못했으면 적지 않는다
+# source   날짜를 확인한 공식 출처의 주소
+# checked  그 출처를 확인한 날
+
+[[events]]
+key = "bosingak-bell"
+name = "제야의 종 타종행사"
+kind = "festival"
+start = 2026-12-31
+end = 2027-01-01
+where = "서울 보신각 일대"
+source = "https://festival.seoul.go.kr/festival/main/festivalView.do?festacode=389"
+checked = 2026-11-30
+
+[[events]]
+key = "seoul-plaza-skating"
+name = "서울광장 스케이트장"
+kind = "seasonal"
+start = 2026-12-18
+where = "서울광장"
+source = "https://www.seoul.go.kr/news/news_report.do?nttNo=452035"
+checked = 2026-11-30
+
+[[events]]
+key = "next-year-holidays"
+name = "2027 공휴일"
+kind = "holiday"
+start = 2027-01-01
+end = 2027-12-31
+source = "https://www.kasa.go.kr/prog/plcyBrf/brief/kor/sub01_01_04/view.do?plcyBrfNo=431"
+checked = 2026-11-30
+
+[[events]]
+key = "new-year-sunrise"
+name = "새해 해돋이"
+kind = "seasonal"
+start = 2027-01-01
+end = 2027-01-01
+source = "https://astro.kasi.re.kr/kor/life/pageView/9"
+checked = 2026-11-30

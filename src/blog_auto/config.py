@@ -234,6 +234,8 @@ class SeasonConfig(_Section):
     news_display: SearchDisplay
     news_queries: tuple[NonEmptyStr, ...]
     news_month_words: tuple[NonEmptyStr, ...]
+    annual_file: RepoPath
+    long_holiday_days_min: Annotated[int, Field(ge=3)]
 
     @model_validator(mode="after")
     def _check_lead_range(self) -> Self:

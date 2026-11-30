@@ -1,10 +1,13 @@
 import json
-from datetime import date
+import re
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from blog_auto.config import REPO_ROOT
+from blog_auto.season.annual import load_annual
 from blog_auto.season.events import SeasonEvent, SeasonSourceError
 from blog_auto.season.festivals import parse_festivals
 from blog_auto.season.schedules import (
@@ -15,7 +18,7 @@ from blog_auto.season.schedules import (
     month_queries,
     news_inputs,
 )
-from blog_auto.season.special_days import merge_special_days, parse_special_days
+from blog_auto.season.special_days import fold_long_holidays, merge_special_days, parse_days_off, parse_special_days
 from blog_auto.season.table import build_table, horizon_last_day
 
 FIXTURES = Path(__file__).parent / "fixtures" / "season"
@@ -87,6 +90,221 @@ def test_an_unexpected_response_shape_is_a_source_error(body: Any) -> None:
         parse_special_days(json.dumps(body))
 
 
+def test_days_off_are_the_special_days_marked_as_holidays() -> None:
+    assert parse_days_off(_fixture("spcde-rest-202612.json")) == {(date(2026, 12, 25), "기독탄신일")}
+    assert parse_days_off(_fixture("spcde-24divisions-202612.json")) == set()
+
+
+def _holiday(name: str, day: date) -> SeasonEvent:
+    return SeasonEvent("holiday", name, day, day, "국경일 · 공휴일 · 쉬는 날", "test")
+
+
+def _fold(
+    days_off: set[tuple[date, str]], known_from: date, known_to: date, today: date | None = None
+) -> tuple[list[SeasonEvent], list[str]]:
+    events = [_holiday(name, day) for day, name in sorted(days_off)]
+    return fold_long_holidays(
+        events, days_off, today=today or known_from, known_from=known_from, known_to=known_to, min_days=3
+    )
+
+
+def _spans(events: list[SeasonEvent]) -> list[tuple[str, date, date, str]]:
+    return sorted((e.name, e.start, e.end, e.detail) for e in events)
+
+
+def test_recorded_holidays_on_fridays_become_three_day_long_holidays() -> None:
+    texts = [_fixture(name) for name in ("spcde-rest-202612.json", "spcde-rest-202701.json")]
+    texts.append(_fixture("spcde-24divisions-202612.json"))
+    events = merge_special_days([parse_special_days(text) for text in texts])
+    days_off = {pair for text in texts for pair in parse_days_off(text)}
+
+    folded, problems = fold_long_holidays(
+        events, days_off, today=TODAY, known_from=date(2026, 12, 1), known_to=date(2027, 1, 31), min_days=3
+    )
+
+    assert sorted((e.name, e.start, e.end) for e in folded) == [
+        ("1월1일 연휴", date(2027, 1, 1), date(2027, 1, 3)),
+        ("기독탄신일 연휴", date(2026, 12, 25), date(2026, 12, 27)),
+        ("대설", date(2026, 12, 7), date(2026, 12, 7)),
+        ("동지", date(2026, 12, 22), date(2026, 12, 22)),
+    ]
+    assert problems == []
+
+
+def test_seollal_with_its_substitute_holiday_is_one_four_day_long_holiday() -> None:
+    days_off = {
+        (date(2027, 2, 6), "설날"),
+        (date(2027, 2, 7), "설날"),
+        (date(2027, 2, 8), "설날"),
+        (date(2027, 2, 9), "대체공휴일"),
+    }
+
+    folded, _ = _fold(days_off, date(2027, 2, 1), date(2027, 3, 31))
+
+    assert _spans(folded) == [("설날 연휴", date(2027, 2, 6), date(2027, 2, 9), "쉬는 날 4일")]
+
+
+def test_three_weekday_holidays_are_a_long_holiday_without_a_weekend() -> None:
+    days_off = {(date(2027, 9, 14), "추석"), (date(2027, 9, 15), "추석"), (date(2027, 9, 16), "추석")}
+
+    folded, _ = _fold(days_off, date(2027, 9, 1), date(2027, 10, 31))
+
+    assert _spans(folded) == [("추석 연휴", date(2027, 9, 14), date(2027, 9, 16), "쉬는 날 3일")]
+
+
+def test_a_single_midweek_holiday_stays_a_single_day() -> None:
+    folded, _ = _fold({(date(2027, 5, 5), "어린이날")}, date(2027, 5, 1), date(2027, 6, 30))
+
+    assert [(e.name, e.start, e.end) for e in folded] == [("어린이날", date(2027, 5, 5), date(2027, 5, 5))]
+
+
+def test_two_holidays_on_one_day_are_both_named() -> None:
+    days_off = {(date(2025, 5, 5), "어린이날"), (date(2025, 5, 5), "부처님오신날"), (date(2025, 5, 6), "대체공휴일")}
+
+    folded, _ = _fold(days_off, date(2025, 5, 1), date(2025, 6, 30))
+
+    assert _spans(folded) == [("부처님오신날 · 어린이날 연휴", date(2025, 5, 3), date(2025, 5, 6), "쉬는 날 4일")]
+
+
+def test_a_long_holiday_reaching_the_last_known_day_is_marked_as_unfinished() -> None:
+    folded, _ = _fold({(date(2027, 1, 1), "1월1일")}, date(2026, 12, 1), date(2027, 1, 3))
+
+    assert _spans(folded) == [
+        ("1월1일 연휴", date(2027, 1, 1), date(2027, 1, 3), "쉬는 날 3일 이상 — 다음 달 특일을 받으면 확정")
+    ]
+
+
+def test_a_short_run_reaching_the_last_known_day_is_left_for_the_next_month() -> None:
+    folded, _ = _fold({(date(2027, 1, 1), "1월1일")}, date(2026, 12, 1), date(2027, 1, 2))
+
+    assert [(e.name, e.start, e.end) for e in folded] == [("1월1일", date(2027, 1, 1), date(2027, 1, 1))]
+
+
+@pytest.mark.parametrize(
+    ("days_off", "known_from", "span"),
+    [
+        ({(date(2027, 1, 1), "1월1일")}, date(2027, 1, 1), "01-01 ~ 01-03"),
+        ({(date(2027, 3, 1), "3ㆍ1절")}, date(2027, 3, 1), "03-01 ~ 03-01"),
+    ],
+)
+def test_days_off_starting_on_the_first_known_day_are_reported_not_made(
+    days_off: set[tuple[date, str]], known_from: date, span: str
+) -> None:
+    folded, problems = _fold(days_off, known_from, known_from + timedelta(days=60))
+
+    assert [e.name for e in folded] == [name for _, name in days_off]
+    assert problems == [f"받아 둔 특일의 첫날 앞을 몰라 연휴인지 알 수 없음: {span}"]
+
+
+def test_days_off_on_the_first_known_day_that_already_started_are_not_reported() -> None:
+    folded, problems = _fold(
+        {(date(2027, 1, 1), "1월1일")}, date(2027, 1, 1), date(2027, 1, 31), today=date(2027, 1, 2)
+    )
+
+    assert [e.name for e in folded] == ["1월1일"]
+    assert problems == []
+
+
+@pytest.mark.parametrize(
+    ("today", "names"), [(date(2028, 12, 22), ["기독탄신일 연휴"]), (date(2028, 12, 24), ["기독탄신일"])]
+)
+def test_a_long_holiday_already_under_way_keeps_its_holidays_as_they_are(today: date, names: list[str]) -> None:
+    folded, _ = _fold({(date(2028, 12, 25), "기독탄신일")}, date(2028, 12, 1), date(2029, 1, 31), today=today)
+
+    rows = build_table(folded, today=today, horizon_days=42, lead_min=14, lead_max=21)
+
+    assert [row.event.name for row in rows] == names
+
+
+@pytest.mark.parametrize(
+    ("known_to", "min_days", "message"),
+    [(date(2027, 1, 31), 2, "주말"), (date(2026, 11, 30), 3, "첫날")],
+)
+def test_fold_rejects_a_short_minimum_or_a_reversed_range(known_to: date, min_days: int, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        fold_long_holidays([], set(), today=TODAY, known_from=date(2026, 12, 1), known_to=known_to, min_days=min_days)
+
+
+ANNUAL_ROW = """
+[[events]]
+key = "bosingak-bell"
+name = "제야의 종 타종행사"
+kind = "festival"
+start = 2026-12-31
+end = 2027-01-01
+where = "보신각 일대"
+source = "https://festival.seoul.go.kr/x"
+checked = 2026-11-30
+"""
+
+
+def _annual(tmp_path: Path, text: str) -> list[SeasonEvent]:
+    path = tmp_path / "season_annual.toml"
+    path.write_text(text, encoding="utf-8")
+    return load_annual(path)
+
+
+def test_the_repo_annual_table_loads() -> None:
+    assert load_annual(REPO_ROOT / "config" / "season_annual.toml")
+
+
+def test_an_annual_row_becomes_an_event_with_its_place_and_source(tmp_path: Path) -> None:
+    [event] = _annual(tmp_path, ANNUAL_ROW)
+
+    assert (event.kind, event.name, event.start, event.end) == (
+        "festival",
+        "제야의 종 타종행사",
+        date(2026, 12, 31),
+        date(2027, 1, 1),
+    )
+    assert (event.detail, event.source) == ("보신각 일대", "연례 행사표 https://festival.seoul.go.kr/x")
+
+
+def test_an_annual_row_without_an_end_is_its_start_day_marked_end_unknown(tmp_path: Path) -> None:
+    [event] = _annual(tmp_path, ANNUAL_ROW.replace("end = 2027-01-01\n", ""))
+
+    assert (event.start, event.end, event.detail) == (
+        date(2026, 12, 31),
+        date(2026, 12, 31),
+        "보신각 일대 · 끝 날짜 미확인",
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "location"),
+    [
+        ('kind = "festival"', 'kind = "sports"', "events.0.kind"),
+        ("end = 2027-01-01", "end = 2026-12-30", "events.0"),
+        ('key = "bosingak-bell"', 'key = "Bosingak Bell"', "events.0.key"),
+        ('source = "https://festival.seoul.go.kr/x"', 'source = "http://festival.seoul.go.kr/x"', "events.0.source"),
+        ("checked = 2026-11-30", 'checked = 2026-11-30\nurl = "x"', "events.0.url"),
+        ("checked = 2026-11-30", "", "events.0.checked"),
+        ('name = "제야의 종 타종행사"', 'name = "   "', "events.0.name"),
+    ],
+)
+def test_an_annual_row_with_a_wrong_value_is_rejected_with_its_location(
+    tmp_path: Path, old: str, new: str, location: str
+) -> None:
+    with pytest.raises(SeasonSourceError, match=f"- {re.escape(location)}:"):
+        _annual(tmp_path, ANNUAL_ROW.replace(old, new))
+
+
+def test_the_same_key_twice_in_one_year_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(SeasonSourceError, match="bosingak-bell 2026"):
+        _annual(tmp_path, ANNUAL_ROW + ANNUAL_ROW.replace("2026-12-31", "2026-12-30"))
+
+
+def test_the_same_key_in_another_year_is_kept(tmp_path: Path) -> None:
+    next_year = ANNUAL_ROW.replace("2026-12-31", "2027-12-31").replace("end = 2027-01-01", "end = 2028-01-01")
+
+    assert [e.start for e in _annual(tmp_path, ANNUAL_ROW + next_year)] == [date(2026, 12, 31), date(2027, 12, 31)]
+
+
+def test_an_annual_table_that_is_not_toml_is_a_source_error(tmp_path: Path) -> None:
+    with pytest.raises(SeasonSourceError, match="읽지 못했습니다"):
+        _annual(tmp_path, "[[events]\n")
+
+
 def test_festivals_take_title_dates_and_address() -> None:
     events, problems = parse_festivals(_fixture("tour-searchfestival2-20261201.json"))
 
@@ -145,21 +363,24 @@ def test_a_schedule_whose_date_text_is_not_in_the_article_is_dropped() -> None:
     events, problems = _accept(_item(day="2027-01-14", date_text="1월 14일"))
 
     assert events == []
-    assert problems == ["기사에 없는 날짜 버림: 정가네 「1월 14일」 (n1)"]
+    assert problems == ["기사에 없는 날짜 버림: 정가네 「1월 14일」 — 「류승룡·박해준 '정가네' 1월 13일 개봉 확정」"]
 
 
 def test_a_schedule_whose_name_is_not_in_the_article_is_dropped() -> None:
     events, problems = _accept(_item(name="정가네 2"))
 
     assert events == []
-    assert problems == ["기사에 없는 이름 버림: 정가네 2 (n1)"]
+    assert problems == ["기사에 없는 이름 버림: 정가네 2 — 「류승룡·박해준 '정가네' 1월 13일 개봉 확정」"]
 
 
 def test_a_schedule_whose_date_disagrees_with_its_date_text_is_dropped() -> None:
     events, problems = _accept(_item(day="2027-01-03"))
 
     assert events == []
-    assert problems == ["날짜 값이 날짜 글자와 다름 버림: 정가네 2027-01-03 「1월 13일」 (n1)"]
+    assert problems == [
+        "날짜 값이 날짜 글자와 다름 버림: 정가네 2027-01-03 「1월 13일」 "
+        "— 「류승룡·박해준 '정가네' 1월 13일 개봉 확정」"
+    ]
 
 
 @pytest.mark.parametrize(("last_day", "kept"), [(date(2027, 1, 13), True), (date(2027, 1, 12), False)])
@@ -176,21 +397,61 @@ def test_a_date_text_inside_a_longer_written_date_is_not_in_the_article() -> Non
     events, problems = accept_schedules(SchedulePick(items=[item]), [article], today=TODAY, last_day=LAST_DAY)
 
     assert events == []
-    assert problems == ["기사에 없는 날짜 버림: 기프트 「1월 5일」 (n1)"]
+    assert problems == ["기사에 없는 날짜 버림: 기프트 「1월 5일」 — 「드라마 기프트 11월 5일 첫 방송」"]
+
+
+SPLIT_ARTICLE = NewsInput("n1", "영화 정가네 개봉은 12월", "5일 시사회 뒤 정한다", "p")
+
+
+def test_a_month_ending_the_title_and_a_day_starting_the_summary_are_not_a_date_for_the_ai() -> None:
+    raw = [{"title": SPLIT_ARTICLE.title, "description": SPLIT_ARTICLE.description, "pubDate": "p"}]
+
+    assert news_inputs(raw, today=TODAY, last_day=LAST_DAY) == []
+
+
+def test_a_month_ending_the_title_and_a_day_starting_the_summary_are_not_a_date_in_the_article() -> None:
+    item = _item(day="2026-12-05", date_text="12월 5일", where="")
+
+    events, problems = accept_schedules(SchedulePick(items=[item]), [SPLIT_ARTICLE], today=TODAY, last_day=LAST_DAY)
+
+    assert events == []
+    assert problems == [f"기사에 없는 날짜 버림: 정가네 「12월 5일」 — 「{SPLIT_ARTICLE.title}」"]
+
+
+def test_a_name_split_between_the_title_and_the_summary_is_not_in_the_article() -> None:
+    article = NewsInput("n1", "새 영화 정가", "네 12월 5일 개봉", "p")
+    item = _item(day="2026-12-05", date_text="12월 5일", where="")
+
+    events, problems = accept_schedules(SchedulePick(items=[item]), [article], today=TODAY, last_day=LAST_DAY)
+
+    assert events == []
+    assert problems == ["기사에 없는 이름 버림: 정가네 — 「새 영화 정가」"]
+
+
+def test_a_where_split_between_the_title_and_the_summary_is_left_out() -> None:
+    article = NewsInput("n1", "정가네 12월 5일 넷플", "릭스 단독 공개", "p")
+    item = _item(day="2026-12-05", date_text="12월 5일", where="넷플릭스", kind="ott")
+
+    events, problems = accept_schedules(SchedulePick(items=[item]), [article], today=TODAY, last_day=LAST_DAY)
+
+    assert [(e.name, e.detail) for e in events] == [("정가네", "OTT 공개")]
+    assert problems == ["기사에 없는 「어디서」 뺌: 정가네 「넷플릭스」 — 「정가네 12월 5일 넷플」"]
 
 
 def test_an_unreadable_day_drops_only_that_schedule() -> None:
     events, problems = _accept(_item(day="2026-11-31"), _item(name="정가네", day="2027-01-13"))
 
     assert [(e.name, e.start) for e in events] == [("정가네", date(2027, 1, 13))]
-    assert problems == ["날짜 값을 읽지 못함 버림: 정가네 '2026-11-31' (n1)"]
+    assert problems == ["날짜 값을 읽지 못함 버림: 정가네 '2026-11-31' — 「류승룡·박해준 '정가네' 1월 13일 개봉 확정」"]
 
 
 def test_a_where_not_in_the_article_is_left_out_but_the_schedule_is_kept() -> None:
     events, problems = _accept(_item(where="넷플릭스", kind="ott"))
 
     assert [(e.name, e.detail) for e in events] == [("정가네", "OTT 공개")]
-    assert problems == ["기사에 없는 「어디서」 뺌: 정가네 「넷플릭스」 (n1)"]
+    assert problems == [
+        "기사에 없는 「어디서」 뺌: 정가네 「넷플릭스」 — 「류승룡·박해준 '정가네' 1월 13일 개봉 확정」"
+    ]
 
 
 @pytest.mark.parametrize("where", ["-", "—", "·"])
@@ -198,14 +459,16 @@ def test_a_where_with_no_word_characters_is_left_out(where: str) -> None:
     events, problems = _accept(_item(where=where))
 
     assert [(e.name, e.detail) for e in events] == [("정가네", "영화 개봉")]
-    assert problems == [f"기사에 없는 「어디서」 뺌: 정가네 「{where}」 (n1)"]
+    assert problems == [
+        f"기사에 없는 「어디서」 뺌: 정가네 「{where}」 — 「류승룡·박해준 '정가네' 1월 13일 개봉 확정」"
+    ]
 
 
 def test_an_unknown_article_id_is_dropped() -> None:
     events, problems = _accept(_item(news_id="n9"))
 
     assert events == []
-    assert problems == ["모르는 기사 id 버림: n9 (정가네)"]
+    assert problems == ["없는 기사를 가리킨 일정 버림: 정가네"]
 
 
 def test_the_same_schedule_twice_is_kept_once() -> None:
@@ -223,9 +486,39 @@ def test_only_articles_with_a_written_date_go_to_the_ai() -> None:
         {"title": "<b>정가네</b> 1월 13일 개봉", "description": "같은 제목", "pubDate": "p4"},
     ]
 
-    inputs = news_inputs(raw)
+    inputs = news_inputs(raw, today=TODAY, last_day=date(2027, 1, 31))
 
     assert [(i.id, i.title) for i in inputs] == [("n1", "정가네 1월 13일 개봉"), ("n2", "새 드라마 첫 방송")]
+
+
+def _raw(title: str) -> dict[str, str]:
+    return {"title": title, "description": "", "pubDate": "p"}
+
+
+def test_articles_whose_dates_all_fall_outside_the_horizon_do_not_go_to_the_ai() -> None:
+    raw = [_raw("지난 11월 5일 개봉"), _raw("1월 20일 공개"), _raw("11월 5일 시사회 뒤 12월 5일 개봉")]
+
+    inputs = news_inputs(raw, today=TODAY, last_day=LAST_DAY)
+
+    assert [i.title for i in inputs] == ["11월 5일 시사회 뒤 12월 5일 개봉"]
+
+
+@pytest.mark.parametrize("title", ["11월 30일 개봉", "1월 10일 공개"])
+def test_the_first_and_last_day_of_the_horizon_are_inside_it(title: str) -> None:
+    assert [i.title for i in news_inputs([_raw(title)], today=TODAY, last_day=LAST_DAY)] == [title]
+
+
+def test_a_written_day_is_inside_the_horizon_only_in_a_year_where_it_exists() -> None:
+    raw = [_raw("2월 29일 개봉"), _raw("2월 30일 개봉")]
+
+    inputs = news_inputs(raw, today=date(2027, 12, 20), last_day=date(2028, 3, 5))
+
+    assert [i.title for i in inputs] == ["2월 29일 개봉"]
+
+
+def test_a_last_day_before_today_is_rejected() -> None:
+    with pytest.raises(ValueError, match="마지막 날"):
+        news_inputs([_raw("12월 5일 개봉")], today=TODAY, last_day=date(2026, 11, 29))
 
 
 def test_month_queries_cover_every_month_from_today_to_the_last_day() -> None:

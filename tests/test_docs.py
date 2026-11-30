@@ -27,6 +27,7 @@ REPO_TEXTS = [
     *DOCS_WITH_LINKS,
     REPO_ROOT / ".gitignore",
     REPO_ROOT / "config" / "config.toml",
+    REPO_ROOT / "config" / "season_annual.toml",
     *MESSAGE_SOURCES,
     *sorted((REPO_ROOT / "agent").rglob("*.md")),
     *sorted((REPO_ROOT / "style_packs").rglob("*.md")),

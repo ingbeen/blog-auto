@@ -2,7 +2,7 @@
 변수:
   today       오늘 날짜 (YYYY-MM-DD, KST)
   last_day    볼 기간의 마지막 날 (YYYY-MM-DD)
-  news_json   최근 뉴스 — [{id, title, description, pub_date}] (제목이나 요약에 「○월 ○일」이 있는 기사만)
+  news_json   최근 뉴스 — [{id, title, description, pub_date}] (제목이나 요약에 볼 기간 안의 「○월 ○일」이 있는 기사만)
 출력: SchedulePick
 #}
 # 개봉 · 공개 · 방송 · 중계 일정 뽑기

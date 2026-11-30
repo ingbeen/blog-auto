@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-SeasonKind = Literal["holiday", "festival", "release"]
+SeasonKind = Literal["holiday", "festival", "release", "seasonal"]
 
 
 class SeasonSourceError(Exception):
