@@ -1,0 +1,102 @@
+{%- set pad_x = (width * 0.089) | round | int -%}
+{%- set row_size = (width * 0.046 * scale) | round | int -%}
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<style>
+{{ font_face_css | safe }}
+html, body { margin: 0; padding: 0; }
+#canvas {
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  width: {{ width }}px;
+  height: {{ height }}px;
+  background: {{ colors.background }};
+  color: {{ colors.text }};
+  font-family: "{{ font_family }}";
+}
+#box {
+  position: absolute;
+  left: {{ pad_x }}px;
+  right: {{ pad_x }}px;
+  top: {{ (height * 0.1) | round | int }}px;
+  bottom: {{ (height * 0.15) | round | int }}px;
+}
+.heading {
+  width: max-content;
+  white-space: nowrap;
+  font-size: {{ (width * 0.059 * scale) | round | int }}px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: {{ colors.accent }};
+}
+.heading-rule {
+  width: {{ (width * 0.089) | round | int }}px;
+  height: {{ (width * 0.009) | round | int }}px;
+  margin: {{ (width * 0.024) | round | int }}px 0 {{ (width * 0.041 * scale) | round | int }}px;
+  background: {{ colors.accent }};
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: {{ (width * 0.028 * scale) | round | int }}px;
+  width: max-content;
+  margin-bottom: {{ (width * 0.031 * scale) | round | int }}px;
+  white-space: nowrap;
+  font-size: {{ row_size }}px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.number {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: {{ (row_size * 1.44) | round | int }}px;
+  height: {{ (row_size * 1.44) | round | int }}px;
+  border-radius: 50%;
+  background: {{ colors.accent }};
+  color: {{ colors.background }};
+  font-size: {{ (row_size * 0.8) | round | int }}px;
+}
+.label {
+  flex: none;
+  box-sizing: border-box;
+  min-width: {{ (row_size * 3) | round | int }}px;
+  padding: {{ (row_size * 0.2) | round | int }}px {{ (row_size * 0.4) | round | int }}px;
+  border: {{ (width * 0.006) | round | int }}px solid {{ colors.accent }};
+  border-radius: 999px;
+  color: {{ colors.accent }};
+  text-align: center;
+  font-size: {{ (row_size * 0.8) | round | int }}px;
+}
+.base {
+  position: absolute;
+  left: {{ pad_x }}px;
+  right: {{ pad_x }}px;
+  bottom: {{ (height * 0.08) | round | int }}px;
+  height: {{ (width * 0.004) | round | int }}px;
+  background: {{ colors.accent }};
+  opacity: 0.25;
+}
+</style>
+</head>
+<body>
+<div id="canvas">
+  <div id="box">
+    <div class="heading" data-fit>{{ heading }}</div>
+    <div class="heading-rule"></div>
+    {%- for row in rows %}
+    <div class="row" data-fit>
+      {%- if kind == "summary" %}<span class="number">{{ loop.index }}</span>
+      {%- elif row.label %}<span class="label">{{ row.label }}</span>{% endif -%}
+      <span>{{ row.value }}</span>
+    </div>
+    {%- endfor %}
+  </div>
+  <div class="base"></div>
+</div>
+</body>
+</html>

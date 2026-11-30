@@ -9,12 +9,12 @@ from blog_auto.config import FormatConfig, Topic
 from blog_auto.gates.banned import Rule, check_banned
 from blog_auto.gates.keyword import check_keyword
 from blog_auto.gates.location import block_location
-from blog_auto.gates.numbers import NumberFlag
+from blog_auto.gates.numbers import NumberFlag, card_numbers_outside_body
 from blog_auto.gates.similarity import check_reference_overlap, check_similarity
 from blog_auto.gates.sources import check_block_sources
-from blog_auto.gates.structure import check_structure
+from blog_auto.gates.structure import check_cards, check_structure
 from blog_auto.gates.title import check_title_similarity
-from blog_auto.models import Block, FactCheck, Finding, NumberReview, PostDraft, Research
+from blog_auto.models import Block, FactCheck, Finding, ImageBlock, NumberReview, PostDraft, Research
 from blog_auto.text import one_line
 
 STEP_FACTCHECK = "FACTCHECK"
@@ -42,12 +42,16 @@ class DraftLimits:
     title_similarity_max: float
     reference_overlap_min_chars: int
     thumbnail_line_chars_max: int
+    card_lines_min: int
+    card_lines_max: int
+    card_line_chars_max: int
     table_columns_max: int
 
 
 def published_text(draft: PostDraft) -> str:
     lines = (line for block in draft.blocks for line in block.text_lines())
-    return "\n".join([draft.title, *draft.thumbnail_lines, *lines, *draft.tags])
+    cards = (line for block in draft.blocks if isinstance(block, ImageBlock) for line in block.card_lines())
+    return "\n".join([draft.title, *draft.thumbnail_lines, *lines, *cards, *draft.tags])
 
 
 def body_text(draft: PostDraft) -> str:
@@ -83,6 +87,13 @@ def mechanical_failures(
         thumbnail_line_chars_max=limits.thumbnail_line_chars_max,
         table_columns_max=limits.table_columns_max,
     )
+    reasons += check_cards(
+        draft.blocks,
+        lines_min=limits.card_lines_min,
+        lines_max=limits.card_lines_max,
+        line_chars_max=limits.card_line_chars_max,
+    )
+    reasons += card_numbers_outside_body(draft, allowed)
     reasons += check_keyword(
         draft.blocks, keyword, count_min=limits.keyword_count_min, count_max=limits.keyword_count_max
     )

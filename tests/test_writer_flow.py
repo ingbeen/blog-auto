@@ -20,6 +20,7 @@ from blog_auto.db.connection import connect
 from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.models import (
+    CardKind,
     DisclaimerBlock,
     Emphasis,
     Fact,
@@ -94,6 +95,9 @@ class FakePainter:
         self.palettes.append(palette)
         self._png(out, f"title_card:{' / '.join(lines)}:{label}:{footnote}")
 
+    def card(self, *, kind: CardKind, lines: Sequence[str], palette: TitleCardPalette, out: Path) -> None:
+        self._png(out, f"card:{kind}:{' / '.join(lines)}")
+
     def chart(self, series_id: str, out: Path) -> None:
         self._png(out, f"chart:{series_id}")
 
@@ -162,6 +166,11 @@ def _research(**fields: Any) -> Research:
     return Research.model_validate(values)
 
 
+SUMMARY_CARD = ImageBlock(
+    type="image", kind="summary", spec="한눈에 정리\n최대 330만 원\n5월 1일 ~ 31일 신청", alt="요약", caption=None
+)
+
+
 def _draft(first: str | None = None, *, finance: bool = False, keyword: str = "근로장려금") -> PostDraft:
     opening = first or f"{keyword}은 일하는 가구를 돕는 제도예요. 최대 330만 원까지 받을 수 있어요."
     blocks: list[Any] = [
@@ -173,6 +182,7 @@ def _draft(first: str | None = None, *, finance: bool = False, keyword: str = "�
         ParagraphBlock(
             type="paragraph", text="2026년 11월 기준으로 정리했어요.", align="left", source_ids=[], emphasis=[]
         ),
+        SUMMARY_CARD,
     ]
     if finance:
         blocks.append(DisclaimerBlock(type="disclaimer", text="특정 상품의 가입을 권유하지 않습니다."))
@@ -1056,7 +1066,7 @@ def _package(outcome: WriteOutcome) -> PostPackage:
     return PostPackage.model_validate_json((outcome.posts[0].post_dir / "post.json").read_text(encoding="utf-8"))
 
 
-def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
+def test_drafted_post_has_package_title_card_and_summary_card(settings: Settings) -> None:
     painter = FakePainter()
     caller = FakeCaller(
         {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
@@ -1066,19 +1076,19 @@ def test_drafted_post_has_package_and_title_card(settings: Settings) -> None:
 
     package = _package(outcome)
     assert [source.id for source in package.sources] == ["s1", "s2"]
-    assert package.images == {"title_card": "images/title-card.png"}
+    assert package.images == {"title_card": "images/title-card.png", "4": "images/block-4-summary.png"}
     assert (package.format, package.search_intent, package.tone) == ("policy", "c1 신청 방법", settings.style.tone)
     assert package.variation
     assert package.thumbnail_lines == ["근로장려금", "신청 기간 정리"]
-    assert painter.drawn[0] == (
-        "title_card:근로장려금 / 신청 기간 정리:정책 · 지원금 · 세금:2026년 11월 기준",
-        "title-card.png",
-    )
+    assert painter.drawn == [
+        ("title_card:근로장려금 / 신청 기간 정리:정책 · 지원금 · 세금:2026년 11월 기준", "title-card.png"),
+        ("card:summary:한눈에 정리 / 최대 330만 원 / 5월 1일 ~ 31일 신청", "block-4-summary.png"),
+    ]
     assert not (outcome.posts[0].post_dir / "preview.html").exists()
     assert painter.closed
 
 
-AVOID_SEVEN = {"title_card_avoid_recent_count = 3": "title_card_avoid_recent_count = 7"}
+AVOID_FOUR = {"title_card_avoid_recent_count = 3": "title_card_avoid_recent_count = 4"}
 
 
 class FirstChoice(random.Random):
@@ -1106,7 +1116,7 @@ RELAX_REPEATS = {
 def test_posts_in_one_run_get_different_title_card_backgrounds_recorded_in_their_packages(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:
-    settings = _settings(write_config, tmp_path, AVOID_SEVEN)
+    settings = _settings(write_config, tmp_path, AVOID_FOUR)
     painter = FakePainter()
 
     outcome = _run(settings, _clean_posts("근로장려금", "자녀장려금"), pick=2, painter=painter, rng=FirstChoice())
@@ -1122,7 +1132,7 @@ def test_posts_in_one_run_get_different_title_card_backgrounds_recorded_in_their
 def test_next_run_avoids_title_card_backgrounds_read_from_earlier_packages(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:
-    settings = _settings(write_config, tmp_path, {**AVOID_SEVEN, **RELAX_REPEATS})
+    settings = _settings(write_config, tmp_path, {**AVOID_FOUR, **RELAX_REPEATS})
     earlier, later = FakePainter(), FakePainter()
     _run(settings, _clean_posts("근로장려금", "자녀장려금"), pick=2, painter=earlier, rng=FirstChoice())
 
@@ -1224,7 +1234,7 @@ def test_failed_illustration_block_is_omitted_and_reported(
     gate = json.loads((post_dir / "gate.json").read_text(encoding="utf-8"))
     assert outcome.posts[0].status == "DRAFTED"
     assert len(package.blocks) == len(_draft().blocks)
-    assert not any(isinstance(block, ImageBlock) for block in package.blocks)
+    assert not any(isinstance(block, ImageBlock) and block.kind == "illustration" for block in package.blocks)
     assert reason in gate["omitted"][0]
 
 
@@ -1403,3 +1413,36 @@ def test_stopped_post_tells_what_is_left_to_resume_from(
 
     post = outcome.posts[0]
     assert (post.failure, post.resume_from) == (FailureKind.LIMIT, expected)
+
+
+def _with_summary(*lines: str) -> PostDraft:
+    draft = _draft()
+    card = SUMMARY_CARD.model_copy(update={"spec": "\n".join(lines)})
+    return draft.model_copy(update={"blocks": [card if block is SUMMARY_CARD else block for block in draft.blocks]})
+
+
+@pytest.mark.parametrize(
+    ("first", "phrase"),
+    [
+        (_with_summary("한눈에 정리", "직접 신청해 보니 쉬움", "최대 330만 원"), "직접 신청해 보니"),
+        (_draft().model_copy(update={"blocks": _draft().blocks[:-1]}), "요약 카드(image kind summary)가 0개"),
+        (_with_summary("한눈에 정리", "최대 330만 원", "8월 말 지급"), "본문 글에 없습니다"),
+    ],
+    ids=["banned_phrase_in_card", "no_summary_card", "card_number_not_in_body"],
+)
+def test_card_problems_trigger_a_rewrite(settings: Settings, first: PostDraft, phrase: str) -> None:
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [first],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [PASS, PASS],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    assert caller.steps() == ["SELECT", "RESEARCH", "WRITE", "FACTCHECK", "REWRITE", "FACTCHECK"]
+    assert phrase in caller.prompts("REWRITE")[0]
+    assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 1)

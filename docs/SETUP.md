@@ -8,7 +8,7 @@
 | 2 | 저장소 밖 폴더 | `~/.blog-auto/` | 새 PC |
 | 3 | Claude 장기 토큰 | `~/.blog-auto/keys/claude-oauth-token` | 계정 추가 · 토큰 만료(1년) · 「토큰이 거부됐습니다」 오류 |
 | 4 | GitHub 저장소 (공개) | — | 새 PC |
-| 5 | 블로그 + 전용 크롬 프로필 로그인 | 블로그 ID · 계정 우선순위 → `config/local.toml` | 새 PC · 블로그를 바꿀 때 — 로그인만 풀렸으면 `docs/COMMANDS.md` 「사람이 하는 것」 |
+| 5 | 블로그 + 전용 크롬 프로필 로그인 | 블로그 ID · 블로그명 · 계정 우선순위 → `config/local.toml` | 새 PC · 블로그를 바꿀 때 — 로그인만 풀렸으면 `docs/COMMANDS.md` 「사람이 하는 것」 |
 | 6 | 설정 파일과 .env | `config/config.toml` · `config/local.toml` · `.env` | 새 PC |
 | 7 | NAVER API HUB 앱 (검색, 데이터랩) | `.env` | 키 재발급 |
 | 8 | 네이버 검색광고 API 키 | `.env` | 키 재발급 |
@@ -80,11 +80,12 @@ claude auth status
 
 ## 5. 블로그 + 전용 크롬 프로필
 
-1. `config/local.toml`(git 제외)을 만들어 쓸 블로그의 ID 와 계정 우선순위를 적는다 (이미 있는 블로그를 개편해 쓴다). 이 파일에는 아래 두 키만 둔다 — 다른 키나 `config.toml` 에도 있는 키는 시작을 거부한다
+1. `config/local.toml`(git 제외)을 만들어 쓸 블로그의 ID · 블로그명과 계정 우선순위를 적는다 (이미 있는 블로그를 개편해 쓴다). 이 파일에는 아래 키만 둔다 — 다른 키나 `config.toml` 에도 있는 키는 시작을 거부한다
 
    ```toml
    [blog]
    blog_id = "<블로그 ID>"
+   name = "<블로그명>"            # 대표 이미지 아래 띠에 들어간다 — 블로그 정보의 블로그명과 같게
 
    [agent]
    accounts = []                  # 계정 우선순위 — 3절에서 저장한 계정 이름. 비우면 키 파일 계정 하나

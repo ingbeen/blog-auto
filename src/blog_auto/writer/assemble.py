@@ -7,9 +7,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
-from blog_auto.config import TITLE_CARD_TEXT_COLOR, ImagesConfig, Settings, TitleCardPalette, Topic
+from blog_auto.config import ImagesConfig, Settings, TitleCardPalette, Topic
 from blog_auto.db.indicators import series_points
 from blog_auto.fileio import write_text_atomic
+from blog_auto.gates.structure import schedule_row
 from blog_auto.images.chart import ecos_chart_data, render_chart
 from blog_auto.images.render import (
     Renderer,
@@ -19,6 +20,7 @@ from blog_auto.images.render import (
 from blog_auto.models import (
     TITLE_CARD_KEY,
     Block,
+    CardKind,
     ImageBlock,
     ListBlock,
     ParagraphBlock,
@@ -28,6 +30,7 @@ from blog_auto.models import (
     Research,
     Source,
     TableBlock,
+    is_card_kind,
 )
 
 STEP_ILLUSTRATION = "ILLUSTRATION"
@@ -36,12 +39,17 @@ TITLE_LINE_START_RATIO = 0.16
 TITLE_SHRINK_RATIO = 0.94
 TITLE_SHRINK_TRIES = 10
 TITLE_FIT_SELECTOR = "#band"
+CARD_WIDTH = 1080
+CARD_HEIGHT = 810
+CARD_FIT_SELECTOR = "#box"
 
 
 class Painter(Protocol):
     def title_card(
         self, *, lines: Sequence[str], label: str, footnote: str, palette: TitleCardPalette, out: Path
     ) -> None: ...
+
+    def card(self, *, kind: CardKind, lines: Sequence[str], palette: TitleCardPalette, out: Path) -> None: ...
 
     def chart(self, series_id: str, out: Path) -> None: ...
 
@@ -60,7 +68,7 @@ class ChromePainter:
     def title_card(
         self, *, lines: Sequence[str], label: str, footnote: str, palette: TitleCardPalette, out: Path
     ) -> None:
-        colors = {"background": palette.background, "accent": palette.accent, "text": TITLE_CARD_TEXT_COLOR}
+        colors = self._colors(palette)
         size = round(TITLE_CARD_SIZE * TITLE_LINE_START_RATIO)
         for _ in range(TITLE_SHRINK_TRIES):
             rendered = self._chrome().render_template(
@@ -73,6 +81,7 @@ class ChromePainter:
                 line_size=size,
                 label=label,
                 footnote=footnote,
+                brand=self._settings.blog.name,
                 colors=colors,
             )
             if not rendered.overflow:
@@ -81,6 +90,32 @@ class ChromePainter:
         raise RenderError(
             f"썸네일 문구가 대표 이미지의 가운데 띠 밖으로 넘칩니다(글자 {size}px 까지 줄임) — 문구를 줄이세요: "
             + " / ".join(lines)
+        )
+
+    def card(self, *, kind: CardKind, lines: Sequence[str], palette: TitleCardPalette, out: Path) -> None:
+        if not lines:
+            raise RuntimeError(f"내부 불변조건 위반: 검사를 지난 {kind} 카드의 줄이 비었음")
+        heading, *items = lines
+        rows = [_card_row(kind, item) for item in items]
+        scale = 1.0
+        for _ in range(TITLE_SHRINK_TRIES):
+            rendered = self._chrome().render_template(
+                "card.html",
+                out,
+                width=CARD_WIDTH,
+                height=CARD_HEIGHT,
+                fit_selector=CARD_FIT_SELECTOR,
+                kind=kind,
+                heading=heading,
+                rows=rows,
+                scale=scale,
+                colors=self._colors(palette),
+            )
+            if not rendered.overflow:
+                return
+            scale *= TITLE_SHRINK_RATIO
+        raise RenderError(
+            f"카드 글자가 카드 밖으로 넘칩니다(배율 {scale:.2f} 까지 줄임) — 줄을 줄이세요: " + " / ".join(lines)
         )
 
     def chart(self, series_id: str, out: Path) -> None:
@@ -94,6 +129,13 @@ class ChromePainter:
 
     def close(self) -> None:
         self._stack.close()
+
+    def _colors(self, palette: TitleCardPalette) -> dict[str, str]:
+        return {
+            "background": palette.background,
+            "accent": palette.accent,
+            "text": self._settings.images.title_card_text_color,
+        }
 
     def _chrome(self) -> Renderer:
         if self._renderer is None:
@@ -164,6 +206,9 @@ def assemble(
         if isinstance(block, ImageBlock) and block.kind == "chart":
             out = images_dir / f"block-{new_index}-chart.png"
             painter.chart(block.spec, out)
+        elif isinstance(block, ImageBlock) and is_card_kind(block.kind):
+            out = images_dir / f"block-{new_index}-{block.kind}.png"
+            painter.card(kind=block.kind, lines=block.card_lines(), palette=title_card_palette, out=out)
         elif isinstance(block, ImageBlock):
             svg = svgs.get(old_index)
             if svg is None:
@@ -191,6 +236,12 @@ def assemble(
     )
     reasons = tuple(f"블록 {index}({draft.blocks[index].type}) 뺌 — {reason}" for index, reason in omitted.items())
     return Assembled(package, reasons)
+
+
+def _card_row(kind: CardKind, item: str) -> dict[str, str]:
+    row = schedule_row(item) if kind == "schedule" else None
+    label, value = row if row is not None else ("", item)
+    return {"label": label, "value": value}
 
 
 def write_package(assembled: Assembled, post_dir: Path) -> None:

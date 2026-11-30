@@ -9,6 +9,7 @@ from blog_auto.private_values import (
     ACCOUNT,
     ID_MIN_CHARS,
     MY_BLOG,
+    MY_BLOG_NAME,
     MY_COMMENT,
     MY_TITLE,
     OTHER_BLOG,
@@ -93,6 +94,15 @@ def test_values_shorter_than_their_kind_minimum_are_not_searched() -> None:
     assert skipped == 2
 
 
+def test_short_korean_blog_name_is_still_searched() -> None:
+    kept, _ = searchable([PrivateValue(MY_BLOG_NAME, "돈길"), PrivateValue(MY_BLOG_NAME, "돈공부")])
+
+    hits = find_hits([("docs/a.md", "블로그 돈공부 소개")], kept)
+
+    assert [value.value for value in kept] == ["돈길", "돈공부"]
+    assert [hit.path for hit in hits] == ["docs/a.md"]
+
+
 def test_values_are_searched_without_their_surrounding_spaces() -> None:
     kept, _ = searchable([PrivateValue(OTHER_TITLE, "  남의 글 제목 예시입니다 \n")])
 
@@ -158,13 +168,19 @@ def test_settings_values_include_accounts_saved_only_in_the_key_folder(
         {
             TEST_TOKEN_LINE: f'token_file = "{accounts.parent}/claude-oauth-token"',
             'blog_id = ""': 'blog_id = "my_blog"',
+            'name = "시험 블로그"': 'name = "내 블로그명"',
             "accounts = []": 'accounts = ["main"]',
         }
     )
 
     values = {(value.kind, value.value) for value in settings_values(load_settings(config_file, tmp_path / ".env"))}
 
-    assert values == {(MY_BLOG, "my_blog"), (ACCOUNT, "main"), (ACCOUNT, "resting-acct")}
+    assert values == {
+        (MY_BLOG, "my_blog"),
+        (MY_BLOG_NAME, "내 블로그명"),
+        (ACCOUNT, "main"),
+        (ACCOUNT, "resting-acct"),
+    }
 
 
 def test_a_staged_version_that_differs_from_the_worktree_is_searched_under_a_marked_path() -> None:

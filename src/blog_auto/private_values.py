@@ -16,6 +16,7 @@ from blog_auto.style_packs import STYLE_PACKS_DIR
 ID_EDGE = "A-Za-z0-9_-"
 DIGIT_EDGE = "0-9"
 ID_MIN_CHARS = 4
+NAME_MIN_CHARS = 2
 TEXT_MIN_CHARS = 10
 BINARY_PROBE_BYTES = 8192
 STAGED_SUFFIX = " (스테이징된 버전)"
@@ -37,6 +38,7 @@ class Kind:
 
 
 MY_BLOG = Kind("내 블로그 ID", ID_MIN_CHARS, ID_EDGE)
+MY_BLOG_NAME = Kind("내 블로그명", NAME_MIN_CHARS, None)
 ACCOUNT = Kind("계정 이름", ID_MIN_CHARS, ID_EDGE)
 MY_TITLE = Kind("내 글 제목", TEXT_MIN_CHARS, None)
 MY_COMMENT = Kind("내가 등록한 댓글", TEXT_MIN_CHARS, None)
@@ -82,6 +84,7 @@ def _clean(value: PrivateValue) -> str:
 def settings_values(settings: Settings) -> list[PrivateValue]:
     return [
         PrivateValue(MY_BLOG, settings.blog.blog_id),
+        PrivateValue(MY_BLOG_NAME, settings.blog.name),
         *(PrivateValue(ACCOUNT, name) for name in settings.agent.accounts),
         *(PrivateValue(ACCOUNT, account.name) for account in list_accounts(settings.agent.token_file)),
     ]

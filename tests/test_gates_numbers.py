@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-from blog_auto.gates.numbers import allowed_values, flag_numbers
-from blog_auto.models import Fact, HeadingBlock, ParagraphBlock, PostDraft, Research
+from blog_auto.gates.numbers import allowed_values, card_numbers_outside_body, flag_numbers
+from blog_auto.models import Fact, HeadingBlock, ImageBlock, ParagraphBlock, PostDraft, Research
 
 TODAY = date(2026, 11, 18)
 ALLOWED = allowed_values(TODAY, ["연말정산 미리보기"])
@@ -164,3 +164,37 @@ def test_text_without_numbers_passes() -> None:
     research = Research(queries=[], sources=[], facts=[], reader_questions=[], conflicts=[], unverified=[])
 
     assert check_numbers(_draft("자격을 먼저 확인하세요."), research, ALLOWED) == []
+
+
+def _with_card(draft: PostDraft, *lines: str) -> PostDraft:
+    card = ImageBlock(type="image", kind="summary", spec="\n".join(lines), alt="요약", caption=None)
+    return draft.model_copy(update={"blocks": [*draft.blocks, card]})
+
+
+def test_card_number_missing_from_research_is_flagged_with_the_card_named() -> None:
+    draft = _with_card(_draft("최대 330만 원까지 받아요."), "한눈에 정리", "최대 500만 원")
+
+    flags = flag_numbers(draft, _research("최대 330만 원"), ALLOWED)
+
+    assert [(flag.text, flag.where) for flag in flags] == [("500만", "블록 1(요약 카드)")]
+
+
+def test_card_number_also_in_the_body_passes() -> None:
+    draft = _with_card(_draft("최대 330만 원까지 받아요."), "한눈에 정리", "최대 330만 원")
+
+    assert card_numbers_outside_body(draft, ALLOWED) == []
+
+
+def test_card_number_missing_from_the_body_is_refused() -> None:
+    draft = _with_card(_draft("최대 330만 원까지 받아요."), "한눈에 정리", "5월 31일까지 신청")
+
+    reasons = card_numbers_outside_body(draft, ALLOWED)
+
+    assert len(reasons) == 2
+    assert all("본문 글에 없습니다" in reason for reason in reasons)
+
+
+def test_card_may_carry_the_current_year_without_the_body_saying_it() -> None:
+    draft = _with_card(_draft("최대 330만 원까지 받아요."), "2026년 정리", "최대 330만 원")
+
+    assert card_numbers_outside_body(draft, ALLOWED) == []

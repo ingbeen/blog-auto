@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, TypeGuard, get_args
 
 from pydantic import BaseModel, HttpUrl
 
@@ -6,6 +6,8 @@ from blog_auto.config import TitleCardPalette, Topic
 from blog_auto.text import reader_lines
 
 TITLE_CARD_KEY = "title_card"
+CardKind = Literal["summary", "schedule"]
+CARD_KINDS: frozenset[str] = frozenset(get_args(CardKind))
 
 
 class Source(BaseModel):
@@ -98,13 +100,20 @@ class TableBlock(BaseModel):
 
 class ImageBlock(BaseModel):
     type: Literal["image"]
-    kind: Literal["chart", "illustration"]
+    kind: Literal["chart", "illustration", CardKind]
     spec: str
     alt: str
     caption: str | None
 
     def text_lines(self) -> list[str]:
         return reader_lines(self.caption or "")
+
+    def card_lines(self) -> list[str]:
+        return reader_lines(self.spec) if is_card_kind(self.kind) else []
+
+
+def is_card_kind(kind: str) -> TypeGuard[CardKind]:
+    return kind in CARD_KINDS
 
 
 class StickerBlock(BaseModel):

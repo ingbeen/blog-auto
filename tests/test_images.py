@@ -18,6 +18,7 @@ from blog_auto.images.chart import (
     render_chart,
 )
 from blog_auto.images.render import RenderError, png_size, reserialize_svg, svg_canvas_size
+from blog_auto.models import CardKind
 from blog_auto.writer.assemble import ChromePainter, pick_title_card_palette
 
 NAVY = TitleCardPalette(background="#1F3A5F", accent="#F2C14E")
@@ -207,3 +208,33 @@ def test_svg_is_rendered_only_after_check(painter: ChromePainter, tmp_path: Path
 
     assert png_size((tmp_path / "ok.png").read_bytes()) == (960, 540)
     assert not (tmp_path / "bad.png").exists()
+
+
+@pytest.mark.parametrize(
+    ("kind", "lines"),
+    [
+        ("summary", ("한눈에 정리", "신청은 정부24 에서", "최대 330만 원")),
+        ("schedule", ("어벤져스 개봉 정보", "개봉 · 12월 16일(수)", "관람 · 전국 극장")),
+    ],
+    ids=["summary", "schedule"],
+)
+def test_card_is_4_3_in_the_post_palette(
+    painter: ChromePainter, tmp_path: Path, kind: CardKind, lines: tuple[str, ...]
+) -> None:
+    out = tmp_path / "card.png"
+
+    painter.card(kind=kind, lines=lines, palette=NAVY, out=out)
+
+    pixels = matplotlib.image.imread(out)[..., :3]
+    assert png_size(out.read_bytes()) == (1080, 810)
+    assert list(pixels[0, 0]) == pytest.approx(_rgb(NAVY.background), abs=1 / 255)
+
+
+def test_overlong_card_line_is_refused_after_shrinking(painter: ChromePainter, tmp_path: Path) -> None:
+    with pytest.raises(RenderError, match="넘칩니다"):
+        painter.card(kind="summary", lines=("한눈에 정리", "가" * 60, "나"), palette=NAVY, out=tmp_path / "c.png")
+
+
+def test_card_without_lines_is_an_internal_invariant_violation(painter: ChromePainter, tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="내부 불변조건 위반"):
+        painter.card(kind="summary", lines=(), palette=NAVY, out=tmp_path / "c.png")

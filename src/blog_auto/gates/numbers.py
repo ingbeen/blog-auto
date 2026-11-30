@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from blog_auto.models import PostDraft, Research
+from blog_auto.gates.structure import CARD_NAMES
+from blog_auto.models import ImageBlock, PostDraft, Research
 
 MULTIPLIERS = {"조": 10**12, "억": 10**8, "천만": 10**7, "백만": 10**6, "십만": 10**5, "만": 10**4, "천": 10**3}
 COMPOUND_HEADS = frozenset({"조", "억", "만"})
@@ -102,6 +103,21 @@ def labeled_texts(draft: PostDraft) -> Iterator[tuple[str, str]]:
     for index, block in enumerate(draft.blocks):
         for line in block.text_lines():
             yield f"블록 {index}({block.type})", line
+        if isinstance(block, ImageBlock):
+            for line in block.card_lines():
+                yield f"블록 {index}({CARD_NAMES[block.kind]})", line
+
+
+def card_numbers_outside_body(draft: PostDraft, allowed: frozenset[Decimal]) -> list[str]:
+    body = allowed | known_values(line for block in draft.blocks for line in block.text_lines())
+    return [
+        f"블록 {index}({CARD_NAMES[block.kind]})의 숫자 「{mention.text}」가 본문 글에 없습니다 — 「{line}」."
+        " 이미지 속 글자는 검색이 읽지 못하니 본문에도 쓰거나 카드에서 빼세요"
+        for index, block in enumerate(draft.blocks)
+        if isinstance(block, ImageBlock)
+        for line in block.card_lines()
+        for mention in unsupported(line, body)
+    ]
 
 
 @dataclass(frozen=True)

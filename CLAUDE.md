@@ -16,7 +16,7 @@
 | `docs/COMMANDS.md` | 사람이 하는 것(설정 바꾸기 · 계정 지우기 · 로그인 · 확인)과 Claude 가 돌리는 반복 실행 명령 | 명령을 돌리거나 옵션을 바꿀 때, 사람이 설정 · 계정을 바꾸자고 할 때 |
 | `docs/SETUP.md` | 처음 한 번 준비 · 계정 추가 · 키 발급 | 새 PC · 새 계정 · 키가 만료됐을 때, 오류 문구가 가리킬 때 |
 
-문서 밖의 주인: 설정 값 → `config/config.toml` · 블로그 ID 와 계정 우선순위는 `config/local.toml`(git 제외)(문서에는 키 이름만), 동작 → 코드 · 테스트, 이력 → git, 측정 원문 → `runs/` · DB(로컬). 색인과 `docs/` 가 서로 맞는지, 문서가 가리키는 경로가 있는지는 `tests/test_docs.py` 가 본다.
+문서 밖의 주인: 설정 값 → `config/config.toml` · 블로그 ID · 블로그명과 계정 우선순위는 `config/local.toml`(git 제외)(문서에는 키 이름만), 동작 → 코드 · 테스트, 이력 → git, 측정 원문 → `runs/` · DB(로컬). 색인과 `docs/` 가 서로 맞는지, 문서가 가리키는 경로가 있는지는 `tests/test_docs.py` 가 본다.
 
 ## 스택
 
@@ -48,7 +48,7 @@
 | **네이버 로그인을 자동화하지 않는다.** 캡차·보안 확인을 우회하지 않는다. 감지되면 즉시 중단 | `publisher` 세션 검사 · `commenter` 화면 검사 → 인증 실패로 분류 |
 | **`ANTHROPIC_API_KEY` 가 환경에 있으면 시작을 거부한다** (값이 비어 있어도). 구독(`claude -p`)만 쓴다 | `agent.billing_guard` |
 | 파이프라인 에이전트에 **환경변수를 통째로 넘기지 않는다.** 화이트리스트만 | `agent.invoke` |
-| 비밀값(토큰·API 키)·개인 값(블로그 ID · 계정 이름 · 남의 블로그 ID 등 — `docs/GLOSSARY.md`)·크롬 프로필·DB·실행 기록은 **git 에 넣지 않는다** — 블로그 ID · 계정 이름은 `config/local.toml` 에 둔다 | `.gitignore` + `blog doctor`. 개인 값은 전체 검사의 개인 값 단계(`src/blog_auto/private_values.py`)도 본다 — 비밀값은 보지 않는다 |
+| 비밀값(토큰·API 키)·개인 값(블로그 ID · 블로그명 · 계정 이름 · 남의 블로그 ID 등 — `docs/GLOSSARY.md`)·크롬 프로필·DB·실행 기록은 **git 에 넣지 않는다** — 블로그 ID · 블로그명 · 계정 이름은 `config/local.toml` 에 둔다 | `.gitignore` + `blog doctor`. 개인 값은 전체 검사의 개인 값 단계(`src/blog_auto/private_values.py`)도 본다 — 비밀값은 보지 않는다 |
 | 크롬 프로필·Claude 전용 홈·키 파일은 **저장소 밖** `~/.blog-auto/` | 설정 기본값 |
 | 다른 블로그 글의 **문장을 재사용하지 않는다.** 패턴만 참고 | 유사도 게이트 · 댓글의 본문 겹침 검사 |
 

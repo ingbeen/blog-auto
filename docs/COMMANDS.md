@@ -17,7 +17,7 @@ uv run blog comment           # 댓글만 — 목록의 이웃 글에 댓글 · 
 
 ### 설정 바꾸기 — `config/config.toml` · `config/local.toml` 한 줄
 
-말로 부탁해도 된다. 블로그 ID · 계정 우선순위는 `config/local.toml`(git 제외), 나머지는 `config/config.toml` 이다. 설정은 실행이 시작할 때 읽는다 — 이미 돌고 있는 실행에는 반영되지 않는다.
+말로 부탁해도 된다. 블로그 ID · 블로그명 · 계정 우선순위는 `config/local.toml`(git 제외), 나머지는 `config/config.toml` 이다. 설정은 실행이 시작할 때 읽는다 — 이미 돌고 있는 실행에는 반영되지 않는다.
 
 | 하고 싶은 것 | 고칠 곳 | 반영 |
 | --- | --- | --- |

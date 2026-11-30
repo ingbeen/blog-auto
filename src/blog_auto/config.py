@@ -26,13 +26,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_FILE = REPO_ROOT / "config" / "config.toml"
 LOCAL_CONFIG_NAME = "local.toml"
 DEFAULT_LOCAL_FILE = DEFAULT_CONFIG_FILE.with_name(LOCAL_CONFIG_NAME)
-LOCAL_KEYS: dict[str, frozenset[str]] = {"blog": frozenset({"blog_id"}), "agent": frozenset({"accounts"})}
+LOCAL_KEYS: dict[str, frozenset[str]] = {"blog": frozenset({"blog_id", "name"}), "agent": frozenset({"accounts"})}
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
 Topic = Literal["policy", "economy", "finance", "realestate"]
 ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 PALETTE_COLORS_MIN = 5
-TITLE_CARD_TEXT_COLOR = "#FFFFFF"
 BODY_BACKGROUND = "#FFFFFF"
 CONTRAST_MIN = 4.5
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -41,6 +40,7 @@ HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Port = Annotated[int, Field(ge=1, le=65535)]
 Weekday = Annotated[int, Field(ge=1, le=7)]
 NonEmptyStr = Annotated[str, Field(min_length=1)]
+BlogName = Annotated[str, Field(min_length=1, max_length=25)]
 SearchDisplay = Annotated[int, Field(ge=1, le=100)]
 EcosCycle = Literal["A", "Q", "M", "D"]
 
@@ -79,6 +79,7 @@ class PathsConfig(_Section):
 
 class BlogConfig(_Section):
     blog_id: str
+    name: BlogName
     categories: dict[Topic, NonEmptyStr]
     category_numbers: dict[Topic, PositiveInt]
 
@@ -254,6 +255,9 @@ class WriterConfig(_Section):
     line_chars_max: PositiveInt
     block_lines_max: PositiveInt
     thumbnail_line_chars_max: PositiveInt
+    card_lines_min: PositiveInt
+    card_lines_max: PositiveInt
+    card_line_chars_max: PositiveInt
     emphasis_bold_max: NonNegativeInt
     emphasis_accent_max: NonNegativeInt
     emphasis_accent_chars_max: PositiveInt
@@ -279,6 +283,11 @@ class WriterConfig(_Section):
     @model_validator(mode="after")
     def _check_keyword_count_range(self) -> Self:
         _require_not_greater(self.keyword_count_min, self.keyword_count_max, "keyword_count_min", "keyword_count_max")
+        return self
+
+    @model_validator(mode="after")
+    def _check_card_lines_range(self) -> Self:
+        _require_not_greater(self.card_lines_min, self.card_lines_max, "card_lines_min", "card_lines_max")
         return self
 
     @field_validator("emphasis_accent_color")
@@ -344,6 +353,7 @@ class ImagesConfig(_Section):
     height: PositiveInt
     palette: tuple[HexColor, ...]
     title_card_palettes: tuple[TitleCardPalette, ...]
+    title_card_text_color: HexColor
     title_card_avoid_recent_count: NonNegativeInt
 
     @field_validator("palette")
@@ -361,11 +371,20 @@ class ImagesConfig(_Section):
         if duplicates:
             raise ValueError(f"배경이 겹칩니다: {', '.join(duplicates)} — 쌍마다 배경을 다르게 하세요")
         for palette in value:
-            _require_contrast(TITLE_CARD_TEXT_COLOR, palette.background, f"{palette.background} 배경의 흰 글자")
             _require_contrast(
                 palette.accent, palette.background, f"{palette.background} 배경의 강조색 {palette.accent}"
             )
         return value
+
+    @model_validator(mode="after")
+    def _require_readable_title_card_text(self) -> Self:
+        for palette in self.title_card_palettes:
+            _require_contrast(
+                self.title_card_text_color,
+                palette.background,
+                f"{palette.background} 배경의 글자 {self.title_card_text_color}",
+            )
+        return self
 
     @model_validator(mode="after")
     def _require_a_title_card_palette_left(self) -> Self:

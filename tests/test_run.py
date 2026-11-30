@@ -22,10 +22,12 @@ from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.lock import lock_path, run_lock
 from blog_auto.models import (
+    CardKind,
     CommentDraft,
     Fact,
     FactCheck,
     HeadingBlock,
+    ImageBlock,
     ParagraphBlock,
     PostDraft,
     Research,
@@ -85,6 +87,9 @@ class FakePainter:
     def title_card(
         self, *, lines: Sequence[str], label: str, footnote: str, palette: TitleCardPalette, out: Path
     ) -> None:
+        self._png(out)
+
+    def card(self, *, kind: CardKind, lines: Sequence[str], palette: TitleCardPalette, out: Path) -> None:
         self._png(out)
 
     def chart(self, series_id: str, out: Path) -> None:
@@ -253,6 +258,13 @@ DRAFT = PostDraft(
         HeadingBlock(type="heading", text="신청 방법"),
         ParagraphBlock(
             type="paragraph", text="홈택스에서 신청할 수 있어요.", align="left", source_ids=["s2"], emphasis=[]
+        ),
+        ImageBlock(
+            type="image",
+            kind="summary",
+            spec="한눈에 정리\n최대 330만 원\n홈택스에서 신청",
+            alt="근로장려금 요약",
+            caption=None,
         ),
     ],
 )

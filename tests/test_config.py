@@ -18,8 +18,8 @@ from blog_auto.config import (
 )
 
 WriteConfig = Callable[[dict[str, str]], Path]
-LOCAL_VALUES = '[blog]\nblog_id = "my_blog"\n\n[agent]\naccounts = ["main", "sub1"]\n'
-WITHOUT_LOCAL_KEYS = {'blog_id = ""': "", "accounts = []": ""}
+LOCAL_VALUES = '[blog]\nblog_id = "my_blog"\nname = "내 블로그"\n\n[agent]\naccounts = ["main", "sub1"]\n'
+WITHOUT_LOCAL_KEYS = {'blog_id = ""': "", 'name = "시험 블로그"': "", "accounts = []": ""}
 FINANCE_FORMAT_TABLE = """[formats.finance]
 name = "재테크"
 description = "재테크 제도 · 상품 유형 — 고르고 비교하는 기준이 핵심 (고지문 필수)"
@@ -113,6 +113,7 @@ def test_missing_local_values_point_to_the_local_file(write_config: WriteConfig,
 
     message = str(excinfo.value)
     assert "- blog.blog_id: 값이 없습니다 — config/local.toml 에 적으세요" in message
+    assert "- blog.name: 값이 없습니다 — config/local.toml 에 적으세요" in message
     assert "- agent.accounts: 값이 없습니다 — config/local.toml 에 적으세요" in message
 
 
@@ -227,6 +228,7 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         ('weekend_quiet = ["00:00", "10:00"]', 'weekend_quiet = ["10:00", "10:00"]', "notify.weekend_quiet"),
         ("accounts = []", 'accounts = ["sub3", "../keys"]', "agent.accounts"),
         ("accounts = []", 'accounts = ["sub3", "sub3"]', "agent.accounts"),
+        ('name = "시험 블로그"', f'name = "{"가" * 26}"', "blog.name"),
         ("post_start_five_hour_max = 0.5", "post_start_five_hour_max = 50", "agent.post_start_five_hour_max"),
         ("body_chars_min = 200", "body_chars_min = 0", "comment.body_chars_min"),
         ("body_tail_chars = 600", "body_tail_chars = 2001", "comment"),
@@ -236,15 +238,16 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
             "images.palette",
         ),
         (
-            '{ background = "#1E4D3A", accent = "#F2C14E" }',
-            '{ background = "#1f3a5f", accent = "#F2C14E" }',
+            '{ background = "#F3EACB", accent = "#1B6B50" }',
+            '{ background = "#ddefe3", accent = "#1B6B50" }',
             "images.title_card_palettes",
         ),
         (
-            '{ background = "#1F3A5F", accent = "#F2C14E" }',
-            '{ background = "#1F3A5F", accent = "#3A5A8F" }',
+            '{ background = "#DDEFE3", accent = "#1B6B50" }',
+            '{ background = "#DDEFE3", accent = "#7FB89C" }',
             "images.title_card_palettes",
         ),
+        ("card_lines_min = 2", "card_lines_min = 5", "writer"),
         ("title_card_avoid_recent_count = 3", "title_card_avoid_recent_count = 8", "images"),
     ],
 )
@@ -259,26 +262,34 @@ def test_invalid_value_is_rejected_with_location(
     assert f"- {location}" in str(excinfo.value)
 
 
-FIRST_TITLE_CARD_PALETTE = '{ background = "#1F3A5F", accent = "#F2C14E" }'
+FIRST_TITLE_CARD_PALETTE = '{ background = "#DDEFE3", accent = "#1B6B50" }'
 
 
-def test_title_card_background_reaching_white_text_contrast_4_5_is_accepted(
+def test_title_card_background_reaching_text_color_contrast_4_5_is_accepted(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:
-    config_file = write_config({FIRST_TITLE_CARD_PALETTE: '{ background = "#767676", accent = "#000000" }'})
+    config_file = write_config({FIRST_TITLE_CARD_PALETTE: '{ background = "#8E8E8E", accent = "#000000" }'})
 
     settings = load_settings(config_file, tmp_path / ".env")
 
-    assert settings.images.title_card_palettes[0].background == "#767676"
+    assert settings.images.title_card_palettes[0].background == "#8E8E8E"
 
 
-def test_title_card_background_below_white_text_contrast_4_5_is_refused(
+def test_title_card_background_below_text_color_contrast_4_5_is_refused(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:
-    config_file = write_config({FIRST_TITLE_CARD_PALETTE: '{ background = "#777777", accent = "#000000" }'})
+    config_file = write_config({FIRST_TITLE_CARD_PALETTE: '{ background = "#8D8D8D", accent = "#000000" }'})
 
-    with pytest.raises(ConfigError, match="#777777 배경의 흰 글자 대비가 4.47"):
+    with pytest.raises(ConfigError, match="#8D8D8D 배경의 글자 #1E2A24 대비가 4.48"):
         load_settings(config_file, tmp_path / ".env")
+
+
+def test_blog_name_up_to_the_naver_limit_of_25_chars_is_accepted(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({'name = "시험 블로그"': f'name = "{"가" * 25}"'})
+
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    assert len(settings.blog.name) == 25
 
 
 ACCENT_COLOR = 'emphasis_accent_color = "#1B6B50"'

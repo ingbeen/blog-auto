@@ -29,7 +29,7 @@
 | `policy` | 주제 정책이 다루지 않는다고 한 것 (미확인 정보 포함) |
 | `misleading` | 사실은 맞아도 독자가 다르게 이해하기 쉬운 표현 |
 
-제목 · 썸네일 문구(`thumbnail_lines`) · 요약(`summary`) · 태그 · 소제목 · 표 · 목록도 본다.
+제목 · 썸네일 문구(`thumbnail_lines`) · 요약(`summary`) · 태그 · 소제목 · 표 · 목록, 카드 이미지에 들어갈 글자(`image` 블록 중 `kind` 가 `summary` · `schedule` 인 것의 `spec` — 줄마다 한 줄)도 본다.
 
 ## 엄격도
 

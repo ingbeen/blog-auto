@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 
 from blog_auto.config import REPO_ROOT, Topic, load_settings
-from blog_auto.gates.structure import body_length, check_editor_shape, check_structure, order_problems
+from blog_auto.gates.structure import body_length, check_cards, check_editor_shape, check_structure, order_problems
 from blog_auto.models import (
     Block,
     DisclaimerBlock,
@@ -239,3 +239,74 @@ def test_tags_without_spaces_or_hash_pass() -> None:
     draft = _draft([ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])])
 
     assert _check(draft.model_copy(update={"tags": ["근로장려금", "2026연말정산"]})) == []
+
+
+def _card(kind: str, *lines: str) -> ImageBlock:
+    return _image(kind, "\n".join(lines))
+
+
+SUMMARY = _card("summary", "한눈에 정리", "신청은 정부24 에서", "최대 330만 원")
+SCHEDULE = _card("schedule", "신청 일정", "신청 · 12월 1일 ~ 15일", "장소 · 주민센터")
+
+
+def _cards(*blocks: Block, lines_min: int = 2, lines_max: int = 4, line_chars_max: int = 18) -> list[str]:
+    return check_cards(blocks, lines_min=lines_min, lines_max=lines_max, line_chars_max=line_chars_max)
+
+
+def test_one_summary_card_and_one_schedule_card_pass() -> None:
+    assert _cards(_p(), SCHEDULE, _h(), _p(), SUMMARY) == []
+
+
+@pytest.mark.parametrize("count", [0, 2], ids=["none", "two"])
+def test_post_needs_exactly_one_summary_card(count: int) -> None:
+    reasons = _cards(_p(), *([SUMMARY] * count))
+
+    assert len(reasons) == 1
+    assert f"요약 카드(image kind summary)가 {count}개" in reasons[0]
+
+
+def test_second_schedule_card_is_refused() -> None:
+    reasons = _cards(SUMMARY, SCHEDULE, SCHEDULE)
+
+    assert reasons == ["일정 카드(image kind schedule)가 2개입니다 — 최대 1개"]
+
+
+@pytest.mark.parametrize(
+    ("items", "passes"),
+    [(1, False), (2, True), (4, True), (5, False)],
+    ids=["below_min", "min", "max", "above_max"],
+)
+def test_card_item_count_must_be_within_the_range(items: int, passes: bool) -> None:
+    card = _card("summary", "한눈에 정리", *(f"항목 {number}" for number in range(items)))
+
+    assert (_cards(card) == []) is passes
+
+
+@pytest.mark.parametrize(("chars", "passes"), [(18, True), (19, False)], ids=["at_limit", "over_limit"])
+def test_card_line_length_is_capped_including_the_heading(chars: int, passes: bool) -> None:
+    card = _card("summary", "가" * chars, "항목 하나", "항목 둘")
+
+    assert (_cards(card) == []) is passes
+
+
+def test_empty_card_spec_is_refused() -> None:
+    reasons = _cards(_card("summary"))
+
+    assert len(reasons) == 1
+    assert "spec 이 비었습니다" in reasons[0]
+
+
+@pytest.mark.parametrize(
+    "item", ["12월 1일 ~ 15일", " · 12월 1일", "신청 · "], ids=["no_label", "empty_label", "empty_value"]
+)
+def test_schedule_card_items_need_a_label_and_a_value(item: str) -> None:
+    card = _card("schedule", "신청 일정", item, "장소 · 주민센터")
+
+    reasons = _cards(SUMMARY, card)
+
+    assert len(reasons) == 1
+    assert "「라벨 · 값」" in reasons[0]
+
+
+def test_summary_card_items_need_no_label() -> None:
+    assert _cards(_card("summary", "한눈에 정리", "정부24 · 복지로에서 신청", "최대 330만 원")) == []

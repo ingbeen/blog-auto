@@ -2,6 +2,7 @@ from collections.abc import Collection, Sequence
 
 from blog_auto.config import FormatConfig, Topic
 from blog_auto.models import (
+    CARD_KINDS,
     Block,
     DisclaimerBlock,
     DividerBlock,
@@ -17,6 +18,10 @@ from blog_auto.models import (
 from blog_auto.text import one_line
 
 THUMBNAIL_LINE_COUNT = 2
+SUMMARY_CARD_COUNT = 1
+SCHEDULE_CARD_MAX = 1
+CARD_LABEL_SEPARATOR = " · "
+CARD_NAMES = {"summary": "요약 카드", "schedule": "일정 카드"}
 
 
 def body_length(draft: PostDraft) -> int:
@@ -83,6 +88,58 @@ def check_thumbnail(lines: Sequence[str], max_chars: int) -> list[str]:
             reasons.append(
                 f"썸네일 문구 {number}줄 「{text}」이 {len(text)}자입니다 — {max_chars}자(공백 포함) 이하로 줄이세요"
             )
+    return reasons
+
+
+def check_cards(blocks: Sequence[Block], *, lines_min: int, lines_max: int, line_chars_max: int) -> list[str]:
+    cards = [
+        (index, block)
+        for index, block in enumerate(blocks)
+        if isinstance(block, ImageBlock) and block.kind in CARD_KINDS
+    ]
+    reasons = []
+    summaries = sum(block.kind == "summary" for _, block in cards)
+    if summaries != SUMMARY_CARD_COUNT:
+        reasons.append(
+            f"요약 카드(image kind summary)가 {summaries}개입니다"
+            f" — 마무리의 정리 바로 뒤에 정확히 {SUMMARY_CARD_COUNT}개 두세요"
+        )
+    schedules = sum(block.kind == "schedule" for _, block in cards)
+    if schedules > SCHEDULE_CARD_MAX:
+        reasons.append(f"일정 카드(image kind schedule)가 {schedules}개입니다 — 최대 {SCHEDULE_CARD_MAX}개")
+    for index, block in cards:
+        reasons += _card_problems(index, block, lines_min, lines_max, line_chars_max)
+    return reasons
+
+
+def schedule_row(line: str) -> tuple[str, str] | None:
+    label, separator, value = line.partition(CARD_LABEL_SEPARATOR)
+    return (label, value) if separator else None
+
+
+def _card_problems(index: int, block: ImageBlock, lines_min: int, lines_max: int, line_chars_max: int) -> list[str]:
+    where = f"블록 {index}({CARD_NAMES[block.kind]})"
+    lines = block.card_lines()
+    if not lines:
+        return [
+            f"{where}: spec 이 비었습니다 — 첫 줄은 카드 제목, 그 아래 {lines_min} ~ {lines_max}줄은 항목으로 쓰세요"
+        ]
+    reasons = []
+    items = lines[1:]
+    if not lines_min <= len(items) <= lines_max:
+        reasons.append(
+            f"{where}: 항목이 {len(items)}줄입니다 — 카드 제목(첫 줄) 아래 {lines_min} ~ {lines_max}줄로 쓰세요"
+        )
+    for line in lines:
+        if len(line) > line_chars_max:
+            reasons.append(f"{where}: 「{line}」이 {len(line)}자입니다 — {line_chars_max}자(공백 포함) 이하로 줄이세요")
+    if block.kind == "schedule":
+        for item in items:
+            if schedule_row(item) is None:
+                reasons.append(
+                    f"{where}: 「{item}」 — 일정 카드 항목은 「라벨{CARD_LABEL_SEPARATOR}값」 꼴로 쓰세요"
+                    f" (라벨은 개봉 · 기간 · 장소처럼 짧게)"
+                )
     return reasons
 
 

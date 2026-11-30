@@ -9,7 +9,7 @@ runs_dir = "runs"
 home_dir = "~/.blog-auto"                       # 저장소 밖
 log_dir = "~/Library/Logs/blog-auto"
 
-[blog]                                          # blog_id 는 config/local.toml
+[blog]                                          # blog_id · name 은 config/local.toml
 
 [blog.categories]                               # 형식마다 발행 창의 카테고리 이름. 블로그에서 이름을 바꾸면 여기도
 policy = "재테크 · 정책"
@@ -235,6 +235,9 @@ illustration_max = 1
 line_chars_max = 50                             # 문단 한 줄(공백 포함) 상한 — 넘으면 알림만
 block_lines_max = 5                             # 문단 블록 하나의 줄 수 상한 — 넘으면 알림만
 thumbnail_line_chars_max = 10                   # 대표 이미지 썸네일 문구 한 줄(공백 포함) 상한 — 넘으면 재작성
+card_lines_min = 2                              # 요약 · 일정 카드의 항목 줄 수(카드 제목 줄 빼고) — 벗어나면 재작성
+card_lines_max = 4
+card_line_chars_max = 18                        # 카드 한 줄(카드 제목 포함, 공백 포함) 상한 — 넘으면 재작성
 emphasis_bold_max = 5                           # 본문 강조 — 굵게는 글당 이만큼(한 줄 안의 조각). 넘는 조각은 버린다
 emphasis_accent_max = 2                         # 강조색(굵게 + 색)은 글당 이만큼
 emphasis_accent_chars_max = 25                  # 강조색 조각 글자 수 상한(공백 포함)
@@ -280,16 +283,14 @@ font_family = "Pretendard"
 width = 960
 height = 540
 palette = ["#1F3A5F", "#4A90C2", "#F2C14E", "#E8E8E8", "#333333"]
-title_card_palettes = [                         # 대표 이미지 색 — 글마다 한 쌍. 강조색은 썸네일 둘째 줄 · 꼬리표 · 줄
-    { background = "#1F3A5F", accent = "#F2C14E" },
-    { background = "#1E4D3A", accent = "#F2C14E" },
-    { background = "#4A2545", accent = "#F7B2C4" },
-    { background = "#7A2E1F", accent = "#FFD8A8" },
-    { background = "#0F4C5C", accent = "#FFD166" },
-    { background = "#2B2D42", accent = "#8EECF5" },
-    { background = "#3D2C6E", accent = "#FFC857" },
-    { background = "#3F4A1E", accent = "#E9F5A1" },
+title_card_palettes = [                         # 대표 이미지 · 카드 색 — 글마다 한 쌍. 강조색은 썸네일 둘째 줄 · 꼬리표 · 줄 · 아래 띠
+    { background = "#DDEFE3", accent = "#1B6B50" },
+    { background = "#F3EACB", accent = "#1B6B50" },
+    { background = "#D9EAF5", accent = "#1B6B50" },
+    { background = "#F8DED4", accent = "#1B6B50" },
+    { background = "#E4DFF3", accent = "#1B6B50" },
 ]
+title_card_text_color = "#1E2A24"               # 대표 이미지 · 카드의 글자색 — 배경마다 대비 4.5 이상
 title_card_avoid_recent_count = 3               # 최근 이만큼의 내 글이 쓴 배경은 고르지 않는다
 
 # ---------------------------------------------------------------- 브라우저·임시저장
