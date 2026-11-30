@@ -147,7 +147,7 @@ finance = ["예금 금리", "공매도", "주식 양도세"]
 realestate = ["부동산 대책", "재건축 부담금", "청약 제도", "대출 규제", "주택가격 동향", "주거 지원", "부동산 세금"]
 
 [collector.limits]                              # 코드가 세는 호출 상한 (KST 날짜 · 달) — 콘솔 한도보다 낮게
-search_per_day = 800                            # 네이버 검색 (뉴스)
+search_per_day = 800                            # 네이버 검색 (수집의 뉴스 · 작성의 블로그 검색)
 search_per_month = 18000
 datalab_per_day = 25
 datalab_per_month = 900
@@ -185,8 +185,10 @@ chart_style = "line"
 
 # ---------------------------------------------------------------- 작성·검사
 [writer]
-length_min = 1500                               # 본문 글자 수 (표·이미지 제외)
-length_max = 3500
+length_min = 1500                               # 본문 글자 수 (공백 · 표 · 이미지 제외)
+length_max = 2000
+keyword_count_min = 3                           # 본문에 키워드를 넣을 횟수(공백 무시) — 이보다 적거나 도입에 없으면 재작성
+keyword_count_max = 5                           # 작성 프롬프트에만 쓴다 — 넘어도 검사하지 않는다
 illustration_max = 1
 line_chars_max = 50                             # 문단 한 줄(공백 포함) 상한 — 넘으면 알림만
 block_lines_max = 5                             # 문단 블록 하나의 줄 수 상한 — 넘으면 알림만
@@ -194,6 +196,7 @@ thumbnail_line_chars_max = 10                   # 대표 이미지 썸네일 문
 emphasis_bold_max = 5                           # 본문 강조 — 굵게는 글당 이만큼(한 줄 안의 조각). 넘는 조각은 버린다
 emphasis_accent_max = 2                         # 강조색(굵게 + 색)은 글당 이만큼
 emphasis_accent_chars_max = 25                  # 강조색 조각 글자 수 상한(공백 포함)
+emphasis_accent_color = "#1B6B50"               # 강조색 — 흰 바탕 대비 4.5 이상
 table_columns_max = 3                           # 에디터 표 열 수 상한 — 넘으면 재작성
 table_cell_chars_max = 8                        # 3열 표 칸 한 줄 글자 수 — 넘으면 가독성 알림. 열이 적으면 × 3 ÷ 열 수
 official_domains = [                            # 도메인 경계로 판정 — 정확히 같거나 .<도메인> 으로 끝남
@@ -218,6 +221,8 @@ min_official = 1                                # 공식 출처 검사를 하는
 similarity_max = 0.30                           # 문자 5-gram 자카드 유사도 상한
 similarity_recent_days = 90
 reference_overlap_min_chars = 15                # 참고 샘플(남의 글)과 공백 빼고 이만큼 이어서 같으면 실패
+title_similarity_max = 0.40                     # 제목 유사율 상한 — 키워드를 뺀 글자 2-gram 자카드
+title_compare_count = 30                        # 제목을 견줄 같은 키워드 블로그 검색 결과 수 (정확도순, 1 ~ 100)
 url_timeout_seconds = 10
 
 # ---------------------------------------------------------------- 스타일·이미지

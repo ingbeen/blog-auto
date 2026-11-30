@@ -117,6 +117,8 @@ def write_variables(
         "banned_md": banned_md,
         "length_min": writer.length_min,
         "length_max": writer.length_max,
+        "keyword_count_min": writer.keyword_count_min,
+        "keyword_count_max": writer.keyword_count_max,
         "line_chars_max": writer.line_chars_max,
         "block_lines_max": writer.block_lines_max,
         "thumbnail_line_chars_max": writer.thumbnail_line_chars_max,

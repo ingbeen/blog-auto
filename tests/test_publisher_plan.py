@@ -35,6 +35,7 @@ from blog_auto.publisher.plan import (
 )
 
 TITLE = "제목"
+ACCENT = "#2A5D3C"
 START = (TypeTitle(TITLE), FocusBody(), PasteImage(TITLE_CARD_KEY))
 TITLE_ALIGN = AlignPicture("image", 0)
 TITLE_CARD = ImageExpectation(TITLE_CARD_KEY, caption="", ai=False)
@@ -86,7 +87,7 @@ def _paste(html: str, text: str, *, enter: bool, left: bool = False, heading: bo
 
 
 def test_first_paragraph_goes_right_after_title_card() -> None:
-    plan = plan_editor(TITLE, [_p("가\n나")])
+    plan = plan_editor(TITLE, [_p("가\n나")], accent_color=ACCENT)
 
     assert plan.actions == (*START, _paste("<p>가</p><p>나</p>", "가\n나", enter=False), TITLE_ALIGN)
     assert plan.expected is not None
@@ -96,7 +97,7 @@ def test_first_paragraph_goes_right_after_title_card() -> None:
 
 
 def test_blank_line_between_blocks() -> None:
-    plan = plan_editor(TITLE, [_p("앞"), _h("소제목"), _p("뒤")])
+    plan = plan_editor(TITLE, [_p("앞"), _h("소제목"), _p("뒤")], accent_color=ACCENT)
 
     assert plan.actions[3:] == (
         _paste("<p>앞</p>", "앞", enter=False),
@@ -109,7 +110,7 @@ def test_blank_line_between_blocks() -> None:
 
 
 def test_table_caption_and_following_paragraph_in_one_paste() -> None:
-    plan = plan_editor(TITLE, [_p("앞"), _table(caption="표 설명"), _p("뒤")])
+    plan = plan_editor(TITLE, [_p("앞"), _table(caption="표 설명"), _p("뒤")], accent_color=ACCENT)
 
     group = [action for action in plan.actions if isinstance(action, PasteHtml)][-1]
     assert group.html.startswith(f"{BLANK}<table")
@@ -121,7 +122,7 @@ def test_table_caption_and_following_paragraph_in_one_paste() -> None:
 
 
 def test_every_table_cell_carries_its_own_border_style() -> None:
-    plan = plan_editor(TITLE, [_p("앞"), _table(), _p("뒤")])
+    plan = plan_editor(TITLE, [_p("앞"), _table(), _p("뒤")], accent_color=ACCENT)
 
     group = [action for action in plan.actions if isinstance(action, PasteHtml)][-1]
     cells = re.findall(r"<t[hd]\b[^>]*>", group.html)
@@ -130,7 +131,7 @@ def test_every_table_cell_carries_its_own_border_style() -> None:
 
 
 def test_table_right_after_heading_has_no_blank_line_before_it() -> None:
-    plan = plan_editor(TITLE, [_p("앞"), _h("표로 보기"), _table(caption="표 설명"), _p("뒤")])
+    plan = plan_editor(TITLE, [_p("앞"), _h("표로 보기"), _table(caption="표 설명"), _p("뒤")], accent_color=ACCENT)
 
     group = [action for action in plan.actions if isinstance(action, PasteHtml)][-1]
     assert group.enter_before is True
@@ -141,8 +142,8 @@ def test_table_right_after_heading_has_no_blank_line_before_it() -> None:
 
 
 def test_centered_paragraph_then_back_to_left() -> None:
-    paragraph = plan_editor(TITLE, [_p("가운데", "center"), _p("왼쪽")])
-    heading = plan_editor(TITLE, [_p("가운데", "center"), _h()])
+    paragraph = plan_editor(TITLE, [_p("가운데", "center"), _p("왼쪽")], accent_color=ACCENT)
+    heading = plan_editor(TITLE, [_p("가운데", "center"), _h()], accent_color=ACCENT)
 
     assert paragraph.actions[3:] == (
         _paste('<p style="text-align:center">가운데</p>', "가운데", enter=False),
@@ -153,7 +154,7 @@ def test_centered_paragraph_then_back_to_left() -> None:
 
 
 def test_divider_then_heading_pasted_together_without_blank_after_divider() -> None:
-    plan = plan_editor(TITLE, [_p("앞"), DIVIDER, _h("소제목"), _p("뒤")])
+    plan = plan_editor(TITLE, [_p("앞"), DIVIDER, _h("소제목"), _p("뒤")], accent_color=ACCENT)
 
     assert plan.actions[3:] == (
         _paste(f"<p>앞</p>{BLANK}<hr><p>소제목</p>", "앞\n소제목", enter=False, heading=True),
@@ -167,7 +168,7 @@ def test_divider_then_heading_pasted_together_without_blank_after_divider() -> N
 
 
 def test_divider_between_paragraphs_keeps_blanks_on_both_sides() -> None:
-    plan = plan_editor(TITLE, [_p("앞"), DIVIDER, _p("뒤")])
+    plan = plan_editor(TITLE, [_p("앞"), DIVIDER, _p("뒤")], accent_color=ACCENT)
 
     assert plan.actions[3:] == (_paste(f"<p>앞</p>{BLANK}<hr>{BLANK}<p>뒤</p>", "앞\n뒤", enter=False), TITLE_ALIGN)
 
@@ -184,7 +185,7 @@ def test_pictures_without_enter_or_blank_and_finishing_steps_last() -> None:
         _p("다"),
     ]
 
-    plan = plan_editor(TITLE, blocks)
+    plan = plan_editor(TITLE, blocks, accent_color=ACCENT)
 
     assert plan.actions[3:] == (
         _paste("<p>앞</p>", "앞", enter=False),
@@ -217,7 +218,7 @@ def _quote(text: str, style: str) -> QuoteBlock:
 def test_bubble_quote_is_pasted_as_a_quote_and_switched_after_everything() -> None:
     blocks: list[Block] = [_p("앞"), _quote("공식", "default"), _p("가"), _quote("핵심", "bubble"), _p("나")]
 
-    plan = plan_editor(TITLE, blocks)
+    plan = plan_editor(TITLE, blocks, accent_color=ACCENT)
 
     assert plan.expected is not None
     pasted = "".join(action.html for action in plan.actions if isinstance(action, PasteHtml))
@@ -227,7 +228,7 @@ def test_bubble_quote_is_pasted_as_a_quote_and_switched_after_everything() -> No
 
 
 def test_default_quotes_need_no_switch() -> None:
-    plan = plan_editor(TITLE, [_p("앞"), _quote("공식", "default"), _p("뒤")])
+    plan = plan_editor(TITLE, [_p("앞"), _quote("공식", "default"), _p("뒤")], accent_color=ACCENT)
 
     assert plan.expected is not None
     assert not any(isinstance(action, BubbleQuote) for action in plan.actions)
@@ -235,8 +236,8 @@ def test_default_quotes_need_no_switch() -> None:
 
 
 def test_skipped_sticker_plans_as_if_it_was_never_there() -> None:
-    skipped = plan_editor(TITLE, [_p("가"), _sticker(), _p("나"), _image()], skip={1})
-    absent = plan_editor(TITLE, [_p("가"), _p("나"), _image()])
+    skipped = plan_editor(TITLE, [_p("가"), _sticker(), _p("나"), _image()], skip={1}, accent_color=ACCENT)
+    absent = plan_editor(TITLE, [_p("가"), _p("나"), _image()], accent_color=ACCENT)
 
     assert skipped.actions[:5] == absent.actions[:5]
     assert (skipped.actions[5], absent.actions[5]) == (PasteImage("3"), PasteImage("2"))
@@ -252,7 +253,7 @@ def test_skipped_sticker_plans_as_if_it_was_never_there() -> None:
         (_em("신청은 5월 1일부터예요.", "5월 1일부터", "bold"), "<p>신청은 <b>5월 1일부터</b>예요.</p>"),
         (
             _em("늦으면 못 받아요.", "못 받아요", "accent"),
-            '<p>늦으면 <b><span style="color:#D9381E">못 받아요</span></b>.</p>',
+            f'<p>늦으면 <b><span style="color:{ACCENT}">못 받아요</span></b>.</p>',
         ),
         (_em("소득 A<B 인 가구", "A<B", "bold"), "<p>소득 <b>A&lt;B</b> 인 가구</p>"),
         (_em("30일\n다시 30일", "30일", "bold"), "<p><b>30일</b></p><p>다시 30일</p>"),
@@ -263,15 +264,15 @@ def test_skipped_sticker_plans_as_if_it_was_never_there() -> None:
 def test_emphasis_is_pasted_as_bold_or_accent(block: ParagraphBlock, expected: str) -> None:
     plain = ParagraphBlock.model_validate(block.model_dump() | {"emphasis": []})
 
-    plan = plan_editor(TITLE, [block])
+    plan = plan_editor(TITLE, [block], accent_color=ACCENT)
 
     paste = next(action for action in plan.actions if isinstance(action, PasteHtml))
     assert paste.html == expected
-    assert plan.expected == plan_editor(TITLE, [plain]).expected
+    assert plan.expected == plan_editor(TITLE, [plain], accent_color=ACCENT).expected
 
 
 def test_empty_post_has_only_title_and_title_card() -> None:
-    plan = plan_editor(TITLE, [])
+    plan = plan_editor(TITLE, [], accent_color=ACCENT)
 
     assert plan.actions == (*START, TITLE_ALIGN)
     assert plan.expected is not None
@@ -283,7 +284,7 @@ def test_line_breaks_are_br_in_quote_and_list_but_heading_is_one_line() -> None:
     quote = QuoteBlock(type="quote", text="가\n나", source_ids=[], style="default")
     items = ListBlock(type="list", items=["하나\n둘", "셋"], ordered=False, source_ids=[])
 
-    plan = plan_editor(TITLE, [_p(), quote, _p(), _h("위\n아래"), _p(), items, _p()])
+    plan = plan_editor(TITLE, [_p(), quote, _p(), _h("위\n아래"), _p(), items, _p()], accent_color=ACCENT)
 
     pasted = [action.html for action in plan.actions if isinstance(action, PasteHtml)]
     assert "<blockquote>가<br>나</blockquote>" in pasted[1]
@@ -294,8 +295,8 @@ def test_line_breaks_are_br_in_quote_and_list_but_heading_is_one_line() -> None:
 
 
 def test_untested_shape_gets_reasons_and_no_actions() -> None:
-    first = plan_editor(TITLE, [_h(), _p()])
-    shifted = plan_editor(TITLE, [_p(), _sticker(), _h(), _image()], skip={1})
+    first = plan_editor(TITLE, [_h(), _p()], accent_color=ACCENT)
+    shifted = plan_editor(TITLE, [_p(), _sticker(), _h(), _image()], skip={1}, accent_color=ACCENT)
 
     assert first.actions == ()
     assert first.expected is None
@@ -347,7 +348,7 @@ def test_every_accepted_shape_has_a_plan(length: int) -> None:
         blocks = [ALPHABET[symbol]() for symbol in symbols]
         reasons = order_problems(list(enumerate(blocks)))
 
-        plan = plan_editor(TITLE, blocks)
+        plan = plan_editor(TITLE, blocks, accent_color=ACCENT)
 
         shape = "".join(symbols)
         if reasons:

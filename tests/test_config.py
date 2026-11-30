@@ -178,6 +178,10 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         ('forbidden_click_pattern = "발행|공개|게시|등록|삭제"', 'forbidden_click_pattern = "발행("', "publisher"),
         ("similarity_max = 0.30", "similarity_max = 1.5", "gates.similarity_max"),
         ("length_min = 1500", "length_min = 4000", "writer"),
+        ("keyword_count_min = 3", "keyword_count_min = 6", "writer"),
+        ('emphasis_accent_color = "#1B6B50"', 'emphasis_accent_color = "1B6B50"', "writer.emphasis_accent_color"),
+        ("title_similarity_max = 0.40", "title_similarity_max = 1.5", "gates.title_similarity_max"),
+        ("title_compare_count = 30", "title_compare_count = 101", "gates.title_compare_count"),
         ("delay_ms_min = 400", "delay_ms_min = 2000", "browser"),
         ("extract_wait_seconds_min = 10", "extract_wait_seconds_min = 40", "style"),
         ("search_per_day = 800", "search_per_day = 20000", "collector.limits"),
@@ -242,6 +246,24 @@ def test_title_card_background_below_white_text_contrast_4_5_is_refused(
     config_file = write_config({FIRST_TITLE_CARD_PALETTE: '{ background = "#777777", accent = "#000000" }'})
 
     with pytest.raises(ConfigError, match="#777777 배경의 흰 글자 대비가 4.47"):
+        load_settings(config_file, tmp_path / ".env")
+
+
+ACCENT_COLOR = 'emphasis_accent_color = "#1B6B50"'
+
+
+def test_accent_color_reaching_contrast_4_5_on_white_is_accepted(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({ACCENT_COLOR: 'emphasis_accent_color = "#767676"'})
+
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    assert settings.writer.emphasis_accent_color == "#767676"
+
+
+def test_accent_color_below_contrast_4_5_on_white_is_refused(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({ACCENT_COLOR: 'emphasis_accent_color = "#777777"'})
+
+    with pytest.raises(ConfigError, match="흰 바탕의 강조색 #777777 대비가 4.47"):
         load_settings(config_file, tmp_path / ".env")
 
 

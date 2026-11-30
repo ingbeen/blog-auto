@@ -161,6 +161,27 @@ SNAPSHOT_JS = """() => [...document.querySelectorAll('article.se-components-wrap
   return {kind, text, paragraphs, image, align, layout};
 })"""
 
+BODY_FONTS_JS = """() => {
+  const groups = new Map();
+  const selector = 'article.se-components-wrap > .se-component.se-text p.se-text-paragraph';
+  for (const p of document.querySelectorAll(selector)) {
+    if (!p.innerText.replace(/\\u200b/g, '').trim()) continue;
+    const node = p.querySelector('span') || p;
+    const style = getComputedStyle(node);
+    const classes = [...new Set([...p.classList, ...node.classList])].filter(n => !n.startsWith('se-text-paragraph'));
+    const entry = {
+      font_family: style.fontFamily,
+      font_size: style.fontSize,
+      line_height: style.lineHeight,
+      classes: classes.sort().join(' '),
+    };
+    const key = JSON.stringify(entry);
+    const found = groups.get(key);
+    if (found) { found.paragraphs += 1; } else { groups.set(key, {...entry, paragraphs: 1}); }
+  }
+  return [...groups.values()];
+}"""
+
 SCROLLER_JS = """(step) => {
   let el = document.querySelector('article.se-components-wrap');
   while (el && !(el.scrollHeight > el.clientHeight + 10 && getComputedStyle(el).overflowY !== 'visible')) {
@@ -537,6 +558,10 @@ class Snapshot:
 
 def read_snapshot(page: Page) -> Snapshot:
     return snapshot_from_components(page.evaluate(SNAPSHOT_JS))
+
+
+def read_body_fonts(page: Page) -> list[dict[str, Any]]:
+    return page.evaluate(BODY_FONTS_JS)
 
 
 def wait_for_match(page: Page, expected: Expected, *, timeout: float = MATCH_TIMEOUT_SECONDS) -> list[str]:

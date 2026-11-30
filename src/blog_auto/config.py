@@ -35,14 +35,15 @@ FORMAT_NAMES: Mapping[Topic, str] = {"policy": "정책", "economy": "경제", "f
 ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 PALETTE_COLORS_MIN = 5
 TITLE_CARD_TEXT_COLOR = "#FFFFFF"
-TITLE_CARD_CONTRAST_MIN = 4.5
+BODY_BACKGROUND = "#FFFFFF"
+CONTRAST_MIN = 4.5
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 UnitInterval = Annotated[float, Field(ge=0.0, le=1.0)]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Port = Annotated[int, Field(ge=1, le=65535)]
 Weekday = Annotated[int, Field(ge=1, le=7)]
 NonEmptyStr = Annotated[str, Field(min_length=1)]
-NewsDisplay = Annotated[int, Field(ge=1, le=100)]
+SearchDisplay = Annotated[int, Field(ge=1, le=100)]
 EcosCycle = Literal["A", "Q", "M", "D"]
 
 
@@ -181,7 +182,7 @@ class EcosSeriesConfig(_Section):
 class CollectorConfig(_Section):
     topics: tuple[Topic, ...]
     datalab_top_n: PositiveInt
-    news_display: NewsDisplay
+    news_display: SearchDisplay
     news_phrase_pool: PositiveInt
     news_phrase_top_n: PositiveInt
     review_top_n: PositiveInt
@@ -223,6 +224,8 @@ class CollectorConfig(_Section):
 class WriterConfig(_Section):
     length_min: PositiveInt
     length_max: PositiveInt
+    keyword_count_min: PositiveInt
+    keyword_count_max: PositiveInt
     illustration_max: NonNegativeInt
     line_chars_max: PositiveInt
     block_lines_max: PositiveInt
@@ -230,6 +233,7 @@ class WriterConfig(_Section):
     emphasis_bold_max: NonNegativeInt
     emphasis_accent_max: NonNegativeInt
     emphasis_accent_chars_max: PositiveInt
+    emphasis_accent_color: HexColor
     table_columns_max: PositiveInt
     table_cell_chars_max: PositiveInt
     official_domains: tuple[str, ...]
@@ -248,6 +252,17 @@ class WriterConfig(_Section):
         _require_not_greater(self.length_min, self.length_max, "length_min", "length_max")
         return self
 
+    @model_validator(mode="after")
+    def _check_keyword_count_range(self) -> Self:
+        _require_not_greater(self.keyword_count_min, self.keyword_count_max, "keyword_count_min", "keyword_count_max")
+        return self
+
+    @field_validator("emphasis_accent_color")
+    @classmethod
+    def _check_accent_contrast(cls, value: str) -> str:
+        _require_contrast(value, BODY_BACKGROUND, f"흰 바탕의 강조색 {value}")
+        return value
+
 
 class GatesConfig(_Section):
     min_queries: PositiveInt
@@ -256,6 +271,8 @@ class GatesConfig(_Section):
     similarity_max: UnitInterval
     similarity_recent_days: PositiveInt
     reference_overlap_min_chars: PositiveInt
+    title_similarity_max: UnitInterval
+    title_compare_count: SearchDisplay
     url_timeout_seconds: PositiveFloat
 
 
@@ -290,9 +307,9 @@ def _relative_luminance(color: str) -> float:
 def _require_contrast(foreground: str, background: str, name: str) -> None:
     lighter, darker = sorted((_relative_luminance(foreground), _relative_luminance(background)), reverse=True)
     ratio = (lighter + 0.05) / (darker + 0.05)
-    if ratio < TITLE_CARD_CONTRAST_MIN:
+    if ratio < CONTRAST_MIN:
         raise ValueError(
-            f"{name} 대비가 {int(ratio * 100) / 100:.2f} 입니다 — {TITLE_CARD_CONTRAST_MIN} 이상이 되게 색을 바꾸세요"
+            f"{name} 대비가 {int(ratio * 100) / 100:.2f} 입니다 — {CONTRAST_MIN} 이상이 되게 색을 바꾸세요"
         )
 
 

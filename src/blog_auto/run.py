@@ -187,6 +187,7 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                 painter_factory=deps.painter_factory,
                 driver_factory=deps.driver_factory,
                 transport=deps.link_transport,
+                api_transport=deps.collect_transport,
                 now=now,
                 rng=deps.rng,
                 chrome_quitter=deps.chrome_quitter if request.trigger == "SCHEDULE" else None,

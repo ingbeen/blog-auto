@@ -93,7 +93,9 @@ def _builders() -> dict[str, dict[str, Any]]:
             banned_md="- 금지",
             writer=WriterConfig(
                 length_min=1500,
-                length_max=3500,
+                length_max=2000,
+                keyword_count_min=3,
+                keyword_count_max=5,
                 illustration_max=1,
                 line_chars_max=50,
                 block_lines_max=5,
@@ -101,6 +103,7 @@ def _builders() -> dict[str, dict[str, Any]]:
                 emphasis_bold_max=5,
                 emphasis_accent_max=2,
                 emphasis_accent_chars_max=25,
+                emphasis_accent_color="#1B6B50",
                 table_columns_max=3,
                 table_cell_chars_max=8,
                 official_domains=("korea.kr",),

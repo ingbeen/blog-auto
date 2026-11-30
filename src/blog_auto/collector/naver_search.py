@@ -10,6 +10,7 @@ from blog_auto.collector.apihub import BASE_URL, ApiHubAuth
 from blog_auto.collector.http import Api, ApiCaller, CollectorError, classify_by_status
 
 NEWS_PATH = "/search/v1/news"
+BLOG_PATH = "/search/v1/blog"
 OTHER_RETRY_WAIT_SECONDS = 1.0
 
 _TAG = re.compile(r"<[^>]+>")
@@ -25,6 +26,12 @@ class NewsItem:
     raw: Mapping[str, Any]
 
 
+@dataclass(frozen=True)
+class BlogItem:
+    title: str
+    blogger_link: str
+
+
 class NaverSearchClient:
     def __init__(self, caller: ApiCaller, auth: ApiHubAuth) -> None:
         self._caller = caller
@@ -37,6 +44,17 @@ class NaverSearchClient:
             raise CollectorError(Api.SEARCH, FailureKind.OTHER, f"뉴스 검색 응답에 items 목록이 없습니다 ({query})")
         return [
             NewsItem(title=clean_title(item["title"]), raw=item)
+            for item in items
+            if isinstance(item, dict) and isinstance(item.get("title"), str)
+        ]
+
+    def blog(self, query: str, display: int) -> list[BlogItem]:
+        data = self._get(BLOG_PATH, {"query": query, "display": str(display), "sort": "sim", "format": "json"})
+        items = data.get("items")
+        if not isinstance(items, list):
+            raise CollectorError(Api.SEARCH, FailureKind.OTHER, f"블로그 검색 응답에 items 목록이 없습니다 ({query})")
+        return [
+            BlogItem(title=clean_title(item["title"]), blogger_link=str(item.get("bloggerlink") or ""))
             for item in items
             if isinstance(item, dict) and isinstance(item.get("title"), str)
         ]

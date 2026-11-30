@@ -198,6 +198,10 @@ def _naver(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=(FIXTURES / "searchad-keywordstool.json").read_text(encoding="utf-8"))
     if path == "/search/v1/news":
         return httpx.Response(200, text=(FIXTURES / "search-news.json").read_text(encoding="utf-8"))
+    if path == "/search/v1/blog":
+        return httpx.Response(
+            200, json={"items": [{"title": "다른 블로그 글", "bloggerlink": "https://blog.naver.com/x"}]}
+        )
     if path == "/search-trend/v1/search":
         recorded = json.loads((FIXTURES / "datalab-search.json").read_text(encoding="utf-8"))
         sample = recorded["results"][0]
@@ -208,6 +212,8 @@ def _naver(request: httpx.Request) -> httpx.Response:
 
 
 def _broken_naver(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/search/v1/blog":
+        raise httpx.ConnectError("네이버에 닿지 않음", request=request)
     raise RuntimeError("수집 중 모르는 오류")
 
 
@@ -229,6 +235,7 @@ RESEARCH = Research(
     conflicts=[],
     unverified=[],
 )
+COLLECTED_KEYWORD = "스타트업플랫폼"
 DRAFT = PostDraft(
     title="근로장려금 신청 정리",
     title_candidates=["근로장려금 정리", "근로장려금 신청", "근로장려금 기간"],
@@ -238,7 +245,7 @@ DRAFT = PostDraft(
     blocks=[
         ParagraphBlock(
             type="paragraph",
-            text="근로장려금은 최대 330만 원까지 받을 수 있어요.",
+            text=f"근로장려금 · {COLLECTED_KEYWORD} 지원은 최대 330만 원까지 받을 수 있어요.",
             align="left",
             source_ids=["s1"],
             emphasis=[],
@@ -280,6 +287,7 @@ def _settings(write_config: WriteConfig, tmp_path: Path, *, env: dict[str, str],
         'token_file = "~/.blog-auto/keys/claude-oauth-token"': f'token_file = "{token}"',
         'targets_file = "data/comment_targets.txt"': f'targets_file = "{tmp_path / "comment_targets.txt"}"',
         "length_min = 1500": "length_min = 20",
+        "keyword_count_min = 3": "keyword_count_min = 1",
         **lines,
     }
     env_file = tmp_path / ".env"
@@ -437,7 +445,9 @@ def test_unexpected_collect_error_is_reported_and_writing_continues(write_config
     assert driver.saved == ["근로장려금 신청 정리"]
     assert "[수집 실패] 수집: RuntimeError: 수집 중 모르는 오류" in sender.sent[0][0]
     assert outcome.run_dir is not None
-    assert "collect_crashed" in (outcome.run_dir / "run.jsonl").read_text(encoding="utf-8")
+    log = (outcome.run_dir / "run.jsonl").read_text(encoding="utf-8")
+    assert "collect_crashed" in log
+    assert "title_search_unavailable" in log
 
 
 def test_limit_stops_remaining_posts_and_is_reported(no_keys: Settings) -> None:

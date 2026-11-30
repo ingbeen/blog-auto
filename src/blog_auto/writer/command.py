@@ -51,6 +51,7 @@ from blog_auto.writer.select import (
     manual_candidate,
     select_variables,
 )
+from blog_auto.writer.titles import blog_title_search
 
 COMMAND_WRITE = "WRITE"
 LINK_CHECK_AGENT = "blog-auto-linkcheck/0.1"
@@ -90,6 +91,7 @@ def run_write(
     painter_factory: PainterFactory | None = None,
     driver_factory: DriverFactory | None = None,
     transport: httpx.BaseTransport | None = None,
+    api_transport: httpx.BaseTransport | None = None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
     exclude_recent: Collection[str] = (),
@@ -123,6 +125,7 @@ def run_write(
                 painter_factory=painter_factory,
                 driver_factory=driver_factory,
                 transport=transport,
+                api_transport=api_transport,
                 now=now,
                 rng=rng,
                 exclude_recent=exclude_recent,
@@ -154,6 +157,7 @@ def write_in_run(
     painter_factory: PainterFactory | None = None,
     driver_factory: DriverFactory | None = None,
     transport: httpx.BaseTransport | None = None,
+    api_transport: httpx.BaseTransport | None = None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
     chrome_quitter: ChromeQuitter | None = None,
@@ -173,6 +177,7 @@ def write_in_run(
                 make_caller=make_caller,
                 painter=painter,
                 transport=transport,
+                api_transport=api_transport,
                 now=now,
                 rng=rng,
                 exclude_recent=exclude_recent,
@@ -217,6 +222,7 @@ def _write(
     make_caller: CallerFactory,
     painter: Painter,
     transport: httpx.BaseTransport | None,
+    api_transport: httpx.BaseTransport | None,
     now: Callable[[], datetime],
     rng: random.Random | None,
     exclude_recent: Collection[str],
@@ -242,12 +248,15 @@ def _write(
     references, reference_problems = load_reference_texts(STYLE_PACKS_DIR)
     for problem in reference_problems:
         run_log.event("write", "reference_unreadable", problem=problem)
-    with httpx.Client(
-        follow_redirects=True,
-        timeout=settings.gates.url_timeout_seconds,
-        headers={"User-Agent": LINK_CHECK_AGENT},
-        transport=transport,
-    ) as client:
+    with (
+        httpx.Client(
+            follow_redirects=True,
+            timeout=settings.gates.url_timeout_seconds,
+            headers={"User-Agent": LINK_CHECK_AGENT},
+            transport=transport,
+        ) as client,
+        httpx.Client(timeout=settings.collector.request_timeout_seconds, transport=api_transport) as api_client,
+    ):
         run = WriteRun(
             settings=settings,
             connection=connection,
@@ -265,6 +274,9 @@ def _write(
             references=references,
             topic_policy=policy,
             painter=painter,
+            title_search=blog_title_search(
+                settings, api_client, connection=connection, run_id=run_id, run_log=run_log, now=now
+            ),
         )
         for number, pick in enumerate(picks, start=1):
             keyword_id = pick.candidate.keyword_id or ensure_keyword(

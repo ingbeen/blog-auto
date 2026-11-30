@@ -1,20 +1,23 @@
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, cast
 
 import pytest
-from playwright.sync_api import Page
+from playwright.sync_api import Browser, Page, sync_playwright
 
 from blog_auto.models import ImageBlock, ParagraphBlock, TableBlock
 from blog_auto.publisher.editor import (
     EditorError,
     check_paste,
     compare,
+    read_body_fonts,
     snapshot_from_components,
     wait_for_match,
 )
 from blog_auto.publisher.plan import Expected, plan_editor
 
 TITLE = "근로장려금 신청 정리"
+ACCENT = "#1B6B50"
 
 
 def _p(text: str) -> ParagraphBlock:
@@ -37,7 +40,7 @@ BLOCKS = [
 
 
 def _expected() -> Expected:
-    plan = plan_editor(TITLE, BLOCKS)
+    plan = plan_editor(TITLE, BLOCKS, accent_color=ACCENT)
     assert plan.expected is not None
     return plan.expected
 
@@ -197,3 +200,47 @@ def test_quote_layout_other_than_planned_is_caught() -> None:
 
     assert same == []
     assert len(different) == 1 and "인용구 모양" in different[0]
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    with sync_playwright() as playwright:
+        launched = playwright.chromium.launch(channel="chrome", headless=True)
+        yield launched
+        launched.close()
+
+
+EDITOR_BODY = """
+<article class="se-components-wrap">
+  <div class="se-component se-documentTitle">
+    <p class="se-text-paragraph"><span style="font-size:32px">제목</span></p>
+  </div>
+  <div class="se-component se-text">
+    <p class="se-text-paragraph se-text-paragraph-align-left" style="line-height:1.9">
+      <span class="se-ff-a se-fs16" style="font-family:Arial;font-size:16px">본문 하나</span></p>
+    <p class="se-text-paragraph se-text-paragraph-align-left" style="line-height:1.9">
+      <span class="se-ff-a se-fs16" style="font-family:Arial;font-size:16px">본문 둘</span></p>
+    <p class="se-text-paragraph"><span>&#8203;</span></p>
+  </div>
+  <div class="se-component se-image">
+    <p class="se-text-paragraph"><span style="font-size:13px">사진 설명</span></p>
+  </div>
+  <div class="se-component se-text">
+    <p class="se-text-paragraph" style="line-height:1.5"><span style="font-family:Arial;font-size:20px">큰 글</span></p>
+  </div>
+</article>
+"""
+
+
+def test_body_fonts_are_grouped_per_style_without_title_captions_or_blank_paragraphs(browser: Browser) -> None:
+    page = browser.new_page()
+    page.set_content(EDITOR_BODY)
+
+    fonts = read_body_fonts(page)
+
+    page.close()
+    assert [(font["font_size"], font["line_height"], font["paragraphs"]) for font in fonts] == [
+        ("16px", "30.4px", 2),
+        ("20px", "30px", 1),
+    ]
+    assert fonts[0]["classes"] == "se-ff-a se-fs16"

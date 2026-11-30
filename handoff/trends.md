@@ -14,10 +14,11 @@
 사용자가 이 파일 경로만 보내면 아래대로 한다. 「정한 것」은 다시 묻지 않는다 — 성능 기준 · ◎ · ○ · ✕ 의 뜻 · 뜨는 후보 규칙과 문턱 · 1 · 2회차 분류 기준 · 이미 쓴 이슈의 셈 · 2회차를 «같은 창으로 다시 셈»으로 둔 것.
 
 1. 읽는다 — 「이어 받는 법」 1 의 문서에 더해 `docs/DESIGN.md` §9.3, `docs/GLOSSARY.md`(늘어난 검색수 · 뜨는 후보), `docs/COMMANDS.md`, 설정 `[collector]` 전체 · `[writer]`, `handoff/book.md` 의 「단계」 · 「정한 것」(그 사이 무엇을 바꿨는지)
-2. `git status` · `git log --oneline -15` — 커밋 안 된 변경이 있으면 알리고 멈춘다. DB 에서 오늘(KST) 수집했는지 본다 — `keyword_snapshots` 의 오늘 `COLLECTED_ON`, 오늘 `api_calls` 의 SEARCH · SEARCHAD · DATALAB, `runs` 의 오늘 COLLECT · RUN · POST. 하나라도 있으면 수집하지 않고 멈춘다
+2. `git status` · `git log --oneline -15` — 커밋 안 된 변경이 있으면 알리고 멈춘다. DB 에서 오늘(KST) 수집했는지 본다 — `keyword_snapshots` 의 오늘 `COLLECTED_ON`, 오늘 `api_calls` 의 SEARCH(뉴스 경로 `ENDPOINT = '/search/v1/news'` 만 — 글쓰기가 제목 유사율로 부르는 블로그 검색 `/search/v1/blog` 는 수집이 아니다) · SEARCHAD · DATALAB, `runs` 의 오늘 COLLECT · RUN · POST. 하나라도 있으면 수집하지 않고 멈춘다
 3. **바뀐 코드가 측정 조건에 닿는지 먼저 판단한다** — 1 · 2회차는 같은 수집 코드로 쟀다(`8c98e8d` 뒤로 아래 경로가 바뀌지 않았음을 2026-11-30 에 확인, 2회차는 `d061571` 위). `git diff --stat d061571 HEAD` 와 아래 경로의 diff 를 보고, 판정 기준 지문(`src/blog_auto/collector/ai.py` 의 `review_criteria_hash` 를 스크래치 스크립트로)을 1 · 2회차 판정의 지문 `418bbd82fc4ee7d097f6cd873a25823846663f2ead0c1251a46f189f5ad59744` 와 대조한다
    - 측정에 닿는 경로: 설정 `[collector]`(하위 표 포함) · `[writer]` 의 `candidate_multiplier` · `select_candidate_days`, `src/blog_auto/collector/`, `src/blog_auto/db/keywords.py` · `src/blog_auto/db/schema.py`(마이그레이션), `src/blog_auto/config.py` 의 `Topic`, 지문에 드는 글(`agent/prompts/system.md` · `agent/prompts/keyword_review.md` · `agent/rules/topic_policy.md`), `agent/prompts/news_keywords.md`
    - 바뀐 것이 없거나 그 밖(작성 · 선정 · 검사 · 이미지 · 저장 · 댓글 · 말투 · 형식 문서)만 바뀌었으면 진행한다 — 그 판단과 바뀐 파일 목록을 보고한다
+   - `src/blog_auto/collector/naver_search.py` 에 더한 블로그 검색(`blog()` · `BLOG_PATH`, 책 개편 단계 4 — 글쓰기의 제목 유사율 전용)은 수집이 부르지 않아 측정에 닿지 않는다. 그 파일의 diff 가 그것뿐인지만 본다
    - 측정에 닿는 경로가 바뀌었으면 수집하지 않는다. 바뀐 것, 측정에 미치는 영향(지문이 바뀌면 검토 대상 800개를 모두 다시 묻고 판정이 달라질 수 있다 · 주제 · 시드 · 질의 · 문턱 · 순서는 후보 풀과 상위 N 을 바꾼다), 선택지(그대로 재고 «조건이 다른 회차»로 적기 / 1 · 2회차로 판정 / 바뀐 것을 되돌린 상태에서 재기 — 되돌리기는 사람이 git 으로), 추천을 한 라운드로 묻는다
    - 왜: 회차를 합쳐 판정하려면 회차 사이 조건이 같아야 한다(「정한 것」 2026-11-29 단계 6 1회차 분류의 환율 항목과 같은 까닭). `handoff/book.md` 단계 4(작성 프롬프트 — `system.md` 를 고치면 지문이 바뀐다) · 단계 5(주제 정책 · 주제 값)가 닿을 수 있다
 4. 수집 — 10:45 KST 뒤에만 한다(측정 기록 7-3). 수집 전에 「지킬 것」대로 뉴스 질의 목록과 예상 호출 수를 설정에서 세어 보이고 승인받는다 — 근거는 2회차 실측(측정 기록 7). 지문이 같으면 후보 검토는 새 키워드만 묻는다(상한 800개 0.713 USD). 수집 직전 `uv run blog usage --all`

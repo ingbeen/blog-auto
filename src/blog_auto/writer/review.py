@@ -7,11 +7,13 @@ from typing import Any
 
 from blog_auto.config import Topic
 from blog_auto.gates.banned import Rule, check_banned
+from blog_auto.gates.keyword import check_keyword
 from blog_auto.gates.location import block_location
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.gates.similarity import check_reference_overlap, check_similarity
 from blog_auto.gates.sources import check_block_sources
 from blog_auto.gates.structure import check_structure
+from blog_auto.gates.title import check_title_similarity
 from blog_auto.models import Block, FactCheck, Finding, NumberReview, PostDraft, Research
 from blog_auto.text import one_line
 
@@ -34,7 +36,10 @@ class DraftLimits:
     illustration_max: int
     length_min: int
     length_max: int
+    keyword_count_min: int
+    keyword_count_max: int
     similarity_max: float
+    title_similarity_max: float
     reference_overlap_min_chars: int
     thumbnail_line_chars_max: int
     table_columns_max: int
@@ -52,6 +57,7 @@ def body_text(draft: PostDraft) -> str:
 def mechanical_failures(
     draft: PostDraft,
     *,
+    keyword: str,
     research: Research,
     fmt: Topic,
     allowed: frozenset[Decimal],
@@ -60,6 +66,8 @@ def mechanical_failures(
     chart_series: Collection[str],
     sticker_emotions: Collection[str],
     recent_bodies: Sequence[tuple[str, str]],
+    recent_titles: Sequence[tuple[str, str]],
+    top_titles: Sequence[str],
     references: Sequence[tuple[str, str]],
 ) -> list[str]:
     reasons = check_structure(
@@ -72,6 +80,16 @@ def mechanical_failures(
         length_max=limits.length_max,
         thumbnail_line_chars_max=limits.thumbnail_line_chars_max,
         table_columns_max=limits.table_columns_max,
+    )
+    reasons += check_keyword(
+        draft.blocks, keyword, count_min=limits.keyword_count_min, count_max=limits.keyword_count_max
+    )
+    reasons += check_title_similarity(
+        draft.title,
+        keyword=keyword,
+        top_titles=top_titles,
+        recent_titles=recent_titles,
+        max_similarity=limits.title_similarity_max,
     )
     reasons += check_banned(published_text(draft), rules)
     reasons += check_block_sources(draft, {source.id for source in research.sources}, allowed)

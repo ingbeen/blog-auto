@@ -42,6 +42,7 @@ from blog_auto.style.sample import Sample, SampleComponent, SampleLine, samples_
 from blog_auto.writer import command
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
 from blog_auto.writer.rewrite import RewriteSource, RewriteSourceError, load_rewrite_source, run_rewrite
+from blog_auto.writer.titles import MISSING_KEYS
 
 WriteConfig = Callable[[dict[str, str]], Path]
 NOW = datetime(2026, 11, 18, 9, 0, tzinfo=KST)
@@ -161,11 +162,10 @@ def _research(**fields: Any) -> Research:
     return Research.model_validate(values)
 
 
-def _draft(
-    first: str = "근로장려금은 일하는 가구를 돕는 제도예요. 최대 330만 원까지 받을 수 있어요.", *, finance: bool = False
-) -> PostDraft:
+def _draft(first: str | None = None, *, finance: bool = False, keyword: str = "근로장려금") -> PostDraft:
+    opening = first or f"{keyword}은 일하는 가구를 돕는 제도예요. 최대 330만 원까지 받을 수 있어요."
     blocks: list[Any] = [
-        ParagraphBlock(type="paragraph", text=first, align="left", source_ids=["s1"], emphasis=[]),
+        ParagraphBlock(type="paragraph", text=opening, align="left", source_ids=["s1"], emphasis=[]),
         HeadingBlock(type="heading", text="신청 기간"),
         ParagraphBlock(
             type="paragraph", text="정기 신청은 5월 1일부터 31일까지예요.", align="left", source_ids=["s2"], emphasis=[]
@@ -177,8 +177,8 @@ def _draft(
     if finance:
         blocks.append(DisclaimerBlock(type="disclaimer", text="특정 상품의 가입을 권유하지 않습니다."))
     return PostDraft(
-        title="근로장려금 신청 정리",
-        title_candidates=["근로장려금 정리", "근로장려금 신청", "근로장려금 기간"],
+        title=f"{keyword} 신청 정리",
+        title_candidates=[f"{keyword} 정리", f"{keyword} 신청", f"{keyword} 기간"],
         thumbnail_lines=["근로장려금", "신청 기간 정리"],
         tags=["근로장려금"],
         summary="근로장려금 신청 기간과 금액을 정리했어요.",
@@ -228,6 +228,7 @@ def _settings(write_config: WriteConfig, tmp_path: Path, extra: dict[str, str] |
             'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
             'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
             "length_min = 1500": "length_min = 20",
+            "keyword_count_min = 3": "keyword_count_min = 1",
             **(extra or {}),
         }
     )
@@ -271,6 +272,7 @@ def _run(
     painter: FakePainter | None = None,
     driver: FakeDriver | None = None,
     rng: random.Random | None = None,
+    api: Callable[[httpx.Request], httpx.Response] | None = None,
 ) -> WriteOutcome:
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404 if str(request.url) in dead else 200)
@@ -290,6 +292,7 @@ def _run(
         painter_factory=lambda settings, connection: used_painter,
         driver_factory=open_driver,
         transport=httpx.MockTransport(respond),
+        api_transport=None if api is None else httpx.MockTransport(api),
         now=lambda: NOW,
         rng=rng or random.Random(7),
     )
@@ -317,6 +320,110 @@ def test_clean_draft_is_drafted_and_keyword_is_used(settings: Settings, db: sqli
         assert (post.post_dir / name).is_file()
     row = db.execute("SELECT STATUS, TITLE, FORMAT FROM posts WHERE ID = ?", (post.post_id,)).fetchone()
     assert tuple(row) == ("DRAFTED", "근로장려금 신청 정리", "POLICY")
+
+
+def test_draft_missing_the_run_keyword_is_rewritten_with_the_keyword_reason(settings: Settings) -> None:
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [_draft(keyword="자녀장려금")],
+            "FACTCHECK": [PASS, PASS],
+        }
+    )
+
+    outcome = _run(settings, caller, keyword="자녀장려금")
+
+    assert "키워드 「자녀장려금」가 본문에 0번입니다" in caller.prompts("REWRITE")[0]
+    assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 1)
+
+
+HUB_KEYS = "NAVER_CLIENT_ID=hub-id-0001\nNAVER_CLIENT_SECRET=hub-secret-0001\n"
+
+
+def _blog_search(*items: tuple[str, str]) -> Callable[[httpx.Request], httpx.Response]:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/search/v1/blog":
+            raise AssertionError(f"예상하지 못한 요청: {request.url}")
+        found = [{"title": title, "bloggerlink": f"https://blog.naver.com/{blog}"} for title, blog in items]
+        return httpx.Response(200, json={"items": found})
+
+    return respond
+
+
+def _gate(outcome: WriteOutcome) -> dict[str, Any]:
+    return json.loads((outcome.posts[0].post_dir / "gate.json").read_text(encoding="utf-8"))
+
+
+def test_title_close_to_a_top_blog_title_is_rewritten_without_sending_that_title(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    (tmp_path / ".env").write_text(HUB_KEYS, encoding="utf-8")
+    settings = _settings(write_config, tmp_path)
+    renamed = _draft().model_copy(update={"title": "근로장려금 받으려면 먼저 볼 것"})
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "REWRITE": [renamed],
+            "FACTCHECK": [PASS, PASS],
+        }
+    )
+
+    outcome = _run(settings, caller, api=_blog_search(("근로장려금 신청 정리 꿀정보", "other_blog")))
+
+    prompt = caller.prompts("REWRITE")[0]
+    assert "검색 상위 글 제목과 너무 비슷합니다" in prompt
+    assert "꿀정보" not in prompt
+    assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 1)
+    assert _gate(outcome)["title_search"] == {"compared": 1, "problem": None}
+
+
+def test_title_of_a_post_written_earlier_in_the_same_run_is_compared(settings: Settings) -> None:
+    shared = "장려금 신청 기간 한눈에 보기"
+    first = _draft(keyword="근로장려금").model_copy(update={"title": shared})
+    second = _draft(keyword="자녀장려금").model_copy(update={"title": shared})
+    renamed = _draft(keyword="자녀장려금").model_copy(update={"title": "자녀장려금 받는 조건 먼저 확인"})
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1", "c2")],
+            "RESEARCH": [_research(), _research()],
+            "WRITE": [first, second],
+            "REWRITE": [renamed],
+            "FACTCHECK": [PASS, PASS, PASS],
+        }
+    )
+
+    outcome = _run(settings, caller, pick=2)
+
+    assert f"최근 내 글 2026-11-18 「{shared}」" in caller.prompts("REWRITE")[0]
+    assert [post.rewrites for post in outcome.posts] == [0, 1]
+
+
+def test_my_own_blog_posts_in_the_search_are_not_compared(write_config: WriteConfig, tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(HUB_KEYS, encoding="utf-8")
+    settings = _settings(write_config, tmp_path, {'blog_id = ""': 'blog_id = "my_blog"'})
+    caller = FakeCaller(
+        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
+    )
+
+    outcome = _run(settings, caller, api=_blog_search(("근로장려금 신청 정리", "my_blog")))
+
+    assert outcome.posts[0].rewrites == 0
+    assert _gate(outcome)["title_search"] == {"compared": 0, "problem": None}
+
+
+def test_without_hub_keys_the_post_is_written_and_the_skipped_search_is_recorded(settings: Settings) -> None:
+    caller = FakeCaller(
+        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
+    )
+
+    outcome = _run(settings, caller)
+
+    assert outcome.posts[0].status == "DRAFTED"
+    assert _gate(outcome)["title_search"] == {"compared": 0, "problem": MISSING_KEYS}
 
 
 def test_banned_phrase_triggers_one_rewrite_with_the_reason(settings: Settings, db: sqlite3.Connection) -> None:
@@ -880,7 +987,7 @@ def test_manual_keyword_new_to_db_is_added_with_the_fixed_format(settings: Setti
         {
             "SELECT": [_select("c1", fmt="economy")],
             "RESEARCH": [_research()],
-            "WRITE": [_draft(finance=True)],
+            "WRITE": [_draft(finance=True, keyword="청년도약계좌")],
             "FACTCHECK": [PASS],
         }
     )
@@ -979,15 +1086,21 @@ class FirstChoice(random.Random):
         return seq[0]
 
 
-def _clean_posts(count: int) -> FakeCaller:
+def _clean_posts(*keywords: str) -> FakeCaller:
     return FakeCaller(
         {
-            "SELECT": [_select(*(f"c{number}" for number in range(1, count + 1)))],
-            "RESEARCH": [_research() for _ in range(count)],
-            "WRITE": [_draft() for _ in range(count)],
-            "FACTCHECK": [PASS for _ in range(count)],
+            "SELECT": [_select(*(f"c{number}" for number in range(1, len(keywords) + 1)))],
+            "RESEARCH": [_research() for _ in keywords],
+            "WRITE": [_draft(keyword=keyword) for keyword in keywords],
+            "FACTCHECK": [PASS for _ in keywords],
         }
     )
+
+
+RELAX_REPEATS = {
+    "similarity_max = 0.30": "similarity_max = 1.0",
+    "title_similarity_max = 0.40": "title_similarity_max = 1.0",
+}
 
 
 def test_posts_in_one_run_get_different_title_card_backgrounds_recorded_in_their_packages(
@@ -996,7 +1109,7 @@ def test_posts_in_one_run_get_different_title_card_backgrounds_recorded_in_their
     settings = _settings(write_config, tmp_path, AVOID_SEVEN)
     painter = FakePainter()
 
-    outcome = _run(settings, _clean_posts(2), pick=2, painter=painter, rng=FirstChoice())
+    outcome = _run(settings, _clean_posts("근로장려금", "자녀장려금"), pick=2, painter=painter, rng=FirstChoice())
 
     packages = [
         PostPackage.model_validate_json((post.post_dir / "post.json").read_text(encoding="utf-8"))
@@ -1009,11 +1122,11 @@ def test_posts_in_one_run_get_different_title_card_backgrounds_recorded_in_their
 def test_next_run_avoids_title_card_backgrounds_read_from_earlier_packages(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:
-    settings = _settings(write_config, tmp_path, {**AVOID_SEVEN, "similarity_max = 0.30": "similarity_max = 1.0"})
+    settings = _settings(write_config, tmp_path, {**AVOID_SEVEN, **RELAX_REPEATS})
     earlier, later = FakePainter(), FakePainter()
-    _run(settings, _clean_posts(2), pick=2, painter=earlier, rng=FirstChoice())
+    _run(settings, _clean_posts("근로장려금", "자녀장려금"), pick=2, painter=earlier, rng=FirstChoice())
 
-    outcome = _run(settings, _clean_posts(1), keyword="청년도약계좌", painter=later, rng=FirstChoice())
+    outcome = _run(settings, _clean_posts("청년도약계좌"), keyword="청년도약계좌", painter=later, rng=FirstChoice())
 
     assert outcome.posts[0].status == "DRAFTED"
     assert later.palettes[0].background not in {palette.background for palette in earlier.palettes}
@@ -1025,15 +1138,12 @@ def test_the_earlier_post_of_the_same_run_counts_before_posts_of_earlier_runs(
     settings = _settings(
         write_config,
         tmp_path,
-        {
-            "title_card_avoid_recent_count = 3": "title_card_avoid_recent_count = 1",
-            "similarity_max = 0.30": "similarity_max = 1.0",
-        },
+        {"title_card_avoid_recent_count = 3": "title_card_avoid_recent_count = 1", **RELAX_REPEATS},
     )
     later = FakePainter()
-    _run(settings, _clean_posts(1), painter=FakePainter(), rng=FirstChoice())
+    _run(settings, _clean_posts("근로장려금"), painter=FakePainter(), rng=FirstChoice())
 
-    _run(settings, _clean_posts(2), pick=2, painter=later, rng=FirstChoice())
+    _run(settings, _clean_posts("자녀장려금", "파킹통장"), pick=2, painter=later, rng=FirstChoice())
 
     assert len(later.palettes) == 2
     assert later.palettes[1].background != later.palettes[0].background

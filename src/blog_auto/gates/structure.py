@@ -22,7 +22,7 @@ DISCLAIMER_FORMATS: frozenset[Topic] = frozenset({"finance", "realestate"})
 
 def body_length(draft: PostDraft) -> int:
     return sum(
-        len(line)
+        len("".join(line.split()))
         for block in draft.blocks
         if not isinstance(block, TableBlock | ImageBlock)
         for line in block.text_lines()
@@ -65,7 +65,9 @@ def check_structure(
             reasons.append(f"블록 {index}: 스티커 감정 「{block.emotion}」는 쓸 수 없습니다 → 스티커를 빼세요")
     length = body_length(draft)
     if not length_min <= length <= length_max:
-        reasons.append(f"본문이 {length}자입니다 — {length_min} ~ {length_max}자로 맞추세요 (표 · 이미지 제외)")
+        reasons.append(
+            f"본문이 공백 빼고 {length}자입니다 — {length_min} ~ {length_max}자로 맞추세요 (공백 · 표 · 이미지 제외)"
+        )
     return reasons
 
 

@@ -183,6 +183,34 @@ def test_news_titles_are_cleaned_and_sorted_by_date() -> None:
     assert all("<b>" not in item.title for item in items)
 
 
+BLOG_REPLY = {
+    "total": 2,
+    "start": 1,
+    "display": 2,
+    "items": [
+        {
+            "title": "<b>연말정산</b> 미리보기 &amp; 공제",
+            "link": "https://blog.naver.com/aaa/1",
+            "bloggerlink": "https://blog.naver.com/aaa",
+        },
+        {"title": "<b>연말정산</b> 일정", "link": "https://blog.naver.com/bbb/2", "bloggerlink": None},
+    ],
+}
+
+
+def test_blog_search_asks_by_relevance_and_cleans_titles() -> None:
+    handler, sent = _replies(httpx.Response(200, json=BLOG_REPLY))
+
+    items = NaverSearchClient(_caller(handler), _hub_auth()).blog("연말정산", 30)
+
+    assert sent[0].url.path == "/search/v1/blog"
+    assert (sent[0].url.params["sort"], sent[0].url.params["display"]) == ("sim", "30")
+    assert [(item.title, item.blogger_link) for item in items] == [
+        ("연말정산 미리보기 & 공제", "https://blog.naver.com/aaa"),
+        ("연말정산 일정", ""),
+    ]
+
+
 def test_hub_401_is_auth_failure() -> None:
     handler, _ = _replies(httpx.Response(401, text=_fixture("apihub-401.json")))
 

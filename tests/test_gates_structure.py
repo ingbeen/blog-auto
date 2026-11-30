@@ -200,13 +200,20 @@ def test_empty_blocks_and_ragged_tables_fail(block: Block, word: str) -> None:
     assert any(word in reason for reason in reasons)
 
 
-def test_body_length_excludes_tables_and_images() -> None:
+def test_body_length_excludes_spaces_tables_and_images() -> None:
     image = ImageBlock(type="image", kind="illustration", spec="그림", alt="a", caption="캡션은 세지 않음")
     draft = _draft([_p("가나 다"), _table(), _p("라"), image])
 
-    assert body_length(draft) == 5
-    assert _check(draft, length_min=5, length_max=5) == []
-    assert any("본문이 5자" in reason for reason in _check(draft, length_min=6, length_max=9))
+    assert body_length(draft) == 4
+    assert _check(draft, length_min=4, length_max=4) == []
+    assert any("본문이 공백 빼고 4자" in reason for reason in _check(draft, length_min=5, length_max=9))
+
+
+def test_body_length_is_the_same_however_the_text_is_spaced() -> None:
+    spaced = _draft([_p("종합소득세 중간예납은\n11월 말까지 내요")])
+    packed = _draft([_p("종합소득세중간예납은\n11월말까지내요")])
+
+    assert body_length(spaced) == body_length(packed)
 
 
 @pytest.mark.parametrize(

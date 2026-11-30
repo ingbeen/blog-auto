@@ -38,6 +38,7 @@ from blog_auto.publisher.editor import (
     capture_editor,
     draft_count,
     publish_layer_closed,
+    read_body_fonts,
     wait_for_match,
 )
 from blog_auto.publisher.guard import PublishGuardError, safe_click
@@ -427,14 +428,20 @@ class ChromeDriver:
             ]
             skip = {index for index, block in enumerate(package.blocks) if isinstance(block, StickerBlock)}
             skip -= set(chosen) - missing
-            plan = plan_editor(package.title, package.blocks, skip=skip)
+            plan = plan_editor(
+                package.title,
+                package.blocks,
+                accent_color=self._settings.writer.emphasis_accent_color,
+                skip=skip,
+            )
             if plan.expected is None:
                 raise SaveStop(FailureKind.QUALITY, f"에디터에 넣을 수 없는 모양: {plan.problems}", input_started=False)
             images = {key: target.post_dir / relative for key, relative in package.images.items()}
             input_started = True
             editor.write(plan, images, {block: choice for block, choice in chosen.items() if block not in missing})
             differences = wait_for_match(page, plan.expected)
-            write_json(shots_dir / "compare.json", {"differences": differences, "notes": notes})
+            fonts = read_body_fonts(page)
+            write_json(shots_dir / "compare.json", {"differences": differences, "notes": notes, "fonts": fonts})
             capture_editor(page, shots_dir)
             if differences:
                 raise SaveStop(
@@ -443,7 +450,13 @@ class ChromeDriver:
             layer = editor.fill_publish_layer(category, package.tags)
             write_json(
                 shots_dir / "compare.json",
-                {"differences": differences, "notes": notes, "category": layer.category, "tags": list(layer.tags)},
+                {
+                    "differences": differences,
+                    "notes": notes,
+                    "fonts": fonts,
+                    "category": layer.category,
+                    "tags": list(layer.tags),
+                },
             )
             if confirm is not None and not confirm(_summary(package.title, shots_dir, notes)):
                 return DriverResult(declined=True, draft_count_before=None, draft_count_after=None, notes=tuple(notes))

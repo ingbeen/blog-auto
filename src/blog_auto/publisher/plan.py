@@ -22,7 +22,6 @@ from blog_auto.text import reader_lines
 
 BLANK = "<p><br></p>"
 CAPTION_STYLE = "color:#777777"
-ACCENT_STYLE = "color:#D9381E"
 TABLE_BORDER = "border:1px solid #333"
 
 SECTION_TITLE = "se-sectionTitle"
@@ -137,12 +136,12 @@ class EditorPlan:
 Cursor = Literal["fresh", "text", "center", "heading"]
 
 
-def plan_editor(title: str, blocks: Sequence[Block], *, skip: Collection[int] = ()) -> EditorPlan:
+def plan_editor(title: str, blocks: Sequence[Block], *, accent_color: str, skip: Collection[int] = ()) -> EditorPlan:
     items = [(index, block) for index, block in enumerate(blocks) if index not in skip]
     problems = order_problems(items)
     if problems:
         return EditorPlan(actions=(), expected=None, problems=tuple(problems))
-    builder = _Builder(title)
+    builder = _Builder(title, accent_color)
     builder.write(items)
     return builder.finish()
 
@@ -150,6 +149,7 @@ def plan_editor(title: str, blocks: Sequence[Block], *, skip: Collection[int] = 
 @dataclass
 class _Builder:
     title: str
+    accent_color: str
     actions: list[Action] = field(default_factory=list)
     ai_marks: list[Action] = field(default_factory=list)
     captions: list[Action] = field(default_factory=list)
@@ -246,11 +246,11 @@ class _Builder:
             if not left_paragraph(following):
                 raise RuntimeError(f"내부 불변조건 위반: 블록 {index}({block.type}) 뒤가 왼쪽 정렬 문단이 아님")
             self._blank(parts, block, following)
-            parts.append(_paragraph_html(following, pasted))
+            parts.append(_paragraph_html(following, pasted, self.accent_color))
             previous: Block = following
             position += 2
         elif isinstance(block, ParagraphBlock | DisclaimerBlock):
-            parts.append(_paragraph_html(block, pasted))
+            parts.append(_paragraph_html(block, pasted, self.accent_color))
             previous = block
             position += 1
         else:
@@ -275,7 +275,7 @@ class _Builder:
                 break
             if not left_paragraph(following):
                 raise RuntimeError(f"내부 불변조건 위반: 구분선 뒤 블록이 문단 · 소제목이 아님 ({following})")
-            parts.append(_paragraph_html(following, pasted))
+            parts.append(_paragraph_html(following, pasted, self.accent_color))
         self.actions.append(
             PasteHtml(
                 html="".join(parts),
@@ -338,7 +338,7 @@ def _inline(text: str) -> str:
     return "<br>".join(html.escape(line) for line in reader_lines(text))
 
 
-def _paragraph_html(block: Block, pasted: list[str]) -> str:
+def _paragraph_html(block: Block, pasted: list[str], accent_color: str) -> str:
     if not isinstance(block, ParagraphBlock | DisclaimerBlock):
         raise RuntimeError(f"내부 불변조건 위반: 문단이 아닌 블록 {block.type!r}")
     center = isinstance(block, ParagraphBlock) and block.align == "center"
@@ -346,7 +346,9 @@ def _paragraph_html(block: Block, pasted: list[str]) -> str:
     lines = block.text_lines()
     pasted += lines
     marks = _marks(lines, block.emphasis if isinstance(block, ParagraphBlock) else ())
-    return "".join(f"<p{style}>{_line_html(line, marks.get(number))}</p>" for number, line in enumerate(lines))
+    return "".join(
+        f"<p{style}>{_line_html(line, marks.get(number), accent_color)}</p>" for number, line in enumerate(lines)
+    )
 
 
 def _marks(lines: Sequence[str], emphasis: Sequence[Emphasis]) -> dict[int, Emphasis]:
@@ -358,11 +360,11 @@ def _marks(lines: Sequence[str], emphasis: Sequence[Emphasis]) -> dict[int, Emph
     return marks
 
 
-def _line_html(line: str, item: Emphasis | None) -> str:
+def _line_html(line: str, item: Emphasis | None, accent_color: str) -> str:
     if item is None:
         return html.escape(line)
     before, _, after = line.partition(item.text)
     inner = html.escape(item.text)
     if item.style == "accent":
-        inner = f'<span style="{ACCENT_STYLE}">{inner}</span>'
+        inner = f'<span style="color:{accent_color}">{inner}</span>'
     return f"{html.escape(before)}<b>{inner}</b>{html.escape(after)}"

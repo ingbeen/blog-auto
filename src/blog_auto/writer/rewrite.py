@@ -160,6 +160,7 @@ def run_rewrite(
     painter_factory: PainterFactory | None = None,
     driver_factory: DriverFactory | None = None,
     transport: httpx.BaseTransport | None = None,
+    api_transport: httpx.BaseTransport | None = None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
 ) -> WriteOutcome:
@@ -182,6 +183,7 @@ def run_rewrite(
         painter_factory=painter_factory,
         driver_factory=driver_factory,
         transport=transport,
+        api_transport=api_transport,
         now=now,
         rng=rng,
         exclude_recent=() if source.recent_key is None else (source.recent_key,),

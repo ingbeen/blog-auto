@@ -71,6 +71,7 @@ from blog_auto.writer.review import (
     number_ids,
 )
 from blog_auto.writer.select import Pick
+from blog_auto.writer.titles import TitleSearch
 
 STOP_KINDS = frozenset({FailureKind.LIMIT, FailureKind.AUTH})
 KEYWORD_FAULT_KINDS = frozenset({FailureKind.QUALITY, FailureKind.BUDGET})
@@ -95,7 +96,9 @@ class WriteRun:
     references: list[tuple[str, str]]
     topic_policy: str
     painter: Painter
+    title_search: TitleSearch
     title_card_backgrounds: list[str] = field(default_factory=list)
+    written_titles: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,7 @@ class _Record:
     rounds: list[dict[str, Any]] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
     emphasis_dropped: list[str] = field(default_factory=list)
+    title_search: dict[str, Any] | None = None
     finalize: dict[str, Any] | None = None
     failure: str | None = None
 
@@ -174,6 +178,7 @@ class _PostFlow:
         self._kept = 0
         self._last_review: Review | None = None
         self._resume_from: ResumeFrom | None = None
+        self._top_titles: tuple[str, ...] = ()
 
     def run(self) -> tuple[PostDraft, Review]:
         research = self._research()
@@ -229,6 +234,11 @@ class _PostFlow:
         run, pick = self._run, self._pick
         variation = pick_variation(run.style.variations_file, run.rng)
         self._record.variation = variation
+        top = run.title_search(pick.candidate.keyword)
+        self._top_titles = top.titles
+        self._record.title_search = {"compared": len(top.titles), "problem": top.problem}
+        if top.problem is not None:
+            run.run_log.event("write", "title_search_unavailable", post_id=self._post_id, problem=top.problem)
         allowed = allowed_values(run.today, [pick.candidate.keyword, pick.search_intent])
         patterns = patterns_md(run.recent[: run.settings.writer.avoid_recent_count])
 
@@ -347,6 +357,7 @@ class _PostFlow:
         settings = run.settings
         return mechanical_failures(
             draft,
+            keyword=pick.candidate.keyword,
             research=research,
             fmt=pick.format,
             allowed=allowed,
@@ -355,7 +366,10 @@ class _PostFlow:
                 illustration_max=settings.writer.illustration_max,
                 length_min=settings.writer.length_min,
                 length_max=settings.writer.length_max,
+                keyword_count_min=settings.writer.keyword_count_min,
+                keyword_count_max=settings.writer.keyword_count_max,
                 similarity_max=settings.gates.similarity_max,
+                title_similarity_max=settings.gates.title_similarity_max,
                 reference_overlap_min_chars=settings.gates.reference_overlap_min_chars,
                 thumbnail_line_chars_max=settings.writer.thumbnail_line_chars_max,
                 table_columns_max=settings.writer.table_columns_max,
@@ -363,6 +377,8 @@ class _PostFlow:
             chart_series=[chart.series_id for chart in run.charts],
             sticker_emotions=run.style.sticker_emotions,
             recent_bodies=[(text.label, text.body) for text in run.recent],
+            recent_titles=[*run.written_titles, *((text.label, text.title) for text in run.recent)],
+            top_titles=self._top_titles,
             references=run.references,
         )
 
@@ -450,6 +466,7 @@ class _PostFlow:
         self._record.omitted = list(assembled.omitted)
         write_package(assembled, self._dir)
         run.title_card_backgrounds.insert(0, palette.background)
+        run.written_titles.insert(0, (f"{run.today.isoformat()} 「{draft.title}」", draft.title))
 
     def _illustrate(self, draft: PostDraft) -> tuple[PostDraft, dict[int, str], dict[int, str]]:
         settings = self._run.settings
@@ -537,6 +554,7 @@ class _PostFlow:
                 "rounds": self._record.rounds,
                 "omitted": self._record.omitted,
                 "emphasis_dropped": self._record.emphasis_dropped,
+                "title_search": self._record.title_search,
                 "finalize": self._record.finalize,
                 "failure": self._record.failure,
             },
