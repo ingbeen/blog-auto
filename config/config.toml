@@ -12,16 +12,16 @@ log_dir = "~/Library/Logs/blog-auto"
 [blog]                                          # blog_id 는 config/local.toml
 
 [blog.categories]                               # 형식마다 발행 창의 카테고리 이름. 블로그에서 이름을 바꾸면 여기도
-policy = "정책 · 지원금 · 세금"
-economy = "경제 지표"
-finance = "재테크"
-realestate = "부동산 · 주거"
+policy = "재테크 · 정책"
+economy = "재테크 · 정책"
+finance = "재테크 · 정책"
+realestate = "재테크 · 정책"
 
 [blog.category_numbers]                         # 형식마다 글쓰기 주소의 카테고리 번호 — 블로그 카테고리 링크의 categoryNo
 policy = 8
-economy = 9
-finance = 10
-realestate = 12
+economy = 8
+finance = 8
+realestate = 8
 
 [run]
 daily_posts = 0                                 # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
