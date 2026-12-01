@@ -204,6 +204,48 @@ _V10_STATEMENTS = (
 )
 
 
+_V11_STATEMENTS = (
+    """
+    CREATE TABLE season_events (
+        ID INTEGER PRIMARY KEY,
+        SOURCE TEXT NOT NULL,
+        EVENT_KEY TEXT NOT NULL,
+        KIND TEXT NOT NULL,
+        NAME TEXT NOT NULL,
+        START_ON TEXT NOT NULL,
+        END_ON TEXT NOT NULL,
+        DETAIL TEXT NOT NULL,
+        CITE TEXT NOT NULL,
+        DAY_OFF INTEGER,
+        KEYWORD TEXT,
+        PUBLISH_FROM TEXT,
+        PUBLISH_TO TEXT,
+        FIRST_SEEN_AT TEXT NOT NULL,
+        UPDATED_AT TEXT NOT NULL,
+        UNIQUE (SOURCE, EVENT_KEY)
+    )
+    """,
+    "CREATE INDEX idx_season_events_start ON season_events (START_ON)",
+    """
+    CREATE TABLE season_fetches (
+        SOURCE TEXT NOT NULL,
+        PERIOD TEXT NOT NULL,
+        FETCHED_AT TEXT NOT NULL,
+        RUN_ID INTEGER REFERENCES runs (ID),
+        EVENT_COUNT INTEGER NOT NULL,
+        PRIMARY KEY (SOURCE, PERIOD)
+    )
+    """,
+    """
+    CREATE TABLE season_news_seen (
+        TITLE_KEY TEXT PRIMARY KEY,
+        SEEN_AT TEXT NOT NULL
+    )
+    """,
+    "ALTER TABLE keywords ADD COLUMN SEASON_EVENT TEXT",
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -215,6 +257,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V8_STATEMENTS,
     _V9_STATEMENTS,
     _V10_STATEMENTS,
+    _V11_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

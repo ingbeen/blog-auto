@@ -157,7 +157,7 @@ class PostDraft(BaseModel):
     blocks: list[Block]
 
 
-SelectRejectReason = Literal["policy", "recent_duplicate", "similar_to_selected", "hard_to_verify"]
+SelectRejectReason = Literal["policy", "recent_duplicate", "similar_to_selected", "hard_to_verify", "weak_season"]
 
 
 class SelectedTopic(BaseModel):
@@ -165,6 +165,7 @@ class SelectedTopic(BaseModel):
     format: Topic
     search_intent: str
     reason: str
+    keyword: str | None = None
 
 
 class RejectedCandidate(BaseModel):

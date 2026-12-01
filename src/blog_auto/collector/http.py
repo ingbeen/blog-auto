@@ -20,6 +20,7 @@ class Api(StrEnum):
     DATALAB = "DATALAB"
     SEARCHAD = "SEARCHAD"
     ECOS = "ECOS"
+    DATA_GO_KR = "DATA_GO_KR"
 
 
 class CollectorError(Exception):

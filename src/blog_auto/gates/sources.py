@@ -8,6 +8,8 @@ import httpx
 from blog_auto.gates.numbers import unsupported
 from blog_auto.models import ListBlock, ParagraphBlock, PostDraft, QuoteBlock, Source, TableBlock
 
+LINK_CHECK_AGENT = "blog-auto-linkcheck/0.1"
+
 
 def is_official(host: str | None, domains: Iterable[str]) -> bool:
     if not host:

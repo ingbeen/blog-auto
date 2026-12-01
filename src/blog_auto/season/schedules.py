@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any, Literal
@@ -52,28 +52,37 @@ def month_queries(words: Sequence[str], *, today: date, last_day: date) -> list[
     return queries
 
 
-def news_inputs(raw_items: Sequence[Mapping[str, Any]], *, today: date, last_day: date) -> list[NewsInput]:
+def title_key(title: str) -> str:
+    return compact(title)
+
+
+def news_inputs(
+    raw_items: Sequence[Mapping[str, Any]], *, today: date, last_day: date, seen: Collection[str] = ()
+) -> list[NewsInput]:
     if last_day < today:
         raise ValueError(f"마지막 날({last_day})이 오늘({today})보다 앞입니다")
     inputs: list[NewsInput] = []
-    seen: set[str] = set()
+    taken: set[str] = set(seen)
     for raw in raw_items:
         title = clean_title(str(raw.get("title") or ""))
         description = clean_title(str(raw.get("description") or ""))
-        key = compact(title)
+        key = title_key(title)
         written = _article_days(title, description)
-        if not key or key in seen or not any(_within(day, today=today, last_day=last_day) for day in written):
+        if not key or key in taken or not any(_within(day, today=today, last_day=last_day) for day in written):
             continue
-        seen.add(key)
+        taken.add(key)
         inputs.append(NewsInput(f"n{len(inputs) + 1}", title, description, str(raw.get("pubDate") or "")))
     return inputs
 
 
-def schedule_variables(inputs: Sequence[NewsInput], *, today: date, last_day: date) -> dict[str, Any]:
+def schedule_variables(
+    inputs: Sequence[NewsInput], *, today: date, last_day: date, topic_policy: str
+) -> dict[str, Any]:
     return {
         "today": today.isoformat(),
         "last_day": last_day.isoformat(),
         "news_json": json.dumps([asdict(item) for item in inputs], ensure_ascii=False, indent=1),
+        "topic_policy": topic_policy,
     }
 
 

@@ -3,6 +3,7 @@
   today       오늘 날짜 (YYYY-MM-DD, KST)
   last_day    볼 기간의 마지막 날 (YYYY-MM-DD)
   news_json   최근 뉴스 — [{id, title, description, pub_date}] (제목이나 요약에 볼 기간 안의 「○월 ○일」이 있는 기사만)
+  topic_policy  agent/rules/topic_policy.md 내용
 출력: SchedulePick
 #}
 # 개봉 · 공개 · 방송 · 중계 일정 뽑기
@@ -27,10 +28,15 @@
 - 날짜가 정해지지 않은 것("~할 듯" · "검토 중" · "날짜 미정")
 - 개봉 · 공개일이 바뀌었다는 기사의 옛 날짜 — 바뀐 날짜만 뽑는다
 - 볼 기간({{ today }} ~ {{ last_day }}) 밖에 시작하는 것
+- 아래 주제 정책의 「다루지 않는다」에 걸리는 것 — 정치 · 사회 이슈를 다룬 기록물 · 다큐, 스포츠 지역 예선 · 정규 리그 경기 등
 
 ## 출력
 
 `items`: 뽑은 일정 목록 — 없으면 빈 목록
+
+## 주제 정책
+
+{{ topic_policy }}
 
 ## 뉴스
 

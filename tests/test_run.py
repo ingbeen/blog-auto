@@ -37,6 +37,7 @@ from blog_auto.models import (
 from blog_auto.notify.telegram import NotifyError
 from blog_auto.publisher.save import DriverResult, PostDriver, SaveStop, SaveTarget
 from blog_auto.run import RunDeps, RunOutcome, RunRequest, run_pipeline
+from blog_auto.season.refresh import SeasonReport
 from blog_auto.writer import command
 
 WriteConfig = Callable[[dict[str, str]], Path]
@@ -349,6 +350,7 @@ def _run(
     quitter: FakeQuitter | None = None,
     comment_driver: FakeCommentDriver | None = None,
     comment_factory: Callable[[Settings], contextlib.AbstractContextManager[CommentDriver]] | None = None,
+    season_refresher: Callable[..., SeasonReport] | None = None,
 ) -> RunOutcome:
     used_driver = driver or FakeDriver()
 
@@ -373,6 +375,7 @@ def _run(
         driver_factory=open_driver,
         comment_driver_factory=comment_factory or open_comment_driver,
         link_transport=httpx.MockTransport(lambda _: httpx.Response(200)),
+        season_refresher=season_refresher or (lambda *_: SeasonReport()),
     )
     return run_pipeline(settings, request, environ=environ or {}, deps=deps)
 
@@ -749,3 +752,35 @@ def test_interrupted_comments_still_close_the_run_record_as_failed(settings: Set
     row = _runs(settings)[0]
     assert (row["FINISHED_AT"] is not None, row["EXIT_CODE"]) == (True, 1)
     assert "   [오류] 댓글을 다는 중에 끊겼습니다" in sender.sent[0][0].splitlines()
+
+
+def test_the_season_refresh_runs_after_collecting_and_reaches_the_summary(settings: Settings) -> None:
+    sender = FakeSender()
+    order: list[str] = []
+
+    def refresher(_: Settings, connection: sqlite3.Connection, run_id: int, run_log: Any) -> SeasonReport:
+        collected = connection.execute("SELECT COUNT(*) FROM api_calls WHERE RUN_ID = ?", (run_id,)).fetchone()[0]
+        order.append(f"collected {collected > 0}")
+        return SeasonReport(fetched=["특일 2027-01 3건"], warnings=["관광정보 행사: [DATA_GO_KR] HTTP 500 — 오류"])
+
+    outcome = _run(settings, MANUAL_ONE, sender=sender, season_refresher=refresher)
+
+    text = sender.sent[0][0]
+    summary = json.loads(_runs(settings)[0]["SUMMARY_JSON"])
+    assert order == ["collected True"]
+    assert outcome.exit_code == 0
+    assert "시즌 갱신\n   특일 2027-01 3건\n   - [경고] 관광정보 행사: [DATA_GO_KR] HTTP 500 — 오류" in text
+    assert summary["season"]["fetched"] == ["특일 2027-01 3건"]
+
+
+def test_a_crashing_season_refresh_becomes_a_warning_and_the_post_is_still_saved(settings: Settings) -> None:
+    def refresher(*_: Any) -> SeasonReport:
+        raise RuntimeError("시즌 표가 깨졌습니다")
+
+    outcome = _run(settings, MANUAL_ONE, season_refresher=refresher)
+
+    assert outcome.season is not None and outcome.write is not None
+    assert outcome.season.warnings == [
+        "시즌 갱신이 멈췄습니다 — RuntimeError: 시즌 표가 깨졌습니다 → 저장된 일정으로 이어서 썼습니다"
+    ]
+    assert (outcome.exit_code, outcome.write.posts[0].status) == (0, "DRAFTED")

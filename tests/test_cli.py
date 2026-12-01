@@ -1,7 +1,7 @@
 import json
 import sqlite3
 from collections.abc import Callable
-from datetime import datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 
 import pytest
@@ -19,12 +19,14 @@ from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.db.runs import AgentCallUsage
 from blog_auto.db.schema import MIGRATIONS, apply_migration
+from blog_auto.db.season import StoredEvent, upsert_events
 from blog_auto.doctor import CheckResult, Status
 from blog_auto.notify.message import RunComments
 from blog_auto.publisher.command import SaveCommandOutcome
 from blog_auto.publisher.save import SaveOutcome, SaveReport
 from blog_auto.run import RunOutcome, RunRequest
 from blog_auto.schedule import SchedulePaths, ScheduleStatus
+from blog_auto.season.events import SeasonEvent
 from blog_auto.writer.command import WriteOutcome, WriteRequest
 from blog_auto.writer.post import PostOutcome
 
@@ -743,3 +745,16 @@ def test_account_list_with_an_empty_priority_says_runs_use_the_current_account(
     assert "우선순위 (설정 [agent] accounts): 비어 있음 — 실행은 지금 계정 하나로 한다" in result.output
     assert "저장된 계정: main, sub" in result.output
     assert "지금 계정 (doctor · usage): main" in result.output
+
+
+def test_season_table_shows_each_event_with_its_state_and_the_sources_to_fetch(db_settings: Settings) -> None:
+    event = SeasonEvent("festival", "서울빛초롱축제", date(2026, 12, 5), date(2027, 1, 31), "청계천", "관광정보")
+    connection = connect(db_settings.paths.db_file)
+    upsert_events(connection, [StoredEvent("FESTIVAL", "20261205-서울빛초롱축제", event)], now=NOW.isoformat())
+    connection.close()
+
+    result = runner.invoke(cli.app, ["season"], env={"COLUMNS": "200"})
+
+    assert result.exit_code == 0
+    assert "급함" in result.output and "서울빛초롱축제" in result.output and "11-20" in result.output
+    assert "받을 때가 된 출처: 특일 2026-11 · 2026-12" in result.output

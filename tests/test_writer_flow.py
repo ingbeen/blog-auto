@@ -4,7 +4,7 @@ import random
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ from blog_auto.config import Settings, StepConfig, TitleCardPalette, Topic, load
 from blog_auto.db.connection import connect
 from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
+from blog_auto.db.season import StoredEvent, upsert_events, written_signatures
 from blog_auto.models import (
     CardKind,
     DisclaimerBlock,
@@ -39,6 +40,8 @@ from blog_auto.models import (
     Source,
 )
 from blog_auto.publisher.save import DriverResult, PostDriver, SaveStop, SaveTarget
+from blog_auto.season.board import event_signature
+from blog_auto.season.events import SeasonEvent
 from blog_auto.style.sample import Sample, SampleComponent, SampleLine, samples_dir, write_sample
 from blog_auto.writer import command
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
@@ -1484,3 +1487,54 @@ def test_card_problems_trigger_a_rewrite(settings: Settings, first: PostDraft, p
     assert caller.steps() == ["SELECT", "RESEARCH", "WRITE", "FACTCHECK", "REWRITE", "FACTCHECK"]
     assert phrase in caller.prompts("REWRITE")[0]
     assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 1)
+
+
+def test_a_season_pick_is_written_under_its_chosen_keyword_and_linked_to_its_event(
+    settings: Settings, db: sqlite3.Connection
+) -> None:
+    event = SeasonEvent("festival", "2026 서울빛초롱축제", date(2026, 12, 5), date(2027, 1, 31), "청계천", "관광정보")
+    upsert_events(db, [StoredEvent("FESTIVAL", "20261205-2026서울빛초롱축제", event)], now=NOW.isoformat())
+    chosen = {
+        "id": "s1",
+        "format": "festival",
+        "search_intent": "기간과 장소",
+        "reason": "r",
+        "keyword": "서울빛초롱축제",
+    }
+    caller = FakeCaller(
+        {
+            "SELECT": [SelectResult.model_validate({"selected": [chosen], "rejected": []})],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft(keyword="서울빛초롱축제")],
+            "FACTCHECK": [PASS],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    post = outcome.posts[0]
+    assert '"s1"' in caller.prompts("SELECT")[0]
+    assert (post.status, post.keyword, post.format) == ("DRAFTED", "서울빛초롱축제", "festival")
+    row = db.execute("SELECT STATUS, SEASON_EVENT FROM keywords WHERE KEYWORD = ?", ("서울빛초롱축제",)).fetchone()
+    assert tuple(row) == ("USED", event_signature(event))
+
+
+def test_a_season_pick_stopped_by_a_usage_limit_does_not_mark_its_event_written_even_on_a_used_keyword(
+    settings: Settings, db: sqlite3.Connection
+) -> None:
+    event = SeasonEvent("seasonal", "새해 해돋이", date(2026, 12, 5), date(2026, 12, 5), "", "연례 행사")
+    upsert_events(db, [StoredEvent("ANNUAL", "new-year-sunrise-2026", event)], now=NOW.isoformat())
+    save_keyword(db, keyword="새해 해돋이 명소", topic="SEASONAL", exclusion_reason=None, now=NOW.isoformat())
+    db.execute("UPDATE keywords SET STATUS = 'USED' WHERE KEYWORD = '새해 해돋이 명소'")
+    chosen = {"id": "s1", "format": "seasonal", "search_intent": "명소", "reason": "r", "keyword": "새해 해돋이 명소"}
+    caller = FakeCaller(
+        {
+            "SELECT": [SelectResult.model_validate({"selected": [chosen], "rejected": []})],
+            "RESEARCH": [AgentStepError("RESEARCH", FailureKind.LIMIT, "5시간 한도")],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    assert outcome.posts[0].failure is FailureKind.LIMIT
+    assert written_signatures(db) == set()

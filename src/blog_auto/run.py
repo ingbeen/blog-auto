@@ -37,6 +37,7 @@ from blog_auto.notify.quiet import quiet_window
 from blog_auto.notify.telegram import NotifyError, Sender, telegram_sender
 from blog_auto.publisher.save import ChromeQuitter, DriverFactory
 from blog_auto.runlog import RunLog, new_run_key
+from blog_auto.season.refresh import SeasonReport, refresh_in_run
 from blog_auto.writer.command import (
     CallerFactory,
     PainterFactory,
@@ -52,6 +53,7 @@ COMMAND_POST = "POST"
 NOT_SAVING = "임시저장하지 않는 실행"
 COMMENTS_INTERRUPTED = "댓글을 다는 중에 끊겼습니다"
 SenderFactory = Callable[[Settings], Sender | None]
+SeasonRefresher = Callable[[Settings, sqlite3.Connection, int, RunLog], SeasonReport]
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,7 @@ class RunDeps:
     chrome_quitter: ChromeQuitter = quit_running
     link_transport: httpx.BaseTransport | None = None
     rng: random.Random | None = None
+    season_refresher: SeasonRefresher | None = None
 
 
 @dataclass
@@ -87,6 +90,7 @@ class RunOutcome:
     run_key: str | None = None
     run_dir: Path | None = None
     collect: CollectReport | None = None
+    season: SeasonReport | None = None
     write: WriteOutcome | None = None
     comments: RunComments | None = None
     backup: Path | None = None
@@ -176,6 +180,7 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
         try:
             outcome.backup = _weekly_backup(settings, connection, started, run_log, outcome.warnings)
             outcome.collect = _collect(settings, connection, run_id, run_log, deps)
+            outcome.season = _season(settings, connection, run_id, run_log, deps)
             write_in_run(
                 settings,
                 WriteRequest(keyword=None, pick=count, fmt=None, tone=None, save=request.save),
@@ -226,6 +231,7 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                     warnings=tuple(outcome.warnings),
                     categories=settings.blog.categories,
                     comments=outcome.comments,
+                    season=outcome.season,
                 )
                 outcome.notify_error = _notify(sender, settings, lambda: summary_message(report), now)
             elif crash is not None:
@@ -291,6 +297,28 @@ def _collect(
         return CollectReport(stored=None, warnings=(), error=error, urgent=True)
     stored = sum(topic.stored for topic in summary.topics.values())
     return CollectReport(stored=stored, warnings=tuple(summary.warnings), error=error, urgent=error is not None)
+
+
+def _season(
+    settings: Settings, connection: sqlite3.Connection, run_id: int, run_log: RunLog, deps: RunDeps
+) -> SeasonReport:
+    try:
+        if deps.season_refresher is not None:
+            return deps.season_refresher(settings, connection, run_id, run_log)
+        return refresh_in_run(
+            settings,
+            connection,
+            run_id,
+            run_log,
+            transport=deps.collect_transport,
+            link_transport=deps.link_transport,
+            now=deps.now,
+            sleep=deps.sleep,
+        )
+    except Exception as exc:
+        error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
+        run_log.event("run", "season_crashed", error=error)
+        return SeasonReport(warnings=[f"시즌 갱신이 멈췄습니다 — {error} → 저장된 일정으로 이어서 썼습니다"])
 
 
 def _comments_not_run(write: WriteOutcome, *, count: int, save: bool) -> str | None:
@@ -366,6 +394,7 @@ def _run_summary(
         "collect": None
         if collect is None
         else {"stored": collect.stored, "warnings": list(collect.warnings), "error": collect.error},
+        "season": None if outcome.season is None else outcome.season.as_dict(),
         "write": write_summary(write, settings.paths.runs_dir),
         "comments": _comments_summary(outcome.comments),
         "notify_error": outcome.notify_error,

@@ -1,0 +1,433 @@
+import gzip
+import json
+import sqlite3
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from blog_auto.agent.calls import AgentStepError
+from blog_auto.agent.failures import FailureKind
+from blog_auto.clock import KST, iso
+from blog_auto.config import REPO_ROOT, Settings, load_settings
+from blog_auto.db.connection import connect
+from blog_auto.db.season import SeasonSource, StoredEvent, fetched_periods, upsert_events
+from blog_auto.runlog import RunLog, new_run_key
+from blog_auto.season.annual import AnnualItem, AnnualPick, LastYearEvent
+from blog_auto.season.events import SeasonEvent
+from blog_auto.season.refresh import SeasonDue, SeasonReport, due_sources, plan_due, refresh_in_run
+from blog_auto.season.schedules import NewsInput, ScheduleItem, SchedulePick
+
+WriteConfig = Callable[[dict[str, str]], Path]
+FIXTURES = Path(__file__).parent / "fixtures" / "season"
+SEASON = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env").season
+NOW = datetime(2026, 12, 1, 10, 0, tzinfo=KST)
+ENV = {
+    "NAVER_CLIENT_ID": "hub-client-id-0001",
+    "NAVER_CLIENT_SECRET": "hub-client-secret-0001",
+    "DATA_GO_KR_SERVICE_KEY": "data+go/kr=key-0001",
+}
+EMPTY_DATA_GO = json.dumps(
+    {
+        "response": {
+            "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+            "body": {"items": "", "numOfRows": 100, "pageNo": 1, "totalCount": 0},
+        }
+    }
+)
+GATEWAY_NOT_REGISTERED = json.dumps(
+    {
+        "OpenAPI_ServiceResponse": {
+            "cmmMsgHeader": {
+                "errMsg": "SERVICE_KEY_IS_NOT_REGISTERED_ERROR",
+                "returnAuthMsg": "등록되지 않은 서비스키",
+                "returnReasonCode": "30",
+            }
+        }
+    }
+)
+SPECIAL_FIXTURES = {
+    ("getRestDeInfo", "12"): "spcde-rest-202612.json",
+    ("getRestDeInfo", "01"): "spcde-rest-202701.json",
+    ("getHoliDeInfo", "01"): "spcde-holide-202701.json",
+    ("getAnniversaryInfo", "12"): "spcde-anniversary-202612.json",
+    ("get24DivisionsInfo", "12"): "spcde-24divisions-202612.json",
+}
+
+
+def _fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+@dataclass
+class FakeApi:
+    news_titles: list[str] = field(default_factory=list)
+    data_go_status: int = 200
+    data_go_connect_error: bool = False
+    requests: list[httpx.Request] = field(default_factory=list)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.url.host == "apis.data.go.kr":
+            if self.data_go_connect_error:
+                raise httpx.ConnectError(f"연결하지 못함: {request.url}", request=request)
+            if self.data_go_status != 200:
+                return httpx.Response(self.data_go_status, text=GATEWAY_NOT_REGISTERED)
+            if request.url.path.endswith("/searchFestival2"):
+                return httpx.Response(200, text=_fixture("tour-searchfestival2-20261201.json"))
+            name = SPECIAL_FIXTURES.get((request.url.path.rsplit("/", 1)[1], request.url.params["solMonth"]))
+            return httpx.Response(200, text=EMPTY_DATA_GO if name is None else _fixture(name))
+        if request.url.path == "/search/v1/news":
+            items = [{"title": title, "description": "", "pubDate": "p"} for title in self.news_titles]
+            return httpx.Response(200, json={"items": items})
+        raise AssertionError(f"예상하지 못한 요청: {request.url}")
+
+    def data_go_requests(self) -> int:
+        return sum(request.url.host == "apis.data.go.kr" for request in self.requests)
+
+
+@dataclass
+class FakeAgent:
+    schedules: list[SchedulePick | AgentStepError] = field(default_factory=list)
+    annual: list[AnnualPick | AgentStepError] = field(default_factory=list)
+    schedule_inputs: list[list[str]] = field(default_factory=list)
+    annual_calls: list[dict[str, Any]] = field(default_factory=list)
+
+    def pick_schedules(self, inputs: Sequence[NewsInput], *, today: date, last_day: date) -> SchedulePick:
+        self.schedule_inputs.append([item.title for item in inputs])
+        item = self.schedules.pop(0) if self.schedules else SchedulePick(items=[])
+        if isinstance(item, AgentStepError):
+            raise item
+        return item
+
+    def find_annual(
+        self,
+        *,
+        today: date,
+        month_from: date,
+        month_to: date,
+        known: Sequence[SeasonEvent],
+        last_year: Sequence[LastYearEvent],
+        official_domains: Sequence[str],
+    ) -> AnnualPick:
+        self.annual_calls.append(
+            {"month_from": month_from, "month_to": month_to, "known": known, "last_year": list(last_year)}
+        )
+        item = self.annual.pop(0) if self.annual else AnnualPick(items=[])
+        if isinstance(item, AgentStepError):
+            raise item
+        return item
+
+
+def _settings(write_config: WriteConfig, tmp_path: Path, env: Mapping[str, str] = ENV) -> Settings:
+    config_file = write_config(
+        {
+            'data_dir = "data"': f'data_dir = "{tmp_path / "data"}"',
+            'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
+            'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
+        }
+    )
+    env_file = tmp_path / ".env"
+    env_file.write_text("".join(f"{key}={value}\n" for key, value in env.items()), encoding="utf-8")
+    return load_settings(config_file, env_file)
+
+
+@pytest.fixture
+def settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
+    return _settings(write_config, tmp_path)
+
+
+@contextmanager
+def _db(settings: Settings) -> Iterator[sqlite3.Connection]:
+    connection = connect(settings.paths.db_file)
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
+def _refresh(
+    settings: Settings, api: FakeApi, agent: FakeAgent, *, now: datetime = NOW, link_status: int = 200
+) -> SeasonReport:
+    with _db(settings) as connection:
+        run_log = RunLog(
+            settings.paths.runs_dir, new_run_key(now), known_secrets=settings.secret_values(), now=lambda: now
+        )
+        return refresh_in_run(
+            settings,
+            connection,
+            None,
+            run_log,
+            transport=httpx.MockTransport(api),
+            link_transport=httpx.MockTransport(lambda _: httpx.Response(link_status)),
+            now=lambda: now,
+            sleep=lambda _: None,
+            agent_factory=lambda *_: agent,
+        )
+
+
+def _schedule(name: str, day: str, date_text: str) -> SchedulePick:
+    item = ScheduleItem(news_id="n1", name=name, day=day, date_text=date_text, where="", kind="movie")
+    return SchedulePick(items=[item])
+
+
+def _fetched(settings: Settings, source: SeasonSource) -> set[str]:
+    with _db(settings) as connection:
+        return set(fetched_periods(connection, source))
+
+
+def _labels(report: SeasonReport) -> list[str]:
+    return [label.rsplit(" ", 1)[0] for label in report.fetched]
+
+
+def test_a_first_refresh_fetches_every_source_and_a_second_one_the_same_day_calls_nothing(settings: Settings) -> None:
+    api = FakeApi(news_titles=["정가네 12월 16일 개봉 확정"])
+    agent = FakeAgent(schedules=[_schedule("정가네", "2026-12-16", "12월 16일")])
+
+    first = _refresh(settings, api, agent)
+    api.requests.clear()
+    second = _refresh(settings, api, agent)
+
+    assert _labels(first) == [
+        "특일 2026-12",
+        "특일 2027-01",
+        "관광정보 행사",
+        "뉴스 일정 — 새 기사 1건에서",
+        "연례 행사 2027-01 · 2027-02",
+    ]
+    assert (first.warnings, second.fetched, api.requests, len(agent.schedule_inputs)) == ([], [], [], 1)
+
+
+def test_special_days_are_stored_with_whether_each_day_is_off(settings: Settings) -> None:
+    _refresh(settings, FakeApi(), FakeAgent())
+
+    with _db(settings) as connection:
+        rows = connection.execute(
+            "SELECT NAME, DAY_OFF FROM season_events WHERE SOURCE = 'SPECIAL_DAY' AND NAME IN ('기독탄신일', '동지')"
+        ).fetchall()
+    assert sorted(tuple(row) for row in rows) == [("기독탄신일", 1), ("동지", 0)]
+
+
+def test_an_auth_failure_stops_the_data_go_sources_and_leaves_them_due(settings: Settings) -> None:
+    api = FakeApi(data_go_status=403)
+
+    report = _refresh(settings, api, FakeAgent())
+
+    with _db(settings) as connection:
+        due = due_sources(connection, settings.season, today=NOW.date())
+    assert report.warnings[0].startswith("특일 2026-12: [DATA_GO_KR] HTTP 403")
+    assert api.data_go_requests() == 1
+    assert (_fetched(settings, "SPECIAL_DAY"), _fetched(settings, "FESTIVAL")) == (set(), set())
+    assert (due.special_months, due.festivals) == ((date(2026, 12, 1), date(2027, 1, 1)), True)
+
+
+def test_the_service_key_in_the_request_address_is_masked_in_warnings_and_records(settings: Settings) -> None:
+    api = FakeApi(data_go_connect_error=True)
+
+    report = _refresh(settings, api, FakeAgent())
+
+    recorded = [gzip.decompress(path.read_bytes()).decode() for path in settings.paths.runs_dir.rglob("*-data_go_kr.*")]
+    texts = [*report.warnings, *recorded]
+    assert recorded
+    assert "data%2Bgo%2Fkr%3Dkey-0001" in str(api.requests[0].url)
+    assert [text for text in texts if "key-0001" in text] == []
+    assert "***" in report.warnings[0]
+
+
+def test_articles_already_seen_are_not_sent_to_the_ai_again(settings: Settings) -> None:
+    agent = FakeAgent()
+    _refresh(settings, FakeApi(news_titles=["정가네 12월 16일 개봉"]), agent)
+
+    _refresh(
+        settings,
+        FakeApi(news_titles=["정가네 12월 16일 개봉", "기프트 12월 20일 첫 방송"]),
+        agent,
+        now=NOW + timedelta(days=SEASON.news_every_days),
+    )
+
+    assert agent.schedule_inputs == [["정가네 12월 16일 개봉"], ["기프트 12월 20일 첫 방송"]]
+
+
+def test_without_a_new_dated_article_the_ai_is_not_called_and_the_news_fetch_is_recorded(settings: Settings) -> None:
+    agent = FakeAgent()
+
+    _refresh(settings, FakeApi(news_titles=["개봉 소식 모음"]), agent)
+
+    assert (agent.schedule_inputs, _fetched(settings, "NEWS")) == ([], {""})
+
+
+def test_a_failed_news_ai_call_leaves_the_articles_unseen_and_the_news_due(settings: Settings) -> None:
+    agent = FakeAgent(schedules=[AgentStepError("SEASON_SCHEDULE", FailureKind.OTHER, "응답 모양")])
+
+    report = _refresh(settings, FakeApi(news_titles=["정가네 12월 16일 개봉"]), agent)
+
+    with _db(settings) as connection:
+        seen = connection.execute("SELECT COUNT(*) FROM season_news_seen").fetchone()[0]
+    assert any(warning.startswith("뉴스 일정 AI:") for warning in report.warnings)
+    assert (seen, _fetched(settings, "NEWS")) == (0, set())
+
+
+def test_without_the_data_go_key_the_other_sources_still_refresh(write_config: WriteConfig, tmp_path: Path) -> None:
+    settings = _settings(write_config, tmp_path, env={k: v for k, v in ENV.items() if k != "DATA_GO_KR_SERVICE_KEY"})
+    api = FakeApi(news_titles=["정가네 12월 16일 개봉"])
+
+    report = _refresh(settings, api, FakeAgent())
+
+    assert "DATA_GO_KR_SERVICE_KEY" in report.warnings[0]
+    assert api.data_go_requests() == 0
+    assert _labels(report) == ["뉴스 일정 — 새 기사 1건에서", "연례 행사 2027-01 · 2027-02"]
+
+
+def test_last_years_annual_events_go_to_the_ai_under_their_base_key(settings: Settings) -> None:
+    sunrise = SeasonEvent("seasonal", "새해 해돋이", date(2026, 1, 1), date(2026, 1, 1), "", "연례 행사 x")
+    with _db(settings) as connection:
+        upsert_events(connection, [StoredEvent("ANNUAL", "new-year-sunrise-2026", sunrise)], now=iso(NOW))
+    agent = FakeAgent()
+
+    _refresh(settings, FakeApi(), agent)
+
+    call = agent.annual_calls[0]
+    assert (call["month_from"], call["month_to"]) == (date(2027, 1, 1), date(2027, 2, 28))
+    assert call["last_year"] == [LastYearEvent("new-year-sunrise", sunrise)]
+
+
+def _annual_item(**fields: str) -> AnnualItem:
+    values = {
+        "key": "new-year-sunrise",
+        "name": "새해 해돋이",
+        "kind": "seasonal",
+        "start": "2027-01-01",
+        "end": "2027-01-01",
+        "where": "",
+        "source": "https://www.kasa.go.kr/sunrise",
+    }
+    return AnnualItem.model_validate({**values, **fields})
+
+
+@pytest.mark.parametrize(("link_status", "keys"), [(200, ["new-year-sunrise-2027"]), (404, [])])
+def test_annual_events_are_stored_under_key_and_year_only_when_their_source_opens(
+    settings: Settings, link_status: int, keys: list[str]
+) -> None:
+    agent = FakeAgent(annual=[AnnualPick(items=[_annual_item()])])
+
+    _refresh(settings, FakeApi(), agent, link_status=link_status)
+
+    with _db(settings) as connection:
+        rows = connection.execute("SELECT EVENT_KEY FROM season_events WHERE SOURCE = 'ANNUAL'").fetchall()
+    assert [row[0] for row in rows] == keys
+
+
+def _due(fetches: Mapping[SeasonSource, Mapping[str, str]], today: date) -> SeasonDue:
+    return plan_due(fetches, SEASON, today=today)
+
+
+def _at(day: date) -> str:
+    return datetime(day.year, day.month, day.day, 1, 0, tzinfo=KST).isoformat()
+
+
+def test_a_first_fill_fetches_the_horizon_months_and_researches_the_next_two_months() -> None:
+    due = _due({}, date(2026, 12, 1))
+
+    assert due == SeasonDue(
+        special_months=(date(2026, 12, 1), date(2027, 1, 1)),
+        festivals=True,
+        news=True,
+        annual_months=(date(2027, 1, 1), date(2027, 2, 1)),
+    )
+
+
+@pytest.mark.parametrize(("days_ago", "months"), [(6, ()), (7, (date(2026, 12, 1), date(2027, 1, 1)))])
+def test_months_in_the_horizon_are_fetched_again_after_the_special_day_interval(
+    days_ago: int, months: tuple[date, ...]
+) -> None:
+    fetched = _at(date(2026, 12, 10) - timedelta(days=days_ago))
+
+    due = _due({"SPECIAL_DAY": {"2026-12": fetched, "2027-01": fetched}}, date(2026, 12, 10))
+
+    assert due.special_months == months
+
+
+def test_a_month_entering_the_horizon_is_fetched_with_the_months_already_due_only() -> None:
+    fetched = _at(date(2026, 12, 20))
+
+    due = _due({"SPECIAL_DAY": {"2026-12": fetched, "2027-01": fetched}}, date(2026, 12, 22))
+
+    assert due.special_months == (date(2027, 2, 1),)
+
+
+@pytest.mark.parametrize(("days_ago", "due"), [(6, False), (7, True)])
+def test_festivals_and_news_are_due_again_after_their_interval(days_ago: int, due: bool) -> None:
+    fetched = _at(date(2026, 12, 8) - timedelta(days=days_ago))
+
+    result = _due({"FESTIVAL": {"": fetched}, "NEWS": {"": fetched}}, date(2026, 12, 8))
+
+    assert (result.festivals, result.news) == (due, due)
+
+
+@pytest.mark.parametrize(
+    ("today", "months"),
+    [(date(2026, 12, 20), ()), (date(2027, 1, 2), (date(2027, 2, 1), date(2027, 3, 1)))],
+)
+def test_annual_research_runs_once_a_month_for_the_next_two_months(today: date, months: tuple[date, ...]) -> None:
+    assert _due({"ANNUAL": {"2026-12": _at(date(2026, 12, 1))}}, today).annual_months == months
+
+
+def test_an_unreachable_annual_source_leaves_the_month_to_be_researched_again(settings: Settings) -> None:
+    agent = FakeAgent(annual=[AnnualPick(items=[_annual_item()])])
+
+    with _db(settings) as connection:
+        run_log = RunLog(settings.paths.runs_dir, new_run_key(NOW), known_secrets=(), now=lambda: NOW)
+
+        def offline(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("이름을 찾지 못함", request=request)
+
+        report = refresh_in_run(
+            settings,
+            connection,
+            None,
+            run_log,
+            transport=httpx.MockTransport(FakeApi()),
+            link_transport=httpx.MockTransport(offline),
+            now=lambda: NOW,
+            sleep=lambda _: None,
+            agent_factory=lambda *_: agent,
+        )
+        due = due_sources(connection, settings.season, today=NOW.date())
+
+    assert any(warning.startswith("연례 행사: 출처 1곳에 모두 접속하지 못해") for warning in report.warnings)
+    assert (_fetched(settings, "ANNUAL"), due.annual_months) == (set(), (date(2027, 1, 1), date(2027, 2, 1)))
+
+
+def test_one_unreachable_source_among_reachable_ones_is_dropped_and_the_month_is_recorded(settings: Settings) -> None:
+    reachable = _annual_item()
+    invented = _annual_item(key="lost-festival", name="없는 축제", source="https://invented.seoul.go.kr/x")
+    agent = FakeAgent(annual=[AnnualPick(items=[reachable, invented])])
+
+    def links(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "invented.seoul.go.kr":
+            raise httpx.ConnectError("이름을 찾지 못함", request=request)
+        return httpx.Response(200)
+
+    with _db(settings) as connection:
+        run_log = RunLog(settings.paths.runs_dir, new_run_key(NOW), known_secrets=(), now=lambda: NOW)
+        report = refresh_in_run(
+            settings,
+            connection,
+            None,
+            run_log,
+            transport=httpx.MockTransport(FakeApi()),
+            link_transport=httpx.MockTransport(links),
+            now=lambda: NOW,
+            sleep=lambda _: None,
+            agent_factory=lambda *_: agent,
+        )
+        keys = [row[0] for row in connection.execute("SELECT EVENT_KEY FROM season_events WHERE SOURCE = 'ANNUAL'")]
+
+    assert keys == ["new-year-sunrise-2027"]
+    assert _fetched(settings, "ANNUAL") == {"2026-12"}
+    assert not any(warning.startswith("연례 행사:") for warning in report.warnings)

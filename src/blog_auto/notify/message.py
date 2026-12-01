@@ -14,6 +14,7 @@ from blog_auto.db.posts import STATUS_DRAFTED
 from blog_auto.db.runs import AgentCallUsage, Trigger
 from blog_auto.notify.quiet import WEEKDAY_NAMES
 from blog_auto.publisher.save import SaveOutcome
+from blog_auto.season.refresh import SeasonReport
 from blog_auto.writer.command import WriteOutcome
 from blog_auto.writer.post import PostOutcome
 
@@ -57,6 +58,7 @@ class RunReport:
     warnings: tuple[str, ...]
     categories: Mapping[Topic, str]
     comments: RunComments | None = None
+    season: SeasonReport | None = None
 
 
 def summary_message(report: RunReport) -> str:
@@ -77,6 +79,8 @@ def summary_message(report: RunReport) -> str:
     if report.comments is not None:
         lines += ["", *_comment_lines(report.comments)]
     lines += ["", *_collect_lines(report.collect)]
+    if report.season is not None:
+        lines += ["", *_season_lines(report.season)]
     lines += ["", *_usage_lines(report.usage)]
     others = []
     kinds = _failure_kinds(write)
@@ -291,6 +295,12 @@ def _collect_lines(collect: CollectReport) -> list[str]:
         return ["수집", f"{INDENT}끝나지 못함"]
     lines = ["수집", f"{INDENT}후보 {collect.stored}개 저장 · 경고 {len(collect.warnings)}"]
     lines += [f"{INDENT}- {warning}" for warning in collect.warnings]
+    return lines
+
+
+def _season_lines(season: SeasonReport) -> list[str]:
+    lines = ["시즌 갱신", f"{INDENT}{' · '.join(season.fetched) if season.fetched else '받을 때가 된 출처 없음'}"]
+    lines += [f"{INDENT}- [경고] {_first_line(warning)}" for warning in season.warnings]
     return lines
 
 

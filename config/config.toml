@@ -175,6 +175,13 @@ tools = []
 budget_usd = 2.0
 max_turns = 3
 
+[agent.steps.season_annual]                     # 다음 두 달의 연례 행사를 웹에서 찾기 — 시즌 달력 (달마다 한 번)
+model = "claude-opus-5-5"
+effort = "high"
+tools = ["WebSearch", "WebFetch"]
+budget_usd = 3.0
+max_turns = 40
+
 # ---------------------------------------------------------------- 수집
 [collector]
 topics = ["policy", "economy", "finance", "realestate"]
@@ -218,6 +225,7 @@ searchad_per_day = 300                          # 폭주 방지용
 searchad_interval_seconds = 1.0
 searchad_retry_wait_seconds = 60                # 429 를 받으면 이만큼 쉬고 1번만 다시 요청
 ecos_per_day = 100                              # 폭주 방지용
+datago_per_day = 100                            # 공공데이터포털 (시즌 달력의 특일 · 관광정보) — 폭주 방지용
 
 [[collector.ecos_series]]                       # 차트용 지표. 코드는 ECOS StatisticItemList 로 확인
 id = "base_rate"
@@ -254,8 +262,11 @@ publish_lead_days_min = 14                      # 발행 권장 기간 — 시�
 news_display = 100                              # 뉴스 질의당 받을 기사 수 (1 ~ 100, 호출 1회)
 news_queries = ["개봉 확정", "공개 확정", "첫 방송 확정", "중계 확정"]   # 개봉 · 공개 · 방송 · 중계 일정을 찾는 뉴스 질의
 news_month_words = ["개봉", "공개"]               # 볼 기간의 달마다 「<달>월 <낱말>」 질의를 더한다
-annual_file = "config/season_annual.toml"       # 연례 행사표 — 매년 돌아오지만 공공 API 에 없는 일정
 long_holiday_days_min = 3                       # 연휴 — 쉬는 날(토 · 일 · 공휴일)이 이 일수 이상 이어지면 (3 이상)
+urgent_days = 2                                 # 급한 시즌 글감 — 늦어도 임시저장(발행 권장 끝 하루 전)까지 남은 일수가 이 이하
+special_every_days = 7                          # 볼 기간이 닿는 달의 특일 정보를 다시 받는 간격 (일)
+festival_every_days = 7                         # 관광정보 행사를 다시 받는 간격 (일)
+news_every_days = 7                             # 뉴스에서 일정을 뽑는 간격 (일) — 1 이면 매일
 
 # ---------------------------------------------------------------- 작성·검사
 [writer]
@@ -291,6 +302,7 @@ finalize_max_rounds = 3                         # AI 마무리 횟수 상한 —
 max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수
 other_max_retries = 2                           # 'other' 실패 재시도 횟수
 candidate_multiplier = 3                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값
+season_posts_max = 1                            # 한 실행에서 쓰는 시즌 글 상한 — 0 이면 시즌 글을 고르지 않는다
 
 [gates]
 min_queries = 3

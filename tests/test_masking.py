@@ -46,6 +46,16 @@ def test_known_values_shorter_than_minimum_are_left_untouched() -> None:
     assert masked == f"{short} {MASK}"
 
 
+@pytest.mark.parametrize(
+    "form",
+    ["https://x/y?serviceKey=ab%2Bcd%2Fef%3D%3D+gh", "https://x/y?serviceKey=ab%2Bcd%2Fef%3D%3D%20gh"],
+)
+def test_a_known_value_is_masked_in_its_url_encoded_forms(form: str) -> None:
+    masked = mask_secrets(f"연결 실패: {form}", ["ab+cd/ef== gh"])
+
+    assert masked == f"연결 실패: https://x/y?serviceKey={MASK}"
+
+
 def test_longer_known_value_is_masked_before_its_prefix() -> None:
     text = "token=abcdefgh1234"
 

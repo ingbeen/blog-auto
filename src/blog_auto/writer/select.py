@@ -1,25 +1,46 @@
 import json
+import re
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 from typing import Any, get_args
 
 from blog_auto.config import FormatConfig, Topic, as_topic
 from blog_auto.db.keywords import STATUS_NEW, TrendRow, find_keyword_id, query_trends
 from blog_auto.db.posts import RecentPost
-from blog_auto.models import SelectResult
+from blog_auto.models import SelectedTopic, SelectResult
+from blog_auto.season.board import ORIGIN_LABELS, SeasonBoard, SeasonLine
 from blog_auto.text import compact
 
 STEP_SELECT = "SELECT"
 MANUAL_CANDIDATE_ID = "c1"
+SEASON_ID_PREFIX = "s"
 SELECT_REJECT_REASONS: Mapping[str, str] = {
     "policy": "주제 정책에 맞지 않음",
     "recent_duplicate": "최근 내 글과 같은 제도 · 지표 · 검색 의도",
     "similar_to_selected": "이번에 고른 다른 후보와 같은 지표 · 비슷한 키워드",
     "hard_to_verify": "공식 출처로 확인하기 어려움",
+    "weak_season": "시즌 글감으로 약함 — 찾는 사람이 적은 지역 · 소규모 행사나 기념일",
 }
 TOPICS: tuple[Topic, ...] = get_args(Topic)
+SEASON_KEYWORD = re.compile(r"[0-9A-Za-z가-힣]+(?: [0-9A-Za-z가-힣]+)*")
+SEASON_KEYWORD_CHARS_MAX = 30
+_NOT_KEYWORD_CHARS = re.compile(r"[^0-9A-Za-z가-힣]+")
+
+
+@dataclass(frozen=True)
+class SeasonInfo:
+    signature: str
+    kind: Topic
+    start: date
+    end: date
+    deadline: date
+    urgent: bool
+    late: bool
+    detail: str
+    origin: str
+    keyword: str | None
 
 
 @dataclass(frozen=True)
@@ -32,6 +53,7 @@ class Candidate:
     trend_multiple: float | None
     search_increase: float | None
     rising: bool
+    season: SeasonInfo | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +76,15 @@ def candidate_pool(
     return [_candidate(f"c{number}", row) for number, row in enumerate(rows, start=1)]
 
 
+def season_pool(board: SeasonBoard, *, window_max: int) -> list[Candidate]:
+    urgent = [line for line in board.lines if line.state == "urgent"]
+    window = [line for line in board.lines if line.state == "window"][:window_max]
+    return [
+        _season_candidate(f"{SEASON_ID_PREFIX}{number}", line)
+        for number, line in enumerate([*urgent, *window], start=1)
+    ]
+
+
 def manual_candidate(connection: sqlite3.Connection, keyword: str, topic: Topic | None) -> Candidate:
     rows = query_trends(connection, since="0000-00-00", topic=None, status=None, limit=1, keyword=keyword)
     if rows:
@@ -71,10 +102,17 @@ def select_variables(
     formats: Mapping[Topic, FormatConfig],
     fixed_format: Topic | None,
     choosable: Sequence[Topic],
+    season_max: int,
 ) -> dict[str, Any]:
+    listed: list[Topic] = list(choosable)
+    for candidate in candidates:
+        if candidate.season is not None and candidate.season.kind not in listed:
+            listed.append(candidate.season.kind)
     return {
         "today": today.isoformat(),
         "count": count,
+        "season_max": season_max if any(candidate.season is not None for candidate in candidates) else 0,
+        "keyword_chars_max": SEASON_KEYWORD_CHARS_MAX,
         "candidates_json": _json([_candidate_view(candidate) for candidate in candidates]),
         "recent_posts_json": _json(
             [
@@ -89,7 +127,7 @@ def select_variables(
             ]
         ),
         "topic_policy": topic_policy,
-        "formats": "\n".join(f"- {topic}: {formats[topic].description}" for topic in choosable),
+        "formats": "\n".join(f"- {topic}: {formats[topic].description}" for topic in listed),
         "format_rule": ""
         if fixed_format is None
         else f"형식은 `{fixed_format}` 로 정해져 있다 — 모든 선택에 이 형식을 쓴다",
@@ -110,6 +148,7 @@ def accept_selection(
     count: int,
     fixed_format: Topic | None,
     choosable: Collection[Topic],
+    season_max: int,
 ) -> tuple[list[Pick], list[str]]:
     by_id = {candidate.id: candidate for candidate in candidates}
     problems: list[str] = []
@@ -131,6 +170,16 @@ def accept_selection(
         if any(pick.candidate.id == entry.id for pick in picks):
             problems.append(f"같은 후보를 두 번 고름: {entry.id} {candidate.keyword}")
             continue
+        if candidate.season is not None:
+            if sum(pick.candidate.season is not None for pick in picks) >= season_max:
+                problems.append(f"시즌 글 상한 {season_max}편 초과 버림: {entry.id} {candidate.keyword}")
+                continue
+            keyword, problem = _season_keyword(entry, candidate.keyword, candidate.season)
+            if problem is not None:
+                problems.append(problem)
+            if keyword is None:
+                continue
+            candidate = replace(candidate, keyword=keyword)
         similar = next((pick for pick in picks if _similar(pick.candidate.keyword, candidate.keyword)), None)
         if similar is not None:
             problems.append(f"비슷한 키워드 버림: {candidate.keyword} (이미 고른 {similar.candidate.keyword})")
@@ -139,7 +188,11 @@ def accept_selection(
             problems.append(f"{count}개 초과 버림: {entry.id} {candidate.keyword}")
             continue
         fmt = entry.format
-        if fixed_format is not None and fmt != fixed_format:
+        if candidate.season is not None:
+            if fmt != candidate.season.kind:
+                problems.append(f"시즌 후보는 일정의 형식으로: {candidate.keyword} {fmt} → {candidate.season.kind}")
+            fmt = candidate.season.kind
+        elif fixed_format is not None and fmt != fixed_format:
             problems.append(f"정해진 형식과 다름: {candidate.keyword} {fmt} → {fixed_format}")
             fmt = fixed_format
         elif fmt not in choosable:
@@ -159,6 +212,36 @@ def _similar(left: str, right: str) -> bool:
     return bool(a) and bool(b) and (a in b or b in a)
 
 
+def _season_keyword(entry: SelectedTopic, name: str, season: SeasonInfo) -> tuple[str | None, str | None]:
+    given = " ".join((entry.keyword or "").split())
+    if season.keyword is not None:
+        changed = given and given != season.keyword
+        return season.keyword, f"손 표 키워드로 바꿈: 「{given}」 → 「{season.keyword}」" if changed else None
+    if SEASON_KEYWORD.fullmatch(given) and len(given) <= SEASON_KEYWORD_CHARS_MAX:
+        return given, None
+    fallback = " ".join(_NOT_KEYWORD_CHARS.sub(" ", name).split())
+    if not fallback or len(fallback) > SEASON_KEYWORD_CHARS_MAX:
+        return None, f"시즌 키워드를 만들 수 없어 버림: {entry.id} {name} (받은 키워드 「{given}」)"
+    return fallback, f"시즌 키워드 꼴이 아니라 일정 이름으로: 「{given}」 → 「{fallback}」"
+
+
+def _season_candidate(candidate_id: str, line: SeasonLine) -> Candidate:
+    event = line.row.event
+    info = SeasonInfo(
+        signature=line.signature,
+        kind=event.kind,
+        start=event.start,
+        end=event.end,
+        deadline=line.deadline,
+        urgent=line.state == "urgent",
+        late=line.row.late,
+        detail=event.detail,
+        origin=ORIGIN_LABELS[line.origin],
+        keyword=line.keyword,
+    )
+    return Candidate(candidate_id, None, event.name, event.kind, None, None, None, False, season=info)
+
+
 def _candidate(candidate_id: str, row: TrendRow) -> Candidate:
     volumes = [value for value in (row.monthly_pc, row.monthly_mobile) if value is not None]
     return Candidate(
@@ -174,8 +257,26 @@ def _candidate(candidate_id: str, row: TrendRow) -> Candidate:
 
 
 def _candidate_view(candidate: Candidate) -> dict[str, Any]:
+    season = candidate.season
+    if season is not None:
+        return {
+            "id": candidate.id,
+            "keyword": candidate.keyword,
+            "season": {
+                "kind": season.kind,
+                "start": season.start.isoformat(),
+                "end": season.end.isoformat(),
+                "deadline": season.deadline.isoformat(),
+                "urgent": season.urgent,
+                "late": season.late,
+                "detail": season.detail,
+                "origin": season.origin,
+                "keyword": season.keyword,
+            },
+        }
     view = asdict(candidate)
     del view["keyword_id"]
+    del view["season"]
     trend = view.pop("trend_multiple")
     view["growth"] = None if trend is None else f"{round((trend - 1) * 100):+}%"
     view["search_increase"] = None if candidate.search_increase is None else round(candidate.search_increase)

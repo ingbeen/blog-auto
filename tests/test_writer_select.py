@@ -1,6 +1,6 @@
 import sqlite3
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, get_args
 
@@ -10,11 +10,16 @@ from blog_auto.config import REPO_ROOT, Topic, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.models import RejectedCandidate, SelectedTopic, SelectRejectReason, SelectResult
+from blog_auto.season.board import LineState, SeasonBoard, SeasonLine
+from blog_auto.season.events import SeasonEvent, SeasonKind
+from blog_auto.season.table import SeasonRow
 from blog_auto.writer.select import (
     SELECT_REJECT_REASONS,
     Candidate,
+    SeasonInfo,
     accept_selection,
     candidate_pool,
+    season_pool,
     select_variables,
 )
 
@@ -84,6 +89,7 @@ def test_candidates_for_the_ai_show_a_tiny_decline_as_zero_not_minus_zero() -> N
         formats=FORMATS,
         fixed_format=None,
         choosable=ALL_FORMATS,
+        season_max=0,
     )
 
     assert '"growth": "+0%"' in variables["candidates_json"]
@@ -102,6 +108,7 @@ def test_only_choosable_formats_are_offered_to_the_ai() -> None:
         formats=FORMATS,
         fixed_format=None,
         choosable=("policy", "economy"),
+        season_max=0,
     )
 
     assert variables["formats"].splitlines() == [
@@ -133,6 +140,7 @@ def _accept(*selected: SelectedTopic, rejected: list[str] | None = None, **optio
         count=options.get("count", 3),
         fixed_format=options.get("fmt"),
         choosable=options.get("choosable", ALL_FORMATS),
+        season_max=options.get("season_max", 0),
     )
     return [pick.candidate.id for pick in picks], problems
 
@@ -168,7 +176,9 @@ def test_extra_picks_beyond_count_are_dropped() -> None:
 def test_fixed_format_overrides_and_intent_is_trimmed() -> None:
     result = SelectResult(selected=[_selected("c4", "economy")], rejected=[])
 
-    picks, problems = accept_selection(result, CANDIDATES, count=1, fixed_format="finance", choosable=ALL_FORMATS)
+    picks, problems = accept_selection(
+        result, CANDIDATES, count=1, fixed_format="finance", choosable=ALL_FORMATS, season_max=0
+    )
 
     assert (picks[0].format, picks[0].search_intent) == ("finance", "c4 의도")
     assert len(problems) == 1
@@ -177,7 +187,9 @@ def test_fixed_format_overrides_and_intent_is_trimmed() -> None:
 def test_a_format_outside_the_choosable_ones_falls_back_to_the_candidate_topic() -> None:
     result = SelectResult(selected=[_selected("c3", "finance")], rejected=[])
 
-    picks, problems = accept_selection(result, CANDIDATES, count=1, fixed_format=None, choosable=("policy", "economy"))
+    picks, problems = accept_selection(
+        result, CANDIDATES, count=1, fixed_format=None, choosable=("policy", "economy"), season_max=0
+    )
 
     assert picks[0].format == "policy"
     assert len(problems) == 1
@@ -186,3 +198,145 @@ def test_a_format_outside_the_choosable_ones_falls_back_to_the_candidate_topic()
 
 def test_reason_table_matches_the_response_codes() -> None:
     assert set(SELECT_REJECT_REASONS) == set(get_args(SelectRejectReason))
+
+
+def _season(candidate_id: str, name: str, *, kind: SeasonKind = "festival", keyword: str | None = None) -> Candidate:
+    info = SeasonInfo(
+        signature=f"{kind}|{name}|2026-12-16",
+        kind=kind,
+        start=date(2026, 12, 16),
+        end=date(2026, 12, 16),
+        deadline=date(2026, 11, 20),
+        urgent=True,
+        late=False,
+        detail="",
+        origin="뉴스",
+        keyword=keyword,
+    )
+    return Candidate(candidate_id, None, name, kind, None, None, None, False, season=info)
+
+
+def _season_pick(
+    candidates: list[Candidate], *selected: SelectedTopic, season_max: int = 1
+) -> tuple[list[tuple[str, str, str]], list[str]]:
+    result = SelectResult(selected=list(selected), rejected=[])
+    picks, problems = accept_selection(
+        result, candidates, count=3, fixed_format=None, choosable=("policy",), season_max=season_max
+    )
+    return [(pick.candidate.id, pick.candidate.keyword, pick.format) for pick in picks], problems
+
+
+def _chosen(candidate_id: str, keyword: str | None, fmt: Topic = "festival") -> SelectedTopic:
+    return SelectedTopic(id=candidate_id, format=fmt, search_intent="의도", reason="r", keyword=keyword)
+
+
+def test_season_picks_beyond_the_season_limit_are_dropped() -> None:
+    candidates = [_season("s1", "서울빛초롱축제"), _season("s2", "화천 산천어축제")]
+
+    picks, problems = _season_pick(candidates, _chosen("s1", "서울빛초롱축제"), _chosen("s2", "산천어축제"))
+
+    assert [pick[0] for pick in picks] == ["s1"]
+    assert "시즌 글 상한 1편" in problems[0]
+
+
+def test_a_season_pick_takes_its_event_kind_as_its_format() -> None:
+    picks, problems = _season_pick([_season("s1", "서울빛초롱축제")], _chosen("s1", "서울빛초롱축제", "policy"))
+
+    assert picks == [("s1", "서울빛초롱축제", "festival")]
+    assert "policy → festival" in problems[0]
+
+
+def test_a_season_pick_uses_the_search_keyword_the_ai_gave() -> None:
+    picks, problems = _season_pick(
+        [_season("s1", "듄: 파트 3", kind="release")], _chosen("s1", "듄 파트3 개봉일", "release")
+    )
+
+    assert (picks, problems) == ([("s1", "듄 파트3 개봉일", "release")], [])
+
+
+@pytest.mark.parametrize("given", [None, "듄: 파트3", "개봉일" * 11])
+def test_a_missing_or_malformed_season_keyword_falls_back_to_the_name_without_punctuation(given: str | None) -> None:
+    picks, problems = _season_pick([_season("s1", "듄: 파트 3", kind="release")], _chosen("s1", given, "release"))
+
+    assert picks == [("s1", "듄 파트 3", "release")]
+    assert "일정 이름으로" in problems[0]
+
+
+def test_a_manual_keyword_is_used_whatever_the_ai_gave() -> None:
+    candidate = _season("s1", "크리스마스 마켓(광화문 마켓)", keyword="크리스마스 마켓")
+
+    picks, problems = _season_pick([candidate], _chosen("s1", "광화문 마켓"))
+
+    assert picks == [("s1", "크리스마스 마켓", "festival")]
+    assert "손 표 키워드로" in problems[0]
+
+
+def test_a_season_pick_is_compared_with_other_picks_by_its_chosen_keyword() -> None:
+    candidates = [Candidate("c1", 1, "크리스마스", "policy", 1, 1.0, 9.0, True), _season("s1", "기독탄신일 연휴")]
+
+    picks, problems = _season_pick(
+        candidates, _chosen("c1", None, "policy"), _chosen("s1", "크리스마스 연휴", "holiday")
+    )
+
+    assert [pick[0] for pick in picks] == ["c1"]
+    assert "비슷한 키워드" in problems[0]
+
+
+def _line(name: str, state: LineState, deadline_in: int) -> SeasonLine:
+    start = TODAY + timedelta(days=20)
+    event = SeasonEvent("festival", name, start, start, "", "test")
+    row = SeasonRow(event, TODAY, start - timedelta(days=14), False)
+    return SeasonLine(row, "FESTIVAL", None, TODAY + timedelta(days=deadline_in), state, f"festival|{name}|{start}")
+
+
+def test_the_season_pool_takes_urgent_lines_then_a_limited_number_of_window_lines() -> None:
+    board = SeasonBoard(
+        TODAY,
+        (
+            _line("기간 안 1", "window", 1),
+            _line("급함", "urgent", 2),
+            _line("기간 안 2", "window", 3),
+            _line("작성됨", "written", 1),
+            _line("늦어도 지남", "passed", -1),
+            _line("기다림", "waiting", 9),
+        ),
+        (),
+    )
+
+    pool = season_pool(board, window_max=1)
+
+    assert [(c.id, c.keyword, c.season is not None and c.season.urgent) for c in pool] == [
+        ("s1", "급함", True),
+        ("s2", "기간 안 1", False),
+    ]
+
+
+@pytest.mark.parametrize(("with_season", "season_max"), [(False, 0), (True, 1)])
+def test_the_season_rule_is_offered_only_when_season_candidates_exist(with_season: bool, season_max: int) -> None:
+    candidates = [Candidate("c1", 1, "근로장려금", "policy", 100, 1.2, 30.0, True)]
+    if with_season:
+        candidates.append(_season("s1", "서울빛초롱축제"))
+
+    variables = select_variables(
+        candidates,
+        count=1,
+        today=TODAY,
+        recent=[],
+        topic_policy="정책",
+        formats=FORMATS,
+        fixed_format=None,
+        choosable=("policy",),
+        season_max=1,
+    )
+
+    assert variables["season_max"] == season_max
+    assert ("- festival:" in variables["formats"]) is with_season
+
+
+def test_a_fallback_keyword_longer_than_the_limit_drops_the_season_pick() -> None:
+    name = "2026 대한민국 대표 겨울 빛 축제 「서울 크리스마스 마켓 in 광화문」 개막 행사"
+
+    picks, problems = _season_pick([_season("s1", name)], _chosen("s1", "듄: 파트3!"))
+
+    assert picks == []
+    assert "시즌 키워드를 만들 수 없어 버림" in problems[0]

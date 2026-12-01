@@ -1,5 +1,6 @@
 import re
 from collections.abc import Iterable
+from urllib.parse import quote, quote_plus
 
 MASK = "***"
 MIN_KNOWN_SECRET_LENGTH = 8
@@ -13,7 +14,9 @@ _TOKEN_PATTERNS = (
 
 def mask_secrets(text: str, known_secrets: Iterable[str] = ()) -> str:
     masked = text
-    for value in sorted({s for s in known_secrets if len(s) >= MIN_KNOWN_SECRET_LENGTH}, key=len, reverse=True):
+    known = {s for s in known_secrets if len(s) >= MIN_KNOWN_SECRET_LENGTH}
+    forms = {form for value in known for form in (value, quote_plus(value), quote(value, safe=""))}
+    for value in sorted(forms, key=len, reverse=True):
         masked = masked.replace(value, MASK)
     for pattern in _TOKEN_PATTERNS:
         masked = pattern.sub(MASK, masked)

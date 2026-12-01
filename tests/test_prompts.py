@@ -10,6 +10,8 @@ from blog_auto.commenter.drafting import PostText, comment_variables
 from blog_auto.config import REPO_ROOT, Topic, WriterConfig, load_settings
 from blog_auto.gates.numbers import NumberFlag
 from blog_auto.models import Fact, ParagraphBlock, PostDraft, Research
+from blog_auto.season.annual import LastYearEvent, annual_variables
+from blog_auto.season.events import SeasonEvent
 from blog_auto.season.schedules import NewsInput, schedule_variables
 from blog_auto.writer.assemble import illustration_variables
 from blog_auto.writer.drafting import ChartSeriesInfo, Style, write_variables
@@ -74,6 +76,7 @@ def _builders() -> dict[str, dict[str, Any]]:
             formats=settings.formats,
             fixed_format=None,
             choosable=settings.collector.topics,
+            season_max=1,
         ),
         "research.md": research_variables(
             today=TODAY,
@@ -122,6 +125,7 @@ def _builders() -> dict[str, dict[str, Any]]:
                 max_research_reruns=1,
                 other_max_retries=2,
                 candidate_multiplier=3,
+                season_posts_max=1,
             ),
         ),
         "factcheck.md": factcheck_variables(
@@ -143,14 +147,40 @@ def _builders() -> dict[str, dict[str, Any]]:
             retry_feedback=["길이 30자"],
         ),
         "season_schedule.md": schedule_variables(
-            [NewsInput("n1", "정가네 1월 13일 개봉", "", "p")], today=TODAY, last_day=date(2026, 12, 31)
+            [NewsInput("n1", "정가네 1월 13일 개봉", "", "p")],
+            today=TODAY,
+            last_day=date(2026, 12, 31),
+            topic_policy="정책",
+        ),
+        "season_annual.md": annual_variables(
+            today=TODAY,
+            month_from=date(2027, 1, 1),
+            month_to=date(2027, 2, 28),
+            known=[SeasonEvent("seasonal", "새해 해돋이", date(2027, 1, 1), date(2027, 1, 1), "", "연례 행사 x")],
+            last_year=[
+                LastYearEvent(
+                    "bosingak-bell",
+                    SeasonEvent("festival", "제야의 종", date(2026, 1, 1), date(2026, 1, 1), "", "연례 행사 x"),
+                )
+            ],
+            official_domains=["go.kr"],
+            topic_policy="정책",
         ),
     }
 
 
 @pytest.mark.parametrize(
     "name",
-    ["select.md", "research.md", "write.md", "factcheck.md", "illustration.md", "comment.md", "season_schedule.md"],
+    [
+        "select.md",
+        "research.md",
+        "write.md",
+        "factcheck.md",
+        "illustration.md",
+        "comment.md",
+        "season_schedule.md",
+        "season_annual.md",
+    ],
 )
 def test_code_passes_exactly_the_header_variables(name: str) -> None:
     variables = _builders()[name]
@@ -174,6 +204,7 @@ def test_select_format_rule_appears_only_when_fixed() -> None:
         "topic_policy": "정책",
         "formats": settings.formats,
         "choosable": settings.collector.topics,
+        "season_max": 0,
     }
 
     fixed = render_prompt("select.md", **select_variables(candidate, fixed_format="finance", **common))

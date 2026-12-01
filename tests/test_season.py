@@ -1,13 +1,18 @@
 import json
-import re
-from datetime import date, timedelta
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import SecretStr
 
-from blog_auto.config import REPO_ROOT
-from blog_auto.season.annual import load_annual
+from blog_auto.agent.failures import FailureKind
+from blog_auto.clock import KST
+from blog_auto.collector.http import Api, ApiCaller, ApiResponse, CallLimit
+from blog_auto.season.annual import AnnualItem, AnnualPick, accept_annual
+from blog_auto.season.datago import DataGoClient, classify_datago
 from blog_auto.season.events import SeasonEvent, SeasonSourceError
 from blog_auto.season.festivals import parse_festivals
 from blog_auto.season.schedules import (
@@ -223,86 +228,6 @@ def test_a_long_holiday_already_under_way_keeps_its_holidays_as_they_are(today: 
 def test_fold_rejects_a_short_minimum_or_a_reversed_range(known_to: date, min_days: int, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         fold_long_holidays([], set(), today=TODAY, known_from=date(2026, 12, 1), known_to=known_to, min_days=min_days)
-
-
-ANNUAL_ROW = """
-[[events]]
-key = "bosingak-bell"
-name = "제야의 종 타종행사"
-kind = "festival"
-start = 2026-12-31
-end = 2027-01-01
-where = "보신각 일대"
-source = "https://festival.seoul.go.kr/x"
-checked = 2026-11-30
-"""
-
-
-def _annual(tmp_path: Path, text: str) -> list[SeasonEvent]:
-    path = tmp_path / "season_annual.toml"
-    path.write_text(text, encoding="utf-8")
-    return load_annual(path)
-
-
-def test_the_repo_annual_table_loads() -> None:
-    assert load_annual(REPO_ROOT / "config" / "season_annual.toml")
-
-
-def test_an_annual_row_becomes_an_event_with_its_place_and_source(tmp_path: Path) -> None:
-    [event] = _annual(tmp_path, ANNUAL_ROW)
-
-    assert (event.kind, event.name, event.start, event.end) == (
-        "festival",
-        "제야의 종 타종행사",
-        date(2026, 12, 31),
-        date(2027, 1, 1),
-    )
-    assert (event.detail, event.source) == ("보신각 일대", "연례 행사표 https://festival.seoul.go.kr/x")
-
-
-def test_an_annual_row_without_an_end_is_its_start_day_marked_end_unknown(tmp_path: Path) -> None:
-    [event] = _annual(tmp_path, ANNUAL_ROW.replace("end = 2027-01-01\n", ""))
-
-    assert (event.start, event.end, event.detail) == (
-        date(2026, 12, 31),
-        date(2026, 12, 31),
-        "보신각 일대 · 끝 날짜 미확인",
-    )
-
-
-@pytest.mark.parametrize(
-    ("old", "new", "location"),
-    [
-        ('kind = "festival"', 'kind = "sports"', "events.0.kind"),
-        ("end = 2027-01-01", "end = 2026-12-30", "events.0"),
-        ('key = "bosingak-bell"', 'key = "Bosingak Bell"', "events.0.key"),
-        ('source = "https://festival.seoul.go.kr/x"', 'source = "http://festival.seoul.go.kr/x"', "events.0.source"),
-        ("checked = 2026-11-30", 'checked = 2026-11-30\nurl = "x"', "events.0.url"),
-        ("checked = 2026-11-30", "", "events.0.checked"),
-        ('name = "제야의 종 타종행사"', 'name = "   "', "events.0.name"),
-    ],
-)
-def test_an_annual_row_with_a_wrong_value_is_rejected_with_its_location(
-    tmp_path: Path, old: str, new: str, location: str
-) -> None:
-    with pytest.raises(SeasonSourceError, match=f"- {re.escape(location)}:"):
-        _annual(tmp_path, ANNUAL_ROW.replace(old, new))
-
-
-def test_the_same_key_twice_in_one_year_is_rejected(tmp_path: Path) -> None:
-    with pytest.raises(SeasonSourceError, match="bosingak-bell 2026"):
-        _annual(tmp_path, ANNUAL_ROW + ANNUAL_ROW.replace("2026-12-31", "2026-12-30"))
-
-
-def test_the_same_key_in_another_year_is_kept(tmp_path: Path) -> None:
-    next_year = ANNUAL_ROW.replace("2026-12-31", "2027-12-31").replace("end = 2027-01-01", "end = 2028-01-01")
-
-    assert [e.start for e in _annual(tmp_path, ANNUAL_ROW + next_year)] == [date(2026, 12, 31), date(2027, 12, 31)]
-
-
-def test_an_annual_table_that_is_not_toml_is_a_source_error(tmp_path: Path) -> None:
-    with pytest.raises(SeasonSourceError, match="읽지 못했습니다"):
-        _annual(tmp_path, "[[events]\n")
 
 
 def test_festivals_take_title_dates_and_address() -> None:
@@ -583,3 +508,161 @@ def test_rows_are_ordered_by_publish_start_then_event_start_then_name() -> None:
     rows = build_table(events, today=TODAY, horizon_days=42, lead_min=14, lead_max=21)
 
     assert [row.event.name for row in rows] == ["다", "가", "나"]
+
+
+def _gateway(code: str) -> str:
+    return json.dumps({"OpenAPI_ServiceResponse": {"cmmMsgHeader": {"errMsg": "E", "returnReasonCode": code}}})
+
+
+def _normal(code: str, total: int = 0) -> str:
+    header = {"resultCode": code, "resultMsg": "NORMAL SERVICE."}
+    return json.dumps({"response": {"header": header, "body": {"items": "", "totalCount": total}}})
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "kind"),
+    [
+        (403, _gateway("30"), FailureKind.AUTH),
+        (200, _gateway("22"), FailureKind.LIMIT),
+        (429, _gateway("23"), FailureKind.OTHER),
+        (200, _normal("00"), None),
+        (200, _normal("0000"), None),
+        (200, _normal("03"), FailureKind.OTHER),
+        (500, "<html>오류</html>", FailureKind.OTHER),
+        (403, "Forbidden", FailureKind.AUTH),
+    ],
+)
+def test_data_go_results_split_into_limit_auth_and_other(status: int, text: str, kind: FailureKind | None) -> None:
+    assert classify_datago(ApiResponse(status=status, text=text, error=None, failure=None)) == kind
+
+
+def _data_go(handler: Callable[[httpx.Request], httpx.Response]) -> DataGoClient:
+    caller = ApiCaller(
+        httpx.Client(transport=httpx.MockTransport(handler)),
+        _NoCallLog(),
+        {Api.DATA_GO_KR: CallLimit(per_day=100, per_month=None)},
+        now=lambda: TODAY_AT,
+        known_secrets=(),
+        sleep=lambda _: None,
+    )
+    return DataGoClient(caller, SecretStr("service-key-0001"))
+
+
+class _NoCallLog:
+    def count(self, api: Api, since: Any) -> int:
+        return 0
+
+    def record(self, api: Api, **fields: Any) -> None:
+        pass
+
+
+TODAY_AT = datetime(2026, 12, 1, 10, 0, tzinfo=KST)
+
+
+def test_data_go_pages_are_requested_until_the_total_count_is_covered() -> None:
+    pages: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        pages.append(request.url.params["pageNo"])
+        return httpx.Response(200, text=_normal("0000", total=150))
+
+    texts = _data_go(handle).festivals(date(2026, 12, 1), date(2027, 1, 11))
+
+    assert (pages, len(texts)) == (["1", "2"], 2)
+
+
+def test_a_festival_query_sends_its_period_and_the_key() -> None:
+    sent: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, text=_normal("0000", total=0))
+
+    _data_go(handle).festivals(date(2026, 12, 1), date(2027, 1, 11))
+
+    params = sent[0].url.params
+    assert (params["eventStartDate"], params["eventEndDate"], params["serviceKey"]) == (
+        "20261201",
+        "20270111",
+        "service-key-0001",
+    )
+
+
+def _annual_item(**fields: str) -> AnnualItem:
+    values = {
+        "key": "bosingak-bell",
+        "name": "제야의 종 타종행사",
+        "kind": "festival",
+        "start": "2027-01-31",
+        "end": "2027-02-01",
+        "where": "보신각",
+        "source": "https://festival.seoul.go.kr/x",
+    }
+    return AnnualItem.model_validate({**values, **fields})
+
+
+def _accept_annual(
+    *items: AnnualItem, dead: frozenset[str] = frozenset()
+) -> tuple[list[tuple[str, SeasonEvent]], list[str]]:
+    return accept_annual(
+        AnnualPick(items=list(items)),
+        month_from=date(2027, 1, 1),
+        month_to=date(2027, 2, 28),
+        official_domains=(".go.kr", "kasi.re.kr"),
+        url_alive=lambda url: url not in dead,
+    )
+
+
+def test_an_annual_event_from_an_official_page_is_kept_under_its_key_and_year() -> None:
+    accepted, problems = _accept_annual(_annual_item())
+
+    [(key, event)] = accepted
+    assert (key, event.start, event.end, event.detail, event.source) == (
+        "bosingak-bell-2027",
+        date(2027, 1, 31),
+        date(2027, 2, 1),
+        "보신각",
+        "연례 행사 https://festival.seoul.go.kr/x",
+    )
+    assert problems == []
+
+
+def test_an_annual_event_without_an_end_is_marked_end_unknown() -> None:
+    [(_, event)] = _accept_annual(_annual_item(end=""))[0]
+
+    assert (event.end, event.detail) == (date(2027, 1, 31), "보신각 · 끝 날짜 미확인")
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"key": "Bosingak Bell"}, "키 꼴"),
+        ({"name": "  "}, "이름이 빈"),
+        ({"start": "2027-02-30"}, "시작 날짜를 읽지 못한"),
+        ({"end": "곧"}, "끝 날짜를 읽지 못한"),
+        ({"start": "2027-03-01", "end": ""}, "찾을 기간 밖"),
+        ({"start": "2026-12-31"}, "찾을 기간 밖"),
+        ({"end": "2027-01-30"}, "끝이 시작보다 앞"),
+        ({"source": "http://festival.seoul.go.kr/x"}, "공식 출처가 아닌"),
+        ({"source": "https://news.example.com/x"}, "공식 출처가 아닌"),
+    ],
+)
+def test_an_annual_event_breaking_a_rule_is_dropped_with_its_reason(fields: dict[str, str], problem: str) -> None:
+    accepted, problems = _accept_annual(_annual_item(**fields))
+
+    assert accepted == []
+    assert len(problems) == 1 and problem in problems[0]
+
+
+def test_an_annual_event_whose_source_does_not_open_is_dropped() -> None:
+    accepted, problems = _accept_annual(_annual_item(), dead=frozenset({"https://festival.seoul.go.kr/x"}))
+
+    assert (accepted, len(problems)) == ([], 1)
+    assert "열리지 않는" in problems[0]
+
+
+def test_the_same_annual_key_twice_in_one_year_is_kept_once() -> None:
+    accepted, problems = _accept_annual(_annual_item(), _annual_item(start="2027-02-01", end=""))
+
+    assert [key for key, _ in accepted] == ["bosingak-bell-2027"]
+    assert "같은 키" in problems[0]

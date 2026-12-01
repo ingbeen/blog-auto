@@ -25,6 +25,7 @@ from blog_auto.db.posts import (
     insert_post,
     update_post,
 )
+from blog_auto.db.season import link_keyword
 from blog_auto.fileio import write_json, write_text_atomic
 from blog_auto.gates.banned import Rule, banned_md
 from blog_auto.gates.numbers import NumberFlag, allowed_values, flag_numbers
@@ -529,6 +530,9 @@ class _PostFlow:
                 set_keyword_status(run.connection, keyword_id, status=STATUS_USED, reason=None, now=now)
             elif failure in KEYWORD_FAULT_KINDS:
                 set_keyword_status(run.connection, keyword_id, status=KEYWORD_SKIPPED, reason=reason, now=now)
+            season = self._pick.candidate.season
+            if season is not None and (failure is None or failure in KEYWORD_FAULT_KINDS):
+                link_keyword(run.connection, keyword_id, season.signature)
         last = review or self._last_review
         run.run_log.event("write", "post_finish", post_id=self._post_id, status=status, reason=reason)
         return PostOutcome(

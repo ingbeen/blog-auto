@@ -21,7 +21,7 @@ from blog_auto.db.posts import STATUS_DRAFTED, recent_posts
 from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.fileio import write_json
 from blog_auto.gates.banned import load_banned_rules
-from blog_auto.gates.sources import UrlChecker
+from blog_auto.gates.sources import LINK_CHECK_AGENT, UrlChecker
 from blog_auto.masking import mask_secrets
 from blog_auto.models import SelectResult
 from blog_auto.publisher.save import (
@@ -35,6 +35,8 @@ from blog_auto.publisher.save import (
     save_posts,
 )
 from blog_auto.runlog import RunLog, new_run_key
+from blog_auto.season.board import load_board
+from blog_auto.season.refresh import due_sources
 from blog_auto.style.sample import load_reference_texts
 from blog_auto.style_packs import STYLE_PACKS_DIR
 from blog_auto.writer.assemble import ChromePainter, Painter
@@ -50,12 +52,12 @@ from blog_auto.writer.select import (
     accept_selection,
     candidate_pool,
     manual_candidate,
+    season_pool,
     select_variables,
 )
 from blog_auto.writer.titles import blog_title_search
 
 COMMAND_WRITE = "WRITE"
-LINK_CHECK_AGENT = "blog-auto-linkcheck/0.1"
 CallerFactory = Callable[[sqlite3.Connection, int, RunLog], StepCaller]
 PainterFactory = Callable[[Settings, sqlite3.Connection], Painter]
 
@@ -76,6 +78,7 @@ class WriteOutcome:
     exit_code: int = 1
     posts: list[PostOutcome] = field(default_factory=list)
     select_problems: list[str] = field(default_factory=list)
+    season_due: list[str] = field(default_factory=list)
     not_started: list[str] = field(default_factory=list)
     usage: list[AgentCallUsage] = field(default_factory=list)
     saves: SaveReport | None = None
@@ -205,6 +208,7 @@ def write_summary(outcome: WriteOutcome, runs_dir: Path) -> dict[str, Any]:
     return {
         "posts": [_post_summary(post, runs_dir) for post in outcome.posts],
         "select_problems": outcome.select_problems,
+        "season_due": outcome.season_due,
         "not_started": outcome.not_started,
         "saves": None if outcome.saves is None else _saves_summary(outcome.saves),
         "error": outcome.error,
@@ -303,6 +307,8 @@ def _select(
     outcome: WriteOutcome,
 ) -> list[Pick]:
     today = moment.date()
+    recent_since = iso(moment - timedelta(days=settings.writer.select_recent_days))
+    season_max = 0
     if request.keyword is not None:
         candidates: list[Candidate] = [manual_candidate(connection, request.keyword.strip(), request.fmt)]
         count = 1
@@ -315,12 +321,20 @@ def _select(
             days=settings.writer.select_candidate_days,
         )
         count = request.pick
+        season_max = min(settings.writer.season_posts_max, count)
+        if season_max:
+            board = load_board(connection, settings.season, today=today, recent_since=recent_since)
+            candidates += season_pool(board, window_max=count * settings.writer.candidate_multiplier)
+            outcome.season_due = due_sources(connection, settings.season, today=today).labels()
     if not candidates:
         days = settings.writer.select_candidate_days
-        outcome.error = f"최근 {days}일 수집에 NEW 후보가 없습니다 → blog collect 로 먼저 수집하세요"
+        outcome.error = (
+            f"최근 {days}일 수집에 NEW 후보가 없고 쓸 시즌 글감도 없습니다"
+            " → blog collect · blog season --refresh 로 먼저 받으세요"
+        )
         return []
     choosable = TOPICS if request.keyword is not None else settings.collector.topics
-    recent = recent_posts(connection, since=iso(moment - timedelta(days=settings.writer.select_recent_days)))
+    recent = recent_posts(connection, since=recent_since)
     prompt = render_prompt(
         "select.md",
         **select_variables(
@@ -332,6 +346,7 @@ def _select(
             formats=settings.formats,
             fixed_format=request.fmt,
             choosable=choosable,
+            season_max=season_max,
         ),
     )
     result, session_id = call_with_retry(
@@ -345,7 +360,9 @@ def _select(
         max_retries=settings.writer.other_max_retries,
         log=run_log,
     )
-    picks, problems = accept_selection(result, candidates, count=count, fixed_format=request.fmt, choosable=choosable)
+    picks, problems = accept_selection(
+        result, candidates, count=count, fixed_format=request.fmt, choosable=choosable, season_max=season_max
+    )
     outcome.select_problems = problems
     write_json(
         run_log.run_dir / "select.json",

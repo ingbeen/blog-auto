@@ -49,6 +49,9 @@ from blog_auto.schedule import (
 from blog_auto.schedule import install as install_schedule
 from blog_auto.schedule import remove as remove_schedule
 from blog_auto.schedule import status as schedule_status
+from blog_auto.season.board import ORIGIN_LABELS, STATE_LABELS, SeasonBoard
+from blog_auto.season.command import SeasonRefreshOutcome, run_season_refresh, season_status
+from blog_auto.season.refresh import SeasonDue
 from blog_auto.style.command import ExtractRequest, run_analyze, run_extract, run_sticker_check
 from blog_auto.style_packs import STYLE_PACKS_DIR
 from blog_auto.writer.command import WriteOutcome, WriteRequest, run_write
@@ -380,6 +383,10 @@ def _print_write(console: Console, outcome: WriteOutcome) -> None:
     console.print(Text(f"비용 합계(추정) {total:.4f} USD · 실행 폴더: {outcome.run_dir}"))
     for problem in outcome.select_problems:
         console.print(Text(f"[선정] {problem}"))
+    if outcome.season_due:
+        console.print(
+            Text(f"[시즌] 받을 때가 된 출처: {' · '.join(outcome.season_due)} → uv run blog season --refresh")
+        )
     if outcome.not_started:
         console.print(Text(f"[중단] 쓰지 못한 키워드: {', '.join(outcome.not_started)}"))
     if outcome.saves is not None:
@@ -725,6 +732,68 @@ def _trend_cells(row: TrendRow) -> tuple[str, ...]:
         "예" if row.rising else "",
         row.collected_on,
     )
+
+
+@app.command()
+def season(
+    refresh: Annotated[
+        bool,
+        typer.Option(
+            "--refresh",
+            help="받을 때가 된 출처(특일 · 관광정보 · 뉴스 일정 · 연례 행사)만 받는다 — 뉴스 · 연례 행사는 AI 비용",
+        ),
+    ] = False,
+) -> None:
+    """시즌 후보 표 — 볼 기간 안에 시작하는 일정을 늦어도 임시저장 날짜 순으로 상태(급함 · 작성됨 등)와 보여 준다."""
+    console = Console()
+    exit_code = 0
+    with _exit_on(console, ConfigError, DatabaseError, LockError, AccountError):
+        settings = load_settings()
+        if refresh:
+            with run_lock(lock_path(settings.paths.home_dir)):
+                outcome = run_season_refresh(settings, trigger_type="MANUAL")
+            exit_code = outcome.exit_code
+            _print_season_refresh(console, outcome)
+        board, due = season_status(settings, now=now_kst)
+    _print_board(console, board, due)
+    raise typer.Exit(code=exit_code)
+
+
+def _print_season_refresh(console: Console, outcome: SeasonRefreshOutcome) -> None:
+    report = outcome.report
+    console.print(Text(f"받음: {' · '.join(report.fetched) if report.fetched else '받을 때가 된 출처 없음'}"))
+    for warning in report.warnings:
+        console.print(Text(f"[경고] {warning}"))
+    for problem in report.problems:
+        console.print(Text(f"[문제] {problem}"))
+    console.print(Text(f"실행 폴더: {outcome.run_dir}"))
+
+
+def _print_board(console: Console, board: SeasonBoard, due: SeasonDue) -> None:
+    if board.lines:
+        table = Table("상태", "늦어도", "시작", "일정", "형식", "발행 권장", "출처", "키워드")
+        for line in board.lines:
+            event, row = line.row.event, line.row
+            window = f"{row.publish_from:%m-%d} ~ {row.publish_to:%m-%d}{' 늦음' if row.late else ''}"
+            span = f"{event.start:%m-%d}" if event.end == event.start else f"{event.start:%m-%d} ~ {event.end:%m-%d}"
+            cells = (
+                STATE_LABELS[line.state],
+                f"{line.deadline:%m-%d}",
+                span,
+                event.name,
+                event.kind,
+                window,
+                ORIGIN_LABELS[line.origin],
+                line.keyword or "",
+            )
+            table.add_row(*(Text(cell) for cell in cells))
+        console.print(table)
+    else:
+        console.print("볼 기간 안에 시작하는 시즌 일정이 없습니다")
+    for problem in board.problems:
+        console.print(Text(f"[특일] {problem}"))
+    if not due.nothing:
+        console.print(Text(f"받을 때가 된 출처: {' · '.join(due.labels())} → uv run blog season --refresh"))
 
 
 def _growth(multiple: float | None) -> str:

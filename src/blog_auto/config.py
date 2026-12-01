@@ -132,6 +132,7 @@ class AgentStepsConfig(_Section):
     keyword_review: StepConfig
     comment: StepConfig
     season_schedule: StepConfig
+    season_annual: StepConfig
 
 
 class AgentConfig(_Section):
@@ -168,6 +169,7 @@ class CollectorLimitsConfig(_Section):
     searchad_interval_seconds: NonNegativeFloat
     searchad_retry_wait_seconds: NonNegativeFloat
     ecos_per_day: NonNegativeInt
+    datago_per_day: NonNegativeInt
 
     @model_validator(mode="after")
     def _check_day_within_month(self) -> Self:
@@ -235,8 +237,11 @@ class SeasonConfig(_Section):
     news_display: SearchDisplay
     news_queries: tuple[NonEmptyStr, ...]
     news_month_words: tuple[NonEmptyStr, ...]
-    annual_file: RepoPath
     long_holiday_days_min: Annotated[int, Field(ge=3)]
+    urgent_days: NonNegativeInt
+    special_every_days: PositiveInt
+    festival_every_days: PositiveInt
+    news_every_days: PositiveInt
 
     @model_validator(mode="after")
     def _check_lead_range(self) -> Self:
@@ -274,6 +279,7 @@ class WriterConfig(_Section):
     max_research_reruns: NonNegativeInt
     other_max_retries: NonNegativeInt
     candidate_multiplier: PositiveInt
+    season_posts_max: NonNegativeInt
 
     @model_validator(mode="after")
     def _check_length_range(self) -> Self:

@@ -71,6 +71,7 @@ def call_limits(limits: CollectorLimitsConfig) -> dict[Api, CallLimit]:
         Api.DATALAB: CallLimit(per_day=limits.datalab_per_day, per_month=limits.datalab_per_month),
         Api.SEARCHAD: CallLimit(per_day=limits.searchad_per_day, per_month=None),
         Api.ECOS: CallLimit(per_day=limits.ecos_per_day, per_month=None),
+        Api.DATA_GO_KR: CallLimit(per_day=limits.datago_per_day, per_month=None),
     }
 
 
