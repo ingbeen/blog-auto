@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from typing import Any, get_args
@@ -70,6 +70,7 @@ def select_variables(
     topic_policy: str,
     formats: Mapping[Topic, FormatConfig],
     fixed_format: Topic | None,
+    choosable: Sequence[Topic],
 ) -> dict[str, Any]:
     return {
         "today": today.isoformat(),
@@ -88,7 +89,7 @@ def select_variables(
             ]
         ),
         "topic_policy": topic_policy,
-        "formats": "\n".join(f"- {topic}: {formats[topic].description}" for topic in TOPICS),
+        "formats": "\n".join(f"- {topic}: {formats[topic].description}" for topic in choosable),
         "format_rule": ""
         if fixed_format is None
         else f"형식은 `{fixed_format}` 로 정해져 있다 — 모든 선택에 이 형식을 쓴다",
@@ -103,7 +104,12 @@ def select_variables(
 
 
 def accept_selection(
-    result: SelectResult, candidates: Sequence[Candidate], *, count: int, fixed_format: Topic | None
+    result: SelectResult,
+    candidates: Sequence[Candidate],
+    *,
+    count: int,
+    fixed_format: Topic | None,
+    choosable: Collection[Topic],
 ) -> tuple[list[Pick], list[str]]:
     by_id = {candidate.id: candidate for candidate in candidates}
     problems: list[str] = []
@@ -136,6 +142,14 @@ def accept_selection(
         if fixed_format is not None and fmt != fixed_format:
             problems.append(f"정해진 형식과 다름: {candidate.keyword} {fmt} → {fixed_format}")
             fmt = fixed_format
+        elif fmt not in choosable:
+            if candidate.topic is None or candidate.topic not in choosable:
+                raise RuntimeError(
+                    f"내부 불변조건 위반: 고를 수 있는 형식 {sorted(choosable)} 밖의 후보 주제 "
+                    f"({candidate.keyword} {candidate.topic})"
+                )
+            problems.append(f"고를 수 없는 형식: {candidate.keyword} {fmt} → {candidate.topic}")
+            fmt = candidate.topic
         picks.append(Pick(candidate, fmt, entry.search_intent.strip(), entry.reason))
     return picks, problems
 

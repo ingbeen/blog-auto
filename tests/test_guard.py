@@ -443,8 +443,15 @@ ESCAPE_CLOSES = (
 )
 
 
-def _tag_layer(*, category: str = "정책 · 지원금 · 세금", drop: str = "", closes: bool = True) -> str:
+def _tag_layer(
+    *, category: str = "정책 · 지원금 · 세금", drop: str = "", closes: bool = True, topic: str | None = "비즈니스·경제"
+) -> str:
     tag = f'<input id="tag-input" role="combobox" data-drop="{drop}" onkeydown="{TAG_ENTER}"><div id="chips"></div>'
+    if topic is not None:
+        tag = (
+            '<a aria-label="주제 목록 버튼" aria-haspopup="true" onclick="window.clicked.push(\'topic\')">'
+            f"<span>{topic}</span> &gt;</a>{tag}"
+        )
     layer = _publish_header(tag_input=tag).replace("정책 · 지원금 · 세금", category)
     return layer + (ESCAPE_CLOSES if closes else "")
 
@@ -461,6 +468,23 @@ def test_tags_are_typed_into_the_publish_layer_and_it_closes(page: Page, rules: 
     assert _clicked(page) == ["open"]
     assert result.tags == ("근로장려금", "자녀장려금")
     assert not page.locator("#tag-input").is_visible()
+
+
+def test_publish_layer_topic_is_read_without_clicking_it(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _tag_layer(topic="국내여행"))
+
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"])
+
+    assert result.topic == "국내여행 >"
+    assert _clicked(page) == ["open"]
+
+
+def test_publish_layer_without_a_topic_box_still_takes_the_tags(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _tag_layer(topic=None))
+
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"])
+
+    assert (result.topic, result.tags) == (None, ("근로장려금",))
 
 
 @pytest.mark.parametrize(

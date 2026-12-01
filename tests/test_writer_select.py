@@ -21,6 +21,7 @@ from blog_auto.writer.select import (
 NOW = "2026-11-18T00:10:00+09:00"
 TODAY = date(2026, 11, 18)
 FORMATS = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env").formats
+ALL_FORMATS: tuple[Topic, ...] = get_args(Topic)
 
 
 @pytest.fixture
@@ -75,11 +76,38 @@ def test_candidates_for_the_ai_show_a_tiny_decline_as_zero_not_minus_zero() -> N
     candidate = Candidate("c1", 1, "근로장려금", "policy", 100, 0.997, -0.3, False)
 
     variables = select_variables(
-        [candidate], count=1, today=TODAY, recent=[], topic_policy="정책", formats=FORMATS, fixed_format=None
+        [candidate],
+        count=1,
+        today=TODAY,
+        recent=[],
+        topic_policy="정책",
+        formats=FORMATS,
+        fixed_format=None,
+        choosable=ALL_FORMATS,
     )
 
     assert '"growth": "+0%"' in variables["candidates_json"]
     assert '"search_increase": 0' in variables["candidates_json"]
+
+
+def test_only_choosable_formats_are_offered_to_the_ai() -> None:
+    candidate = Candidate("c1", 1, "근로장려금", "policy", 100, 1.2, 30.0, True)
+
+    variables = select_variables(
+        [candidate],
+        count=1,
+        today=TODAY,
+        recent=[],
+        topic_policy="정책",
+        formats=FORMATS,
+        fixed_format=None,
+        choosable=("policy", "economy"),
+    )
+
+    assert variables["formats"].splitlines() == [
+        f"- policy: {FORMATS['policy'].description}",
+        f"- economy: {FORMATS['economy'].description}",
+    ]
 
 
 CANDIDATES = [
@@ -100,7 +128,11 @@ def _accept(*selected: SelectedTopic, rejected: list[str] | None = None, **optio
         rejected=[RejectedCandidate(id=item, reason="policy", note="n") for item in rejected or []],
     )
     picks, problems = accept_selection(
-        result, CANDIDATES, count=options.get("count", 3), fixed_format=options.get("fmt")
+        result,
+        CANDIDATES,
+        count=options.get("count", 3),
+        fixed_format=options.get("fmt"),
+        choosable=options.get("choosable", ALL_FORMATS),
     )
     return [pick.candidate.id for pick in picks], problems
 
@@ -136,10 +168,20 @@ def test_extra_picks_beyond_count_are_dropped() -> None:
 def test_fixed_format_overrides_and_intent_is_trimmed() -> None:
     result = SelectResult(selected=[_selected("c4", "economy")], rejected=[])
 
-    picks, problems = accept_selection(result, CANDIDATES, count=1, fixed_format="finance")
+    picks, problems = accept_selection(result, CANDIDATES, count=1, fixed_format="finance", choosable=ALL_FORMATS)
 
     assert (picks[0].format, picks[0].search_intent) == ("finance", "c4 의도")
     assert len(problems) == 1
+
+
+def test_a_format_outside_the_choosable_ones_falls_back_to_the_candidate_topic() -> None:
+    result = SelectResult(selected=[_selected("c3", "finance")], rejected=[])
+
+    picks, problems = accept_selection(result, CANDIDATES, count=1, fixed_format=None, choosable=("policy", "economy"))
+
+    assert picks[0].format == "policy"
+    assert len(problems) == 1
+    assert "finance" in problems[0] and "policy" in problems[0]
 
 
 def test_reason_table_matches_the_response_codes() -> None:

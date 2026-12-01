@@ -248,6 +248,7 @@ official_domains = [                            # 도메인 경계로 판정 —
     ".go.kr", "korea.kr", "bok.or.kr", "fss.or.kr", "kdic.or.kr",
     "nps.or.kr", "nhis.or.kr", "kosis.kr", "kinfa.or.kr",
     "applyhome.co.kr", "lh.or.kr", "khug.or.kr", "reb.or.kr", "realtyprice.kr",
+    "kasi.re.kr", "visitkorea.or.kr",
 ]
 select_candidate_days = 7                       # 선정 후보로 볼 수집 결과의 일수 (오늘 포함)
 select_recent_days = 30                         # 선정이 겹치지 않게 볼 최근 내 글의 일수

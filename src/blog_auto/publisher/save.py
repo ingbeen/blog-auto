@@ -455,6 +455,7 @@ class ChromeDriver:
                     "notes": notes,
                     "fonts": fonts,
                     "category": layer.category,
+                    "topic": layer.topic,
                     "tags": list(layer.tags),
                 },
             )

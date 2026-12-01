@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
@@ -66,6 +67,8 @@ IMAGE_COMPONENTS = "article.se-components-wrap > .se-component.se-image"
 STICKER_COMPONENTS = "article.se-components-wrap > .se-component.se-sticker"
 QUOTE_COMPONENTS = "article.se-components-wrap > .se-component.se-quotation"
 CATEGORY_BUTTON = "카테고리 목록 버튼"
+TOPIC_BUTTON = "주제 목록 버튼"
+TOPIC_READ_TIMEOUT_MS = 1000
 LAYER_TAGS_JS = """([sel, category]) => {
   const tag = document.querySelector(sel);
   if (!tag) return null;
@@ -256,6 +259,7 @@ class Editor:
             raise EditorError(
                 f"발행 창의 카테고리가 「{found}」입니다 — 설정의 「{category}」와 달라 저장하지 않습니다"
             )
+        topic = self._layer_topic()
         if self._layer_tags():
             self._close_layer()
             raise EditorError(
@@ -275,7 +279,16 @@ class Editor:
             self._close_layer()
             raise EditorError(f"발행 창에 붙은 태그가 다릅니다 — 넣으려던 {list(wanted)}, 발행 창 {attached}")
         self._close_layer()
-        return PublishLayerResult(category=found, tags=wanted)
+        return PublishLayerResult(category=found, tags=wanted, topic=topic)
+
+    def _layer_topic(self) -> str | None:
+        box = self._page.locator(f'[aria-label="{TOPIC_BUTTON}"]').filter(visible=True)
+        if box.count() != 1:
+            return None
+        try:
+            return one_line(box.inner_text(timeout=TOPIC_READ_TIMEOUT_MS))
+        except PlaywrightError:
+            return None
 
     def _layer_category(self) -> str:
         button = self._page.get_by_role("button", name=CATEGORY_BUTTON, exact=True)
@@ -524,6 +537,7 @@ def publish_layer_closed(page: Page) -> bool:
 class PublishLayerResult:
     category: str
     tags: tuple[str, ...]
+    topic: str | None
 
 
 def _selected(locator: Locator) -> bool:

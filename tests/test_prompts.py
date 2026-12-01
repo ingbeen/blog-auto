@@ -73,6 +73,7 @@ def _builders() -> dict[str, dict[str, Any]]:
             topic_policy="정책",
             formats=settings.formats,
             fixed_format=None,
+            choosable=settings.collector.topics,
         ),
         "research.md": research_variables(
             today=TODAY,
@@ -172,6 +173,7 @@ def test_select_format_rule_appears_only_when_fixed() -> None:
         "recent": [],
         "topic_policy": "정책",
         "formats": settings.formats,
+        "choosable": settings.collector.topics,
     }
 
     fixed = render_prompt("select.md", **select_variables(candidate, fixed_format="finance", **common))

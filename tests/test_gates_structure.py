@@ -223,8 +223,30 @@ def test_body_length_is_the_same_however_the_text_is_spaced() -> None:
         (["근로장려금", "정기 신청"], "정기 신청"),
         (["근로장려금", "#자녀장려금"], "#자녀장려금"),
         (["근로장려금", " "], "빈 태그"),
+        (["국민연금", "보험료율10%"], "보험료율10%"),
+        (["개봉일", "어벤져스:둠스데이"], "어벤져스:둠스데이"),
+        (["의료비", "희귀·난치병"], "희귀·난치병"),
+        (["이자소득세", "15.4"], "15.4"),
+        (["연말정산", "연말-정산"], "연말-정산"),
+        (["연말정산", "연말_정산"], "연말_정산"),
+        (["ISA계좌", "ＩＳＡ계좌"], "ＩＳＡ계좌"),
+        (["연말정산", "年末정산"], "年末정산"),
+        (["연말정산", "ㅋ정산"], "ㅋ정산"),
     ],
-    ids=["space", "hash", "empty"],
+    ids=[
+        "space",
+        "hash",
+        "empty",
+        "percent",
+        "colon",
+        "middle_dot",
+        "period",
+        "hyphen",
+        "underscore",
+        "fullwidth_latin",
+        "hanja",
+        "jamo",
+    ],
 )
 def test_tags_must_be_typeable_into_the_tag_box(tags: list[str], word: str) -> None:
     draft = _draft([ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])])
@@ -235,10 +257,21 @@ def test_tags_must_be_typeable_into_the_tag_box(tags: list[str], word: str) -> N
     assert word in reasons[0]
 
 
-def test_tags_without_spaces_or_hash_pass() -> None:
+def test_every_untypeable_tag_is_named_in_one_reason() -> None:
     draft = _draft([ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])])
 
-    assert _check(draft.model_copy(update={"tags": ["근로장려금", "2026연말정산"]})) == []
+    reasons = _check(draft.model_copy(update={"tags": ["보험료율10%", "국민연금", "어벤져스:둠스데이"]}))
+
+    assert len(reasons) == 1
+    assert "보험료율10%" in reasons[0]
+    assert "어벤져스:둠스데이" in reasons[0]
+    assert "국민연금" not in reasons[0]
+
+
+def test_tags_of_hangul_latin_letters_and_digits_pass() -> None:
+    draft = _draft([ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])])
+
+    assert _check(draft.model_copy(update={"tags": ["근로장려금", "2026연말정산", "ISA계좌2027"]})) == []
 
 
 def _card(kind: str, *lines: str) -> ImageBlock:

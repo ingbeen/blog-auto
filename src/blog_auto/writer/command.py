@@ -44,6 +44,7 @@ from blog_auto.writer.post import STOP_KINDS, PostOutcome, WriteRun, write_post
 from blog_auto.writer.recent import load_recent
 from blog_auto.writer.select import (
     STEP_SELECT,
+    TOPICS,
     Candidate,
     Pick,
     accept_selection,
@@ -318,6 +319,7 @@ def _select(
         days = settings.writer.select_candidate_days
         outcome.error = f"최근 {days}일 수집에 NEW 후보가 없습니다 → blog collect 로 먼저 수집하세요"
         return []
+    choosable = TOPICS if request.keyword is not None else settings.collector.topics
     recent = recent_posts(connection, since=iso(moment - timedelta(days=settings.writer.select_recent_days)))
     prompt = render_prompt(
         "select.md",
@@ -329,6 +331,7 @@ def _select(
             topic_policy=policy,
             formats=settings.formats,
             fixed_format=request.fmt,
+            choosable=choosable,
         ),
     )
     result, session_id = call_with_retry(
@@ -342,7 +345,7 @@ def _select(
         max_retries=settings.writer.other_max_retries,
         log=run_log,
     )
-    picks, problems = accept_selection(result, candidates, count=count, fixed_format=request.fmt)
+    picks, problems = accept_selection(result, candidates, count=count, fixed_format=request.fmt, choosable=choosable)
     outcome.select_problems = problems
     write_json(
         run_log.run_dir / "select.json",

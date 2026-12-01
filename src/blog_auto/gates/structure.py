@@ -1,3 +1,4 @@
+import re
 from collections.abc import Collection, Sequence
 
 from blog_auto.config import FormatConfig, Topic
@@ -22,6 +23,7 @@ SUMMARY_CARD_COUNT = 1
 SCHEDULE_CARD_MAX = 1
 CARD_LABEL_SEPARATOR = " · "
 CARD_NAMES = {"summary": "요약 카드", "schedule": "일정 카드"}
+TAG_PATTERN = re.compile(r"[0-9A-Za-z가-힣]+")
 
 
 def body_length(draft: PostDraft) -> int:
@@ -144,11 +146,14 @@ def _card_problems(index: int, block: ImageBlock, lines_min: int, lines_max: int
 
 
 def check_tags(tags: Sequence[str]) -> list[str]:
-    bad = [tag for tag in tags if not tag.strip() or any(char.isspace() or char == "#" for char in tag)]
+    bad = [tag for tag in tags if not TAG_PATTERN.fullmatch(tag)]
     if not bad:
         return []
     shown = ", ".join(f"「{tag}」" if tag.strip() else "빈 태그" for tag in bad)
-    return [f"태그에 공백 · # 이 있거나 빈 태그가 있습니다: {shown} → 붙여 쓰거나 빼세요"]
+    return [
+        f"태그는 한글 · 영문 · 숫자만 붙여 씁니다: {shown} → 공백 · 기호를 빼고 붙여 쓰거나 그 태그를 빼세요."
+        " 숫자에 붙은 기호(「15.4%」 · 「10%」)는 지우면 다른 값이 되니 숫자째 빼고 낱말만 남기세요"
+    ]
 
 
 def check_editor_shape(blocks: Sequence[Block]) -> list[str]:

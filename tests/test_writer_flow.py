@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
-from blog_auto.config import Settings, StepConfig, TitleCardPalette, load_settings
+from blog_auto.config import Settings, StepConfig, TitleCardPalette, Topic, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
@@ -1009,6 +1009,44 @@ def test_manual_keyword_new_to_db_is_added_with_the_fixed_format(settings: Setti
     assert tuple(row) == ("FINANCE", "USED")
     assert outcome.posts[0].format == "finance"
     assert outcome.exit_code == 0
+
+
+def _collecting_only(settings: Settings, *topics: Topic) -> Settings:
+    return settings.model_copy(update={"collector": settings.collector.model_copy(update={"topics": topics})})
+
+
+def test_collected_candidate_gets_only_a_collected_format(settings: Settings) -> None:
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1", fmt="economy")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "FACTCHECK": [PASS],
+        }
+    )
+
+    outcome = _run(_collecting_only(settings, "policy"), caller)
+
+    prompt = caller.prompts("SELECT")[0]
+    assert "- policy:" in prompt and "- economy:" not in prompt
+    assert outcome.posts[0].format == "policy"
+    assert any("economy" in problem for problem in outcome.select_problems)
+
+
+def test_manual_keyword_may_take_any_format(settings: Settings) -> None:
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1", fmt="economy")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft(keyword="청년도약계좌")],
+            "FACTCHECK": [PASS],
+        }
+    )
+
+    outcome = _run(_collecting_only(settings, "policy"), caller, keyword="청년도약계좌")
+
+    assert "- economy:" in caller.prompts("SELECT")[0]
+    assert outcome.posts[0].format == "economy"
 
 
 def test_manual_keyword_rejected_by_select_is_reported(settings: Settings, db: sqlite3.Connection) -> None:
