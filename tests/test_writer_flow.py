@@ -439,6 +439,22 @@ def test_without_hub_keys_the_post_is_written_and_the_skipped_search_is_recorded
     assert _gate(outcome)["title_search"] == {"compared": 0, "problem": MISSING_KEYS}
 
 
+def test_a_blog_search_api_failure_becomes_a_note_for_a_person(write_config: WriteConfig, tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(HUB_KEYS, encoding="utf-8")
+    settings = _settings(write_config, tmp_path)
+    caller = FakeCaller(
+        {"SELECT": [_select("c1")], "RESEARCH": [_research()], "WRITE": [_draft()], "FACTCHECK": [PASS]}
+    )
+
+    outcome = _run(settings, caller, api=lambda _: httpx.Response(500, json={"errorMessage": "서버 오류"}))
+
+    post = outcome.posts[0]
+    assert post.status == "DRAFTED"
+    assert [note for note in post.notes if note.startswith("블로그 검색 실패")] == [
+        _gate(outcome)["title_search"]["problem"]
+    ]
+
+
 def test_banned_phrase_triggers_one_rewrite_with_the_reason(settings: Settings, db: sqlite3.Connection) -> None:
     caller = FakeCaller(
         {

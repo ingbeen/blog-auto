@@ -8,6 +8,7 @@ from pathlib import Path
 from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.pool import STEP_USAGE_CHECK
 from blog_auto.clock import KST
+from blog_auto.collector.pipeline import CollectSummary
 from blog_auto.commenter.flow import SKIP_LABELS, CommentReport, SkipKind
 from blog_auto.config import REPO_ROOT, Topic
 from blog_auto.db.posts import STATUS_DRAFTED
@@ -65,17 +66,9 @@ def summary_message(report: RunReport) -> str:
     write = report.write
     saves = _saves_by_dir(write)
     lines = [*_headline(report, saves), *_alerts(report)]
-    for post in write.posts:
-        lines += ["", *_post_lines(post, saves.get(_key(post.post_dir)), report)]
-    leftovers = []
-    if write.not_started:
-        leftovers.append(f"쓰지 못한 키워드: {', '.join(write.not_started)}")
-    if write.select_problems:
-        leftovers.append(
-            f"[선정] 응답 문제 {len(write.select_problems)}건 — {_display(report.run_dir / 'select.json')}"
-        )
-    if leftovers:
-        lines += ["", *leftovers]
+    lines += _post_sections(
+        write, saves, categories=report.categories, usage=report.usage, save=report.save, run_dir=report.run_dir
+    )
     if report.comments is not None:
         lines += ["", *_comment_lines(report.comments)]
     lines += ["", *_collect_lines(report.collect)]
@@ -83,9 +76,9 @@ def summary_message(report: RunReport) -> str:
         lines += ["", *_season_lines(report.season)]
     lines += ["", *_usage_lines(report.usage)]
     others = []
-    kinds = _failure_kinds(write)
-    if kinds:
-        others.append("글 실패 갈래: " + " · ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())))
+    kinds = _failure_kinds_line(write)
+    if kinds is not None:
+        others.append(kinds)
     if report.backup is not None:
         others.append(f"DB 백업: {_display(report.backup)}")
     others += [f"[경고] {warning}" for warning in report.warnings]
@@ -111,6 +104,70 @@ def trial_message(moment: datetime, quiet: str) -> str:
     return f"{APP} 알림 시험 — {_when(moment)} · {quiet}"
 
 
+def failure_alert(
+    *,
+    command: str,
+    moment: datetime,
+    lines: Sequence[str],
+    usage: Sequence[AgentCallUsage] | None,
+    run_dir: Path | None,
+) -> str:
+    text = [f"{APP} {_when(moment)} {TRIGGER_NAMES['MANUAL']} {command} 실패 알림", *lines]
+    if usage is not None:
+        total = sum(call.cost_usd or 0.0 for call in usage)
+        text += ["", f"AI 비용 {total:.2f} USD (API 가격 환산 · 구독 청구액 아님) · 호출 {len(usage)}번"]
+    if run_dir is not None:
+        text += ["", "실행 폴더", f"{INDENT}{_display(run_dir)}"]
+    return "\n".join(text)
+
+
+def collect_failures(summary: CollectSummary | None, error: str | None) -> list[str]:
+    warnings = () if summary is None else tuple(summary.warnings)
+    if error is None and not warnings:
+        return []
+    stored = None if summary is None else sum(topic.stored for topic in summary.topics.values())
+    collect = CollectReport(stored=stored, warnings=warnings, error=error, urgent=error is not None)
+    head = [] if error is None else [f"[긴급] 수집: {error}"]
+    return [*head, "", *_collect_lines(collect)]
+
+
+def season_failures(season: SeasonReport) -> list[str]:
+    return ["", *_season_lines(season)] if season.warnings else []
+
+
+def write_failures(write: WriteOutcome, *, save: bool, categories: Mapping[Topic, str]) -> list[str]:
+    saved_notes = write.saves is not None and any(outcome.notes for outcome in write.saves.outcomes)
+    if write.exit_code == 0 and not saved_notes and not any(_human_notes(post) for post in write.posts):
+        return []
+    saves = _saves_by_dir(write)
+    lines = [*_write_alerts(write)]
+    lines += _post_sections(write, saves, categories=categories, usage=write.usage, save=save, run_dir=write.run_dir)
+    kinds = _failure_kinds_line(write)
+    return lines if kinds is None else [*lines, "", kinds]
+
+
+def comment_failures(report: CommentReport, *, exit_code: int) -> list[str]:
+    failed_stop = report.stop_kind is not None and not report.daily_cap
+    if exit_code == 0 and not failed_stop and not report.list_missing and not report.invalid:
+        return []
+    return [*_comment_alerts(report), "", *_comment_lines(RunComments(report=report))]
+
+
+def crash_failure(error: str, runs_dir: Path) -> list[str]:
+    lines = error.strip().splitlines()
+    head = f"{lines[0]} …" if len(lines) > 1 else (lines[0] if lines else "-")
+    return [
+        f"[긴급] 끝나지 못했습니다 — {head}",
+        f"→ 화면 출력과 {_display(runs_dir)} 의 마지막 실행 폴더(run.jsonl)를 확인하세요",
+    ]
+
+
+def fetched_summary(season: SeasonReport) -> str:
+    if season.fetched:
+        return " · ".join(season.fetched)
+    return "받은 것 없음" if season.warnings else "받을 때가 된 출처 없음"
+
+
 def _headline(report: RunReport, saves: dict[str, SaveOutcome]) -> list[str]:
     trigger = TRIGGER_NAMES[report.trigger]
     if report.save:
@@ -123,11 +180,19 @@ def _headline(report: RunReport, saves: dict[str, SaveOutcome]) -> list[str]:
 
 
 def _alerts(report: RunReport) -> list[str]:
-    write, collect = report.write, report.collect
+    collect = report.collect
     alerts = []
     if collect.error is not None:
         tag = "[긴급]" if collect.urgent else "[수집 실패]"
         alerts.append(f"{tag} 수집: {collect.error} — 이전에 수집한 후보로 이어서 썼습니다")
+    alerts += _write_alerts(report.write)
+    if report.comments is not None and report.comments.report is not None:
+        alerts += _comment_alerts(report.comments.report)
+    return alerts
+
+
+def _write_alerts(write: WriteOutcome) -> list[str]:
+    alerts = []
     if write.error is not None:
         if write.stop_kind is FailureKind.AUTH:
             tag = "[긴급]"
@@ -146,10 +211,34 @@ def _alerts(report: RunReport) -> list[str]:
         alerts.append(f"[저장 안 됨] 브라우저 문제 — {_first_line(write.saves.error)}")
     if write.saves is not None and write.saves.closed_chrome:
         alerts.append(f"[경고] {CLOSED_CHROME_ALERT}")
-    comments = None if report.comments is None else report.comments.report
-    if comments is not None and comments.stop_kind is FailureKind.AUTH:
-        alerts.append(f"[긴급] 댓글: {_first_line(comments.stopped)}")
     return alerts
+
+
+def _comment_alerts(comments: CommentReport) -> list[str]:
+    if comments.stop_kind is FailureKind.AUTH:
+        return [f"[긴급] 댓글: {_first_line(comments.stopped)}"]
+    return []
+
+
+def _post_sections(
+    write: WriteOutcome,
+    saves: dict[str, SaveOutcome],
+    *,
+    categories: Mapping[Topic, str],
+    usage: Sequence[AgentCallUsage],
+    save: bool,
+    run_dir: Path,
+) -> list[str]:
+    lines: list[str] = []
+    for post in write.posts:
+        saved = saves.get(_key(post.post_dir))
+        lines += ["", *_post_lines(post, saved, categories=categories, usage=usage, save=save)]
+    leftovers = []
+    if write.not_started:
+        leftovers.append(f"쓰지 못한 키워드: {', '.join(write.not_started)}")
+    if write.select_problems:
+        leftovers.append(f"[선정] 응답 문제 {len(write.select_problems)}건 — {_display(run_dir / 'select.json')}")
+    return lines if not leftovers else [*lines, "", *leftovers]
 
 
 def _comment_lines(comments: RunComments) -> list[str]:
@@ -183,17 +272,24 @@ def _comment_lines(comments: RunComments) -> list[str]:
     return lines
 
 
-def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport) -> list[str]:
+def _post_lines(
+    post: PostOutcome,
+    saved: SaveOutcome | None,
+    *,
+    categories: Mapping[Topic, str],
+    usage: Sequence[AgentCallUsage],
+    save: bool,
+) -> list[str]:
     lines = [
         f"{post.number}. {post.title or post.keyword}",
-        f"{INDENT}카테고리: {report.categories[post.format]} · 키워드: {post.keyword}",
+        f"{INDENT}카테고리: {categories[post.format]} · 키워드: {post.keyword}",
     ]
-    accounts = _post_accounts(post.post_id, report.usage)
+    accounts = _post_accounts(post.post_id, usage)
     if accounts:
         lines.append(f"{INDENT}계정: {' → '.join(accounts)}")
-    usage = _post_usage(post.post_id, report.usage)
-    if usage is not None:
-        lines.append(f"{INDENT}{usage}")
+    spent = _post_usage(post.post_id, usage)
+    if spent is not None:
+        lines.append(f"{INDENT}{spent}")
     if post.rewrites:
         lines.append(f"{INDENT}재작성 {post.rewrites}번")
     if post.status != STATUS_DRAFTED:
@@ -202,20 +298,24 @@ def _post_lines(post: PostOutcome, saved: SaveOutcome | None, report: RunReport)
             keep = " --keep-draft" if post.resume_from == "draft" else ""
             lines.append(f"{INDENT}→ blog rewrite --post-dir {_display(post.post_dir)}{keep}")
         return lines
-    lines.append(f"{INDENT}상태: {_save_state(saved, report.save)}")
-    if report.save and saved is not None and saved.maybe_saved:
+    lines.append(f"{INDENT}상태: {_save_state(saved, save)}")
+    if save and saved is not None and saved.maybe_saved:
         lines.append(f"{INDENT}→ {MAYBE_SAVED_GUIDE}")
-    elif report.save and (saved is None or saved.result != "SAVED"):
+    elif save and (saved is None or saved.result != "SAVED"):
         lines.append(f"{INDENT}→ blog save --post-dir {_display(post.post_dir)}")
     if post.revised_reviews:
         lines.append(f"{INDENT}재작성에 넘긴 검토 {post.revised_reviews}건")
     readability = [note for note in post.notes if note.startswith(READABILITY_PREFIX)]
     if readability:
         lines.append(f"{INDENT}가독성 {len(readability)}건 (전문은 글 폴더의 gate.json)")
-    lines += [f"{INDENT}[알림] {note}" for note in post.notes if not note.startswith(READABILITY_PREFIX)]
+    lines += [f"{INDENT}[알림] {note}" for note in _human_notes(post)]
     if saved is not None:
         lines += [f"{INDENT}[저장] {note}" for note in saved.notes]
     return lines
+
+
+def _human_notes(post: PostOutcome) -> list[str]:
+    return [note for note in post.notes if not note.startswith(READABILITY_PREFIX)]
 
 
 def _post_accounts(post_id: int, usage: Sequence[AgentCallUsage]) -> list[str]:
@@ -299,7 +399,7 @@ def _collect_lines(collect: CollectReport) -> list[str]:
 
 
 def _season_lines(season: SeasonReport) -> list[str]:
-    lines = ["시즌 갱신", f"{INDENT}{' · '.join(season.fetched) if season.fetched else '받을 때가 된 출처 없음'}"]
+    lines = ["시즌 갱신", f"{INDENT}{fetched_summary(season)}"]
     lines += [f"{INDENT}- [경고] {_first_line(warning)}" for warning in season.warnings]
     return lines
 
@@ -334,6 +434,13 @@ def _first_last(values: Sequence[float | None]) -> str:
     if not known:
         return "-"
     return f"{known[0] * 100:.0f}% → {known[-1] * 100:.0f}%"
+
+
+def _failure_kinds_line(write: WriteOutcome) -> str | None:
+    kinds = _failure_kinds(write)
+    if not kinds:
+        return None
+    return "글 실패 갈래: " + " · ".join(f"{kind} {count}" for kind, count in sorted(kinds.items()))
 
 
 def _failure_kinds(write: WriteOutcome) -> Counter[str]:

@@ -23,7 +23,7 @@ from blog_auto.collector.pipeline import Collector, CollectSummary, KeywordAgent
 from blog_auto.collector.searchad import SearchAdClient
 from blog_auto.config import CollectorLimitsConfig, ConfigError, Settings
 from blog_auto.db.connection import connect
-from blog_auto.db.runs import Trigger, finish_run, start_run
+from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.masking import mask_secrets
 from blog_auto.runlog import RunLog, new_run_key
 
@@ -47,6 +47,7 @@ class CollectOutcome:
     calls: dict[str, int]
     agent_calls: dict[str, int]
     error: str | None
+    usage: tuple[AgentCallUsage, ...] = ()
 
 
 def claude_agent_factory(settings: Settings) -> AgentFactory:
@@ -133,6 +134,7 @@ def run_collect(
             agent_calls = _count_by(
                 connection, "SELECT STEP, COUNT(*) FROM agent_calls WHERE RUN_ID = ? GROUP BY STEP", run_id
             )
+            usage = tuple(run_agent_calls(connection, run_id))
             finish_run(
                 connection,
                 run_id,
@@ -154,6 +156,7 @@ def run_collect(
             calls=calls,
             agent_calls=agent_calls,
             error=error,
+            usage=usage,
         )
     finally:
         connection.close()

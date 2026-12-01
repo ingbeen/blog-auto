@@ -141,6 +141,7 @@ class CommentReport:
     stopped: str | None = None
     stop_kind: FailureKind | None = None
     remaining: int | None = None
+    daily_cap: bool = False
 
 
 class _Skip(Exception):
@@ -257,6 +258,7 @@ def _visit_all(
                         f"오늘 댓글 상한({config.daily_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
                     )
                     report.stop_kind = FailureKind.LIMIT
+                    report.daily_cap = True
                     break
                 if run_limit is not None and sum(outcome.clicked for outcome in report.outcomes) >= run_limit:
                     report.stopped = f"이 실행의 댓글 수({run_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"

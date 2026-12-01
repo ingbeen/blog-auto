@@ -442,7 +442,7 @@ def test_daily_limit_counts_todays_clicks_and_leaves_the_rest_of_the_list(
         report = world.run()
 
         assert [outcome.blog_id for outcome in report.outcomes] == ["a_blog"]
-        assert report.stop_kind is FailureKind.LIMIT
+        assert (report.stop_kind, report.daily_cap) == (FailureKind.LIMIT, True)
         assert world.remaining() == [_line("b_blog", "2"), _line("c_blog", "3")]
 
 
@@ -826,7 +826,7 @@ def test_usage_limit_from_the_ai_stops_the_run_and_keeps_the_line(world: World) 
 
     report = world.run()
 
-    assert report.stop_kind is FailureKind.LIMIT
+    assert (report.stop_kind, report.daily_cap) == (FailureKind.LIMIT, False)
     assert world.remaining() == [_line("a_blog", "1"), _line("b_blog", "2")]
 
 

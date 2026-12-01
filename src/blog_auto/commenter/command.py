@@ -14,7 +14,7 @@ from blog_auto.commenter.flow import CommentReport, Confirm, DriverFactory, run_
 from blog_auto.commenter.page import chrome_comment_driver
 from blog_auto.config import Settings
 from blog_auto.db.connection import connect
-from blog_auto.db.runs import Trigger, finish_run, start_run
+from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.masking import mask_secrets
 from blog_auto.runlog import RunLog, new_run_key
 from blog_auto.writer.command import CallerFactory, claude_caller
@@ -27,6 +27,7 @@ class CommentCommandOutcome:
     exit_code: int
     report: CommentReport
     run_dir: Path
+    usage: tuple[AgentCallUsage, ...] = ()
 
 
 def run_comment(
@@ -74,11 +75,12 @@ def run_comment(
             raise
         finally:
             exit_code = 1 if error is not None else comment_exit_code(report)
+            usage = tuple(run_agent_calls(connection, run_id))
             finish_run(
                 connection, run_id, finished_at=iso(now()), exit_code=exit_code, summary=comment_summary(report, error)
             )
             run_log.event("comment", "finish", exit_code=exit_code)
-        return CommentCommandOutcome(exit_code=exit_code, report=report, run_dir=run_log.run_dir)
+        return CommentCommandOutcome(exit_code=exit_code, report=report, run_dir=run_log.run_dir, usage=usage)
     finally:
         connection.close()
 

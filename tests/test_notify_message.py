@@ -7,6 +7,7 @@ import pytest
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
+from blog_auto.collector.pipeline import CollectSummary, TopicSummary
 from blog_auto.commenter.flow import CommentOutcome, CommentReport, Result
 from blog_auto.config import Topic
 from blog_auto.db.runs import AgentCallUsage
@@ -14,11 +15,18 @@ from blog_auto.notify.message import (
     CollectReport,
     RunComments,
     RunReport,
+    collect_failures,
+    comment_failures,
+    crash_failure,
     crash_message,
+    failure_alert,
     refusal_message,
+    season_failures,
     summary_message,
+    write_failures,
 )
 from blog_auto.publisher.save import SaveOutcome, SaveReport
+from blog_auto.season.refresh import SeasonReport
 from blog_auto.writer.command import WriteOutcome
 from blog_auto.writer.post import PostOutcome
 
@@ -591,3 +599,97 @@ def test_post_only_run_has_no_comment_section(tmp_path: Path) -> None:
     lines = _saved_run(tmp_path, None)
 
     assert "댓글" not in lines
+
+
+def test_failure_alert_names_the_manual_command_and_ends_with_the_ai_cost_and_run_folder(tmp_path: Path) -> None:
+    run_dir = tmp_path / "20261120-0030-abcd"
+    usage = [_call(None, "SEASON_ANNUAL", "sub", 0.5, 0.2, cost_usd=1.84)]
+
+    lines = failure_alert(
+        command="blog season --refresh", moment=STARTED, lines=["", "시즌 갱신"], usage=usage, run_dir=run_dir
+    ).splitlines()
+
+    assert lines[0] == "[blog-auto] 11-20(금) 00:30 수동 blog season --refresh 실패 알림"
+    assert lines[-5:] == [
+        "",
+        "AI 비용 1.84 USD (API 가격 환산 · 구독 청구액 아님) · 호출 1번",
+        "",
+        "실행 폴더",
+        f"   {run_dir}",
+    ]
+
+
+def test_collect_alerts_only_when_an_api_or_ai_failed() -> None:
+    clean = CollectSummary(topics={"policy": TopicSummary(stored=3)})
+    warned = replace(clean, warnings=["[SEARCHAD] 하루 상한 300회에 닿았습니다"])
+
+    assert collect_failures(clean, None) == []
+    assert collect_failures(warned, None) == [
+        "",
+        "수집",
+        "   후보 3개 저장 · 경고 1",
+        "   - [SEARCHAD] 하루 상한 300회에 닿았습니다",
+    ]
+    assert collect_failures(None, "인증에 실패해 수집을 멈췄습니다")[:3] == [
+        "[긴급] 수집: 인증에 실패해 수집을 멈췄습니다",
+        "",
+        "수집",
+    ]
+
+
+def test_season_alerts_only_when_the_refresh_warned_and_then_does_not_say_nothing_was_due() -> None:
+    assert season_failures(SeasonReport(fetched=["특일 2026-12 7건"])) == []
+    assert season_failures(SeasonReport(warnings=["뉴스 일정 AI: [SEASON_SCHEDULE] 응답 모양"])) == [
+        "",
+        "시즌 갱신",
+        "   받은 것 없음",
+        "   - [경고] 뉴스 일정 AI: [SEASON_SCHEDULE] 응답 모양",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "exit_code", "expected"),
+    [
+        ({"notes": ("[가독성] 도입부: 한 줄이 61자",)}, 0, None),
+        (
+            {"notes": ("블로그 검색 실패(limit) — 상한 — 제목은 최근 내 글과만 견줬습니다",)},
+            0,
+            "   [알림] 블로그 검색 실패(limit)",
+        ),
+        (
+            {"status": "SKIPPED", "failure": FailureKind.QUALITY, "reason": "리서치 검사 실패"},
+            1,
+            "글 실패 갈래: quality 1",
+        ),
+    ],
+    ids=["readability_only", "search_api_failed", "post_failed"],
+)
+def test_write_alerts_on_a_failed_run_or_a_note_for_a_person_but_not_on_readability_alone(
+    tmp_path: Path, fields: dict[str, object], exit_code: int, expected: str | None
+) -> None:
+    run_dir = tmp_path / "20261120-0030-abcd"
+    post = _post(run_dir, 1, **fields)
+    write = _write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")], exit_code=exit_code)
+
+    lines = write_failures(write, save=True, categories=CATEGORIES)
+
+    assert (lines == []) is (expected is None)
+    assert expected is None or any(line.startswith(expected) for line in lines)
+
+
+def test_comment_alerts_when_stopped_even_by_the_usage_limit_but_not_for_skips_or_the_daily_cap() -> None:
+    skipped = CommentReport(outcomes=[_comment("SKIPPED", skip_kind="short")], remaining=3)
+    capped = CommentReport(stopped="오늘 댓글 상한(10개)에 닿았습니다", stop_kind=FailureKind.LIMIT, daily_cap=True)
+    limited = CommentReport(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT, remaining=3)
+
+    assert comment_failures(skipped, exit_code=0) == []
+    assert comment_failures(capped, exit_code=0) == []
+    assert "   [멈춤] 여유 있는 계정이 없습니다" in comment_failures(limited, exit_code=0)
+
+
+def test_crash_alert_carries_only_the_first_line_of_a_long_error(tmp_path: Path) -> None:
+    error = "Error: Page.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator"
+
+    lines = crash_failure(error, tmp_path / "runs")
+
+    assert lines[0] == "[긴급] 끝나지 못했습니다 — Error: Page.click: Timeout 30000ms exceeded. …"

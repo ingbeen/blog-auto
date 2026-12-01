@@ -1,11 +1,13 @@
 import time
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any, Protocol
 
 import httpx
 
 from blog_auto.config import Settings
 from blog_auto.masking import mask_secrets
+from blog_auto.notify.quiet import quiet_window
 
 API_BASE = "https://api.telegram.org"
 TEXT_MAX_UNITS = 4096
@@ -24,6 +26,9 @@ class NotifyError(Exception):
 
 class Sender(Protocol):
     def send(self, text: str, *, silent: bool) -> None: ...
+
+
+SenderFactory = Callable[[Settings], Sender | None]
 
 
 class TelegramSender:
@@ -85,6 +90,28 @@ def telegram_sender(settings: Settings) -> TelegramSender | None:
     return TelegramSender(
         token=token.get_secret_value(), chat_id=chat_id.get_secret_value(), known_secrets=settings.secret_values()
     )
+
+
+def deliver(
+    sender: Sender | None, settings: Settings, build: Callable[[], str], now: Callable[[], datetime]
+) -> str | None:
+    if sender is None:
+        return None
+    try:
+        sender.send(build(), silent=quiet_window(now(), settings.notify).quiet)
+    except Exception as exc:
+        return mask_secrets(f"알림을 보내지 못했습니다 — {type(exc).__name__}: {exc}", settings.secret_values())
+    return None
+
+
+def deliver_alert(
+    settings: Settings, sender_factory: SenderFactory, build: Callable[[], str], now: Callable[[], datetime]
+) -> str | None:
+    try:
+        sender = sender_factory(settings)
+    except NotifyError as exc:
+        return f"알림을 보내지 못했습니다 — {exc}"
+    return deliver(sender, settings, build, now)
 
 
 def split_message(text: str, limit: int = TEXT_MAX_UNITS) -> list[str]:

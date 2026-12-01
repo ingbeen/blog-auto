@@ -99,6 +99,23 @@ def record_fetch(
     )
 
 
+def record_retry(
+    connection: sqlite3.Connection, source: SeasonSource, period: str, *, failed_at: str, run_id: int | None
+) -> None:
+    connection.execute(
+        "INSERT INTO season_retries (SOURCE, PERIOD, FAILED_AT, RUN_ID) VALUES (?, ?, ?, ?)"
+        " ON CONFLICT (SOURCE, PERIOD) DO UPDATE SET FAILED_AT = excluded.FAILED_AT, RUN_ID = excluded.RUN_ID",
+        (source, period, failed_at, run_id),
+    )
+
+
+def has_retry(connection: sqlite3.Connection, source: SeasonSource, period: str) -> bool:
+    row = connection.execute(
+        "SELECT 1 FROM season_retries WHERE SOURCE = ? AND PERIOD = ?", (source, period)
+    ).fetchone()
+    return row is not None
+
+
 def fetched_periods(connection: sqlite3.Connection, source: SeasonSource) -> dict[str, str]:
     rows = connection.execute("SELECT PERIOD, FETCHED_AT FROM season_fetches WHERE SOURCE = ?", (source,)).fetchall()
     return {str(row["PERIOD"]): str(row["FETCHED_AT"]) for row in rows}

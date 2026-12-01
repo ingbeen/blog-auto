@@ -16,16 +16,18 @@ from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST, iso
 from blog_auto.config import REPO_ROOT, Settings, load_settings
 from blog_auto.db.connection import connect
+from blog_auto.db.runs import AgentCallRecord, record_agent_call, start_run
 from blog_auto.db.season import SeasonSource, StoredEvent, fetched_periods, upsert_events
 from blog_auto.runlog import RunLog, new_run_key
-from blog_auto.season.annual import AnnualItem, AnnualPick, LastYearEvent
+from blog_auto.season.annual import STEP_SEASON_ANNUAL, AnnualItem, AnnualPick, LastYearEvent
 from blog_auto.season.events import SeasonEvent
 from blog_auto.season.refresh import SeasonDue, SeasonReport, due_sources, plan_due, refresh_in_run
 from blog_auto.season.schedules import NewsInput, ScheduleItem, SchedulePick
 
 WriteConfig = Callable[[dict[str, str]], Path]
 FIXTURES = Path(__file__).parent / "fixtures" / "season"
-SEASON = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env").season
+FIXTURE = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env")
+SEASON = FIXTURE.season
 NOW = datetime(2026, 12, 1, 10, 0, tzinfo=KST)
 ENV = {
     "NAVER_CLIENT_ID": "hub-client-id-0001",
@@ -69,6 +71,7 @@ class FakeApi:
     news_titles: list[str] = field(default_factory=list)
     data_go_status: int = 200
     data_go_connect_error: bool = False
+    special_empty: bool = False
     requests: list[httpx.Request] = field(default_factory=list)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -81,7 +84,9 @@ class FakeApi:
             if request.url.path.endswith("/searchFestival2"):
                 return httpx.Response(200, text=_fixture("tour-searchfestival2-20261201.json"))
             name = SPECIAL_FIXTURES.get((request.url.path.rsplit("/", 1)[1], request.url.params["solMonth"]))
-            return httpx.Response(200, text=EMPTY_DATA_GO if name is None else _fixture(name))
+            if name is None or self.special_empty:
+                return httpx.Response(200, text=EMPTY_DATA_GO)
+            return httpx.Response(200, text=_fixture(name))
         if request.url.path == "/search/v1/news":
             items = [{"title": title, "description": "", "pubDate": "p"} for title in self.news_titles]
             return httpx.Response(200, json={"items": items})
@@ -91,12 +96,25 @@ class FakeApi:
         return sum(request.url.host == "apis.data.go.kr" for request in self.requests)
 
 
+@dataclass(frozen=True)
+class Spent:
+    error: AgentStepError
+    cost_usd: float | None
+    elapsed_seconds: float = 1.0
+
+
 @dataclass
 class FakeAgent:
     schedules: list[SchedulePick | AgentStepError] = field(default_factory=list)
-    annual: list[AnnualPick | AgentStepError] = field(default_factory=list)
+    annual: list[AnnualPick | AgentStepError | Spent] = field(default_factory=list)
     schedule_inputs: list[list[str]] = field(default_factory=list)
     annual_calls: list[dict[str, Any]] = field(default_factory=list)
+    connection: sqlite3.Connection | None = None
+    run_id: int | None = None
+
+    def bound(self, connection: sqlite3.Connection, run_id: int | None) -> "FakeAgent":
+        self.connection, self.run_id = connection, run_id
+        return self
 
     def pick_schedules(self, inputs: Sequence[NewsInput], *, today: date, last_day: date) -> SchedulePick:
         self.schedule_inputs.append([item.title for item in inputs])
@@ -119,9 +137,36 @@ class FakeAgent:
             {"month_from": month_from, "month_to": month_to, "known": known, "last_year": list(last_year)}
         )
         item = self.annual.pop(0) if self.annual else AnnualPick(items=[])
+        if isinstance(item, Spent):
+            if self.connection is None:
+                raise AssertionError("비용을 남길 DB 연결이 없습니다 — _refresh 로 부르세요")
+            record = _spent_record(item.cost_usd, item.elapsed_seconds, f"spent-{self.run_id}")
+            record_agent_call(self.connection, self.run_id, record)
+            raise item.error
         if isinstance(item, AgentStepError):
             raise item
         return item
+
+
+def _spent_record(cost_usd: float | None, elapsed_seconds: float, session_id: str) -> AgentCallRecord:
+    return AgentCallRecord(
+        step=STEP_SEASON_ANNUAL,
+        post_id=None,
+        session_id=session_id,
+        model="m",
+        effort="high",
+        cost_usd=cost_usd,
+        input_tokens=None,
+        output_tokens=None,
+        cache_creation_tokens=None,
+        cache_read_tokens=None,
+        elapsed_seconds=elapsed_seconds,
+        five_hour_utilization=None,
+        seven_day_utilization=None,
+        failure_kind="other",
+        raw_path=None,
+        created_at=iso(NOW),
+    )
 
 
 def _settings(write_config: WriteConfig, tmp_path: Path, env: Mapping[str, str] = ENV) -> Settings:
@@ -152,22 +197,31 @@ def _db(settings: Settings) -> Iterator[sqlite3.Connection]:
 
 
 def _refresh(
-    settings: Settings, api: FakeApi, agent: FakeAgent, *, now: datetime = NOW, link_status: int = 200
+    settings: Settings,
+    api: FakeApi,
+    agent: FakeAgent,
+    *,
+    now: datetime = NOW,
+    link_status: int = 200,
+    links: Callable[[httpx.Request], httpx.Response] | None = None,
 ) -> SeasonReport:
     with _db(settings) as connection:
         run_log = RunLog(
             settings.paths.runs_dir, new_run_key(now), known_secrets=settings.secret_values(), now=lambda: now
         )
+        run_id = start_run(
+            connection, run_key=run_log.run_key, command="SEASON", trigger_type="MANUAL", started_at=iso(now)
+        )
         return refresh_in_run(
             settings,
             connection,
-            None,
+            run_id,
             run_log,
             transport=httpx.MockTransport(api),
-            link_transport=httpx.MockTransport(lambda _: httpx.Response(link_status)),
+            link_transport=httpx.MockTransport(links or (lambda _: httpx.Response(link_status))),
             now=lambda: now,
             sleep=lambda _: None,
-            agent_factory=lambda *_: agent,
+            agent_factory=lambda connection, run_id, _log: agent.bound(connection, run_id),
         )
 
 
@@ -431,3 +485,160 @@ def test_one_unreachable_source_among_reachable_ones_is_dropped_and_the_month_is
     assert keys == ["new-year-sunrise-2027"]
     assert _fetched(settings, "ANNUAL") == {"2026-12"}
     assert not any(warning.startswith("연례 행사:") for warning in report.warnings)
+
+
+COSTLY = Spent(AgentStepError("SEASON_ANNUAL", FailureKind.OTHER, "응답 모양"), cost_usd=1.84)
+NEXT_TWO_MONTHS = (date(2027, 1, 1), date(2027, 2, 1))
+DROPPED = "출처가 열리지 않는 행사 버림"
+
+
+def _offline(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("이름을 찾지 못함", request=request)
+
+
+def _annual_due(settings: Settings, today: date) -> tuple[date, ...]:
+    with _db(settings) as connection:
+        return due_sources(connection, settings.season, today=today).annual_months
+
+
+def _annual_warnings(report: SeasonReport) -> list[str]:
+    return [warning for warning in report.warnings if warning.startswith("연례 행사")]
+
+
+def _attempt(settings: Settings, kind: str, at: datetime) -> SeasonReport:
+    if kind == "ai":
+        return _refresh(settings, FakeApi(), FakeAgent(annual=[COSTLY]), now=at)
+    agent = FakeAgent(annual=[AnnualPick(items=[_annual_item()])])
+    return _refresh(settings, FakeApi(), agent, now=at, links=_offline)
+
+
+def test_a_first_costly_annual_failure_leaves_the_month_for_one_more_search(settings: Settings) -> None:
+    report = _attempt(settings, "ai", NOW)
+
+    assert _annual_warnings(report) == [
+        "연례 행사 AI 실패(other) — 다음 실행에서 한 번 더 찾습니다: [SEASON_ANNUAL] 응답 모양"
+    ]
+    assert _annual_due(settings, NOW.date()) == NEXT_TWO_MONTHS
+
+
+@pytest.mark.parametrize(
+    ("first", "second"), [("ai", "offline"), ("offline", "ai")], ids=["ai_then_net", "net_then_ai"]
+)
+def test_a_second_costly_failure_in_the_month_records_it_and_stops_searching(
+    settings: Settings, first: str, second: str
+) -> None:
+    _attempt(settings, first, NOW)
+
+    report = _attempt(settings, second, NOW + timedelta(hours=1))
+
+    assert len(_annual_warnings(report)) == 1
+    assert "이 달 두 번째 실패라 2027-01 · 2027-02 연례 행사는 다시 찾지 않습니다" in _annual_warnings(report)[0]
+    assert (_fetched(settings, "ANNUAL"), _annual_due(settings, NOW.date())) == ({"2026-12"}, ())
+
+
+def test_annual_failures_without_a_recorded_cost_are_not_counted(settings: Settings) -> None:
+    errors: list[AgentStepError | Spent] = [
+        AgentStepError("SEASON_ANNUAL", FailureKind.LIMIT, "여유 있는 계정이 없습니다"),
+        AgentStepError("SEASON_ANNUAL", FailureKind.AUTH, "invalid auth token"),
+        AgentStepError("USAGE_CHECK", FailureKind.OTHER, "연결하지 못했습니다"),
+        COSTLY,
+    ]
+
+    reports = [
+        _refresh(settings, FakeApi(), FakeAgent(annual=[error]), now=NOW + timedelta(hours=hour))
+        for hour, error in enumerate(errors)
+    ]
+
+    warnings = [_annual_warnings(report)[0] for report in reports]
+    assert ["횟수에 세지 않음" in warning for warning in warnings] == [True, True, True, False]
+    assert "다음 실행에서 한 번 더 찾습니다" in warnings[3]
+    assert _annual_due(settings, NOW.date()) == NEXT_TWO_MONTHS
+
+
+def test_a_failure_last_month_does_not_count_toward_this_months_search(settings: Settings) -> None:
+    _attempt(settings, "ai", NOW)
+    january = datetime(2027, 1, 2, 10, 0, tzinfo=KST)
+
+    report = _attempt(settings, "ai", january)
+
+    assert "다음 실행에서 한 번 더 찾습니다" in _annual_warnings(report)[0]
+    assert _annual_due(settings, january.date()) == (date(2027, 2, 1), date(2027, 3, 1))
+
+
+def test_unreachable_and_missing_sources_together_are_not_taken_as_a_network_failure(settings: Settings) -> None:
+    unreachable = _annual_item(key="lost-festival", name="없는 축제", source="https://invented.seoul.go.kr/x")
+    missing = _annual_item(key="gone-festival", name="지난 축제", source="https://www.seoul.go.kr/gone")
+
+    def links(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "invented.seoul.go.kr":
+            raise httpx.ConnectError("이름을 찾지 못함", request=request)
+        return httpx.Response(404)
+
+    report = _refresh(settings, FakeApi(), FakeAgent(annual=[AnnualPick(items=[unreachable, missing])]), links=links)
+
+    assert _fetched(settings, "ANNUAL") == {"2026-12"}
+    assert _annual_warnings(report) == []
+    assert len([problem for problem in report.problems if problem.startswith(DROPPED)]) == 2
+
+
+def test_two_items_sharing_an_unreachable_source_count_as_one_place(settings: Settings) -> None:
+    items = [_annual_item(), _annual_item(key="sunrise-festival", name="해맞이 축제")]
+
+    report = _refresh(settings, FakeApi(), FakeAgent(annual=[AnnualPick(items=items)]), links=_offline)
+
+    assert _annual_warnings(report) == [
+        "연례 행사: 출처 1곳에 모두 접속하지 못해(네트워크) 다음 실행에서 한 번 더 찾습니다"
+    ]
+    assert len([problem for problem in report.problems if problem.startswith(DROPPED)]) == 2
+    assert not any(label.startswith("연례 행사") for label in report.fetched)
+
+
+def test_a_normal_special_day_response_without_any_day_keeps_the_stored_month(settings: Settings) -> None:
+    _refresh(settings, FakeApi(), FakeAgent())
+    with _db(settings) as connection:
+        before = connection.execute("SELECT NAME FROM season_events WHERE SOURCE = 'SPECIAL_DAY'").fetchall()
+    later = NOW + timedelta(days=SEASON.special_every_days)
+
+    report = _refresh(settings, FakeApi(special_empty=True), FakeAgent(), now=later)
+
+    with _db(settings) as connection:
+        after = connection.execute("SELECT NAME FROM season_events WHERE SOURCE = 'SPECIAL_DAY'").fetchall()
+        due = due_sources(connection, settings.season, today=later.date())
+    assert [warning.split(":")[0] for warning in report.warnings if "0건" in warning] == [
+        "특일 2026-12",
+        "특일 2027-01",
+    ]
+    assert [tuple(row) for row in after] == [tuple(row) for row in before] != []
+    assert due.special_months == (date(2026, 12, 1), date(2027, 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("cost_usd", "elapsed_seconds", "counted"),
+    [(0.0, 1.0, False), (None, 1.0, False), (None, float(FIXTURE.agent.timeout_seconds), True)],
+    ids=["zero_cost_row", "no_cost_quick_failure", "no_cost_timed_out"],
+)
+def test_an_annual_failure_counts_only_when_it_recorded_a_cost_or_timed_out(
+    settings: Settings, cost_usd: float | None, elapsed_seconds: float, counted: bool
+) -> None:
+    failure = Spent(AgentStepError("SEASON_ANNUAL", FailureKind.OTHER, "끊김"), cost_usd, elapsed_seconds)
+
+    report = _refresh(settings, FakeApi(), FakeAgent(annual=[failure]))
+
+    warning = _annual_warnings(report)[0]
+    assert ("다음 실행에서 한 번 더 찾습니다" in warning, "횟수에 세지 않음" in warning) == (counted, not counted)
+
+
+def test_counting_an_annual_failure_without_a_run_record_is_an_invariant_violation(settings: Settings) -> None:
+    agent = FakeAgent(annual=[AgentStepError("SEASON_ANNUAL", FailureKind.OTHER, "끊김")])
+
+    with _db(settings) as connection, pytest.raises(RuntimeError, match="내부 불변조건 위반"):
+        refresh_in_run(
+            settings,
+            connection,
+            None,
+            RunLog(settings.paths.runs_dir, new_run_key(NOW), known_secrets=(), now=lambda: NOW),
+            transport=httpx.MockTransport(FakeApi()),
+            now=lambda: NOW,
+            sleep=lambda _: None,
+            agent_factory=lambda *_: agent,
+        )

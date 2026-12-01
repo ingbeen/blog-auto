@@ -33,8 +33,7 @@ from blog_auto.notify.message import (
     refusal_message,
     summary_message,
 )
-from blog_auto.notify.quiet import quiet_window
-from blog_auto.notify.telegram import NotifyError, Sender, telegram_sender
+from blog_auto.notify.telegram import NotifyError, Sender, SenderFactory, deliver, telegram_sender
 from blog_auto.publisher.save import ChromeQuitter, DriverFactory
 from blog_auto.runlog import RunLog, new_run_key
 from blog_auto.season.refresh import SeasonReport, refresh_in_run
@@ -52,7 +51,6 @@ COMMAND_RUN = "RUN"
 COMMAND_POST = "POST"
 NOT_SAVING = "임시저장하지 않는 실행"
 COMMENTS_INTERRUPTED = "댓글을 다는 중에 끊겼습니다"
-SenderFactory = Callable[[Settings], Sender | None]
 SeasonRefresher = Callable[[Settings, sqlite3.Connection, int, RunLog], SeasonReport]
 
 
@@ -146,7 +144,7 @@ def _refuse(
 ) -> RunOutcome:
     notify_error = None
     if request.trigger == "SCHEDULE":
-        notify_error = _notify(sender, settings, lambda: refusal_message(request.trigger, now(), reason), now)
+        notify_error = deliver(sender, settings, lambda: refusal_message(request.trigger, now(), reason), now)
     return RunOutcome(exit_code=1, refused=reason, notify_error=notify_error)
 
 
@@ -233,10 +231,10 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                     comments=outcome.comments,
                     season=outcome.season,
                 )
-                outcome.notify_error = _notify(sender, settings, lambda: summary_message(report), now)
+                outcome.notify_error = deliver(sender, settings, lambda: summary_message(report), now)
             elif crash is not None:
                 error = crash
-                outcome.notify_error = _notify(
+                outcome.notify_error = deliver(
                     sender, settings, lambda: crash_message(request.trigger, started, error, run_log.run_dir), now
                 )
             finish_run(
@@ -367,18 +365,6 @@ def _comments_summary(comments: RunComments | None) -> dict[str, Any] | None:
     if comments.report is None:
         return {"not_run": comments.not_run, "error": comments.error}
     return {"not_run": None, **comment_summary(comments.report, comments.error)}
-
-
-def _notify(
-    sender: Sender | None, settings: Settings, build: Callable[[], str], now: Callable[[], datetime]
-) -> str | None:
-    if sender is None:
-        return None
-    try:
-        sender.send(build(), silent=quiet_window(now(), settings.notify).quiet)
-    except Exception as exc:
-        return mask_secrets(f"알림을 보내지 못했습니다 — {type(exc).__name__}: {exc}", settings.secret_values())
-    return None
 
 
 def _run_summary(

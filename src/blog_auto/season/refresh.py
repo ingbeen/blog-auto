@@ -18,14 +18,17 @@ from blog_auto.collector.http import ApiCaller, CollectorError
 from blog_auto.collector.naver_search import NaverSearchClient
 from blog_auto.config import SeasonConfig, Settings
 from blog_auto.db.connection import transaction
+from blog_auto.db.runs import run_agent_calls
 from blog_auto.db.season import (
     SOURCES,
     SeasonSource,
     StoredEvent,
     events_starting,
     fetched_periods,
+    has_retry,
     mark_titles_seen,
     record_fetch,
+    record_retry,
     replace_events,
     seen_titles,
     upsert_events,
@@ -33,7 +36,7 @@ from blog_auto.db.season import (
 from blog_auto.gates.sources import LINK_CHECK_AGENT, UrlChecker, UrlStatus
 from blog_auto.runlog import RunLog
 from blog_auto.season.ai import ClaudeSeasonAgent, SeasonAgent, SeasonAgentFactory
-from blog_auto.season.annual import LastYearEvent, accept_annual, key_of
+from blog_auto.season.annual import STEP_SEASON_ANNUAL, LastYearEvent, accept_annual, key_of
 from blog_auto.season.datago import SPECIAL_DAY_OPERATIONS, DataGoClient
 from blog_auto.season.events import SeasonEvent, SeasonSourceError
 from blog_auto.season.festivals import parse_festivals
@@ -212,6 +215,12 @@ class _Refresh:
             for event in events
             if month <= event.start <= last
         ]
+        if not stored:
+            self._report.warnings.append(
+                f"특일 {month_label(month)}: 응답은 정상인데 0건이라 저장된 특일을 그대로 두었습니다"
+                " — 다음 실행에서 다시 받습니다"
+            )
+            return True
         moment = iso(self._now())
         with transaction(self._connection):
             replace_events(self._connection, "SPECIAL_DAY", start_from=month, start_to=last, events=stored, now=moment)
@@ -326,7 +335,13 @@ class _Refresh:
                 official_domains=domains,
             )
         except AgentStepError as exc:
-            self._report.warnings.append(f"연례 행사 AI: {exc}")
+            if not self._spent_on(STEP_SEASON_ANNUAL):
+                self._report.warnings.append(
+                    f"연례 행사 AI 실패({exc.kind}) — 비용이 들지 않아 다음 실행에서 다시 찾습니다"
+                    f"(다시 찾기 횟수에 세지 않음): {exc}"
+                )
+                return
+            self._annual_failed(months, f"연례 행사 AI 실패({exc.kind}) —", detail=str(exc), stored=[])
             return
         with httpx.Client(
             follow_redirects=True,
@@ -348,23 +363,52 @@ class _Refresh:
         self._report.problems += problems
         offline = bool(checked) and all(status is UrlStatus.UNREACHABLE for status in checked.values())
         stored = [StoredEvent("ANNUAL", key, event) for key, event in found]
+        if offline:
+            cause = f"연례 행사: 출처 {len(checked)}곳에 모두 접속하지 못해(네트워크)"
+            self._annual_failed(months, cause, detail=None, stored=stored)
+            return
         moment = iso(self._now())
         with transaction(self._connection):
             upsert_events(self._connection, stored, now=moment)
-            if not offline:
-                record_fetch(
-                    self._connection,
-                    "ANNUAL",
-                    month_label(self._today),
-                    fetched_at=moment,
-                    run_id=self._run_id,
-                    event_count=len(stored),
-                )
-        if offline:
-            self._report.warnings.append(
-                f"연례 행사: 출처 {len(checked)}곳에 모두 접속하지 못해(네트워크) 다음 실행에서 다시 찾습니다"
+            record_fetch(
+                self._connection,
+                "ANNUAL",
+                month_label(self._today),
+                fetched_at=moment,
+                run_id=self._run_id,
+                event_count=len(stored),
             )
         self._report.fetched.append(f"연례 행사 {_months(months)} {len(stored)}건")
+
+    def _spent_on(self, step: str) -> bool:
+        if self._run_id is None:
+            raise RuntimeError(f"내부 불변조건 위반: 실행 번호 없이 {step} 실패에 든 비용을 세려 함 (run_id=None)")
+        timeout = self._settings.agent.timeout_seconds
+        return any(
+            call.step == step and ((call.cost_usd or 0.0) > 0 or (call.elapsed_seconds or 0.0) >= timeout)
+            for call in run_agent_calls(self._connection, self._run_id)
+        )
+
+    def _annual_failed(
+        self, months: tuple[date, ...], cause: str, *, detail: str | None, stored: list[StoredEvent]
+    ) -> None:
+        period = month_label(self._today)
+        moment = iso(self._now())
+        with transaction(self._connection):
+            upsert_events(self._connection, stored, now=moment)
+            second = has_retry(self._connection, "ANNUAL", period)
+            if second:
+                record_fetch(
+                    self._connection, "ANNUAL", period, fetched_at=moment, run_id=self._run_id, event_count=len(stored)
+                )
+            else:
+                record_retry(self._connection, "ANNUAL", period, failed_at=moment, run_id=self._run_id)
+        outcome = (
+            f"이 달 두 번째 실패라 {_months(months)} 연례 행사는 다시 찾지 않습니다"
+            if second
+            else "다음 실행에서 한 번 더 찾습니다"
+        )
+        self._report.warnings.append(f"{cause} {outcome}" + ("" if detail is None else f": {detail}"))
 
 
 def _months(months: tuple[date, ...]) -> str:

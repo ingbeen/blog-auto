@@ -8,10 +8,12 @@ import pytest
 from typer.testing import CliRunner
 
 from blog_auto import cli, doctor
+from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.invoke import RateLimit
 from blog_auto.agent.isolation import ProbeReport
 from blog_auto.browser import chrome
 from blog_auto.clock import KST
+from blog_auto.collector.command import CollectOutcome
 from blog_auto.commenter.command import CommentCommandOutcome
 from blog_auto.commenter.flow import CommentOutcome, CommentReport, Result
 from blog_auto.config import AgentConfig, BrowserConfig, Settings, load_settings
@@ -22,11 +24,14 @@ from blog_auto.db.schema import MIGRATIONS, apply_migration
 from blog_auto.db.season import StoredEvent, upsert_events
 from blog_auto.doctor import CheckResult, Status
 from blog_auto.notify.message import RunComments
+from blog_auto.notify.telegram import NotifyError
 from blog_auto.publisher.command import SaveCommandOutcome
 from blog_auto.publisher.save import SaveOutcome, SaveReport
 from blog_auto.run import RunOutcome, RunRequest
 from blog_auto.schedule import SchedulePaths, ScheduleStatus
+from blog_auto.season.command import SeasonRefreshOutcome
 from blog_auto.season.events import SeasonEvent
+from blog_auto.season.refresh import SeasonReport
 from blog_auto.writer.command import WriteOutcome, WriteRequest
 from blog_auto.writer.post import PostOutcome
 
@@ -758,3 +763,88 @@ def test_season_table_shows_each_event_with_its_state_and_the_sources_to_fetch(d
     assert result.exit_code == 0
     assert "급함" in result.output and "서울빛초롱축제" in result.output and "11-20" in result.output
     assert "받을 때가 된 출처: 특일 2026-11 · 2026-12" in result.output
+
+
+def _failed_outcome(command: str, run_dir: Path) -> object:
+    if command == "collect":
+        return CollectOutcome("k", run_dir, 1, None, {}, {}, "인증에 실패해 수집을 멈췄습니다")
+    if command == "comment":
+        report = CommentReport(outcomes=[CommentOutcome("l", "a_blog", "1", "t", "FAILED", reason="본문을 읽지 못함")])
+        return CommentCommandOutcome(exit_code=1, report=report, run_dir=run_dir)
+    return WriteOutcome(run_key="k", run_dir=run_dir, exit_code=1, error="선정 단계 실패(other) — 응답 모양")
+
+
+@pytest.mark.parametrize(
+    ("args", "runner_name", "label"),
+    [
+        (["collect"], "run_collect", "blog collect"),
+        (["write", "--keyword", "근로장려금"], "run_write", "blog write"),
+        (["rewrite", "--post-dir", "runs/k/post-01-k1"], "run_rewrite", "blog rewrite"),
+        (["comment"], "run_comment", "blog comment"),
+    ],
+    ids=["collect", "write", "rewrite", "comment"],
+)
+def test_each_manual_command_that_failed_sends_one_failure_alert(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, args: list[str], runner_name: str, label: str
+) -> None:
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    monkeypatch.setattr(cli, "load_rewrite_source", lambda *_args: object())
+    outcome = _failed_outcome(args[0], tmp_path / "runs" / "k")
+    monkeypatch.setattr(cli, runner_name, lambda *_args, **_kwargs: outcome)
+
+    result = runner.invoke(cli.app, args, env={"COLUMNS": "250"})
+
+    assert result.exit_code == 1
+    assert len(sender.sent) == 1
+    assert sender.sent[0][0].splitlines()[0].endswith(f"수동 {label} 실패 알림")
+
+
+@pytest.mark.parametrize(("warnings", "sent"), [([], 0), (["뉴스 일정 AI: 응답 모양"], 1)], ids=["clean", "warned"])
+def test_season_refresh_sends_a_failure_alert_only_when_it_warned(
+    db_settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, warnings: list[str], sent: int
+) -> None:
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    report = SeasonReport(warnings=warnings)
+    outcome = SeasonRefreshOutcome("k", tmp_path / "runs" / "k", 1 if warnings else 0, report)
+    monkeypatch.setattr(cli, "run_season_refresh", lambda *_args, **_kwargs: outcome)
+
+    result = runner.invoke(cli.app, ["season", "--refresh"], env={"COLUMNS": "200"})
+
+    assert len(sender.sent) == sent
+    assert ("받음: 받은 것 없음" in result.output) is bool(warnings)
+
+
+def test_a_manual_command_that_crashes_sends_an_urgent_alert_and_still_fails(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+
+    def broken(*_args: object, **_kwargs: object) -> WriteOutcome:
+        raise RuntimeError("그리는 쪽 고장")
+
+    monkeypatch.setattr(cli, "run_write", broken)
+
+    result = runner.invoke(cli.app, ["write", "--keyword", "근로장려금"])
+
+    assert isinstance(result.exception, RuntimeError)
+    assert "[긴급] 끝나지 못했습니다 — RuntimeError: 그리는 쪽 고장" in sender.sent[0][0]
+
+
+def test_an_alert_that_cannot_be_sent_is_shown_and_keeps_the_exit_code(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refuse(_: Settings) -> None:
+        raise NotifyError("알림을 켰는데 .env 에 TELEGRAM_BOT_TOKEN 이 없습니다")
+
+    monkeypatch.setattr(cli, "telegram_sender", refuse)
+    report = CommentReport(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT)
+    outcome = CommentCommandOutcome(exit_code=0, report=report, run_dir=tmp_path / "runs" / "r")
+    monkeypatch.setattr(cli, "run_comment", lambda *_args, **_kwargs: outcome)
+
+    result = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
+
+    assert result.exit_code == 0
+    assert "[알림] 알림을 보내지 못했습니다 — 알림을 켰는데" in result.output

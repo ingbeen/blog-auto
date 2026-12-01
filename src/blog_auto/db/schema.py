@@ -246,6 +246,19 @@ _V11_STATEMENTS = (
 )
 
 
+_V12_STATEMENTS = (
+    """
+    CREATE TABLE season_retries (
+        SOURCE TEXT NOT NULL,
+        PERIOD TEXT NOT NULL,
+        FAILED_AT TEXT NOT NULL,
+        RUN_ID INTEGER REFERENCES runs (ID),
+        PRIMARY KEY (SOURCE, PERIOD)
+    )
+    """,
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -258,6 +271,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V9_STATEMENTS,
     _V10_STATEMENTS,
     _V11_STATEMENTS,
+    _V12_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

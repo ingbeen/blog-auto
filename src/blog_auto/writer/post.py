@@ -180,6 +180,7 @@ class _PostFlow:
         self._last_review: Review | None = None
         self._resume_from: ResumeFrom | None = None
         self._top_titles: tuple[str, ...] = ()
+        self._title_search_problem: str | None = None
 
     def run(self) -> tuple[PostDraft, Review]:
         research = self._research()
@@ -238,6 +239,7 @@ class _PostFlow:
         top = run.title_search(pick.candidate.keyword)
         self._top_titles = top.titles
         self._record.title_search = {"compared": len(top.titles), "problem": top.problem}
+        self._title_search_problem = top.problem
         if top.problem is not None:
             run.run_log.event("write", "title_search_unavailable", post_id=self._post_id, problem=top.problem)
         allowed = allowed_values(run.today, [pick.candidate.keyword, pick.search_intent])
@@ -546,7 +548,10 @@ class _PostFlow:
             title=title,
             failure=failure,
             rewrites=self._rewrites,
-            notes=() if last is None else last.notes,
+            notes=(
+                *(() if self._title_search_problem is None else (self._title_search_problem,)),
+                *(() if last is None else last.notes),
+            ),
             revised_reviews=self._revised,
             fixed_findings=self._fixed,
             kept_reviews=self._kept,

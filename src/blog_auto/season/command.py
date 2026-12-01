@@ -9,7 +9,7 @@ import httpx
 from blog_auto.clock import iso, now_kst
 from blog_auto.config import Settings
 from blog_auto.db.connection import connect
-from blog_auto.db.runs import Trigger, finish_run, start_run
+from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.masking import mask_secrets
 from blog_auto.runlog import RunLog, new_run_key
 from blog_auto.season.ai import SeasonAgentFactory
@@ -25,6 +25,7 @@ class SeasonRefreshOutcome:
     run_dir: Path
     exit_code: int
     report: SeasonReport
+    usage: tuple[AgentCallUsage, ...] = ()
 
 
 def run_season_refresh(
@@ -66,10 +67,13 @@ def run_season_refresh(
             run_log.event("season", "crashed", error=report.warnings[-1])
             raise
         finally:
+            usage = tuple(run_agent_calls(connection, run_id))
             finish_run(
                 connection, run_id, finished_at=iso(now()), exit_code=exit_code, summary={"season": report.as_dict()}
             )
-        return SeasonRefreshOutcome(run_key=run_key, run_dir=run_log.run_dir, exit_code=exit_code, report=report)
+        return SeasonRefreshOutcome(
+            run_key=run_key, run_dir=run_log.run_dir, exit_code=exit_code, report=report, usage=usage
+        )
     finally:
         connection.close()
 

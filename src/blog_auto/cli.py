@@ -1,6 +1,6 @@
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta
@@ -27,10 +27,21 @@ from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
 from blog_auto.db.maintenance import backup as backup_db
 from blog_auto.db.maintenance import backup_path, export_table
+from blog_auto.db.runs import AgentCallUsage
 from blog_auto.lock import LockError, lock_path, run_lock
-from blog_auto.notify.message import trial_message
+from blog_auto.masking import mask_secrets
+from blog_auto.notify.message import (
+    collect_failures,
+    comment_failures,
+    crash_failure,
+    failure_alert,
+    fetched_summary,
+    season_failures,
+    trial_message,
+    write_failures,
+)
 from blog_auto.notify.quiet import quiet_window
-from blog_auto.notify.telegram import NotifyError, telegram_sender
+from blog_auto.notify.telegram import NotifyError, deliver_alert, telegram_sender
 from blog_auto.publisher.command import run_save
 from blog_auto.publisher.save import SaveReport
 from blog_auto.run import RunOutcome, RunRequest, run_pipeline
@@ -96,6 +107,41 @@ def _exit_on(console: Console, *errors: type[Exception]) -> Iterator[None]:
     except errors as exc:
         console.print(Text(str(exc)))
         raise typer.Exit(code=1) from exc
+
+
+@contextmanager
+def _alert_on_crash(
+    console: Console, settings: Settings, command: str, *, ignore: tuple[type[Exception], ...] = ()
+) -> Iterator[None]:
+    try:
+        yield
+    except Exception as exc:
+        if not isinstance(exc, ignore):
+            error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
+            _alert(console, settings, command, crash_failure(error, settings.paths.runs_dir), usage=None, run_dir=None)
+        raise
+
+
+def _alert(
+    console: Console,
+    settings: Settings,
+    command: str,
+    lines: Sequence[str],
+    *,
+    usage: Sequence[AgentCallUsage] | None,
+    run_dir: Path | None,
+) -> None:
+    if not lines:
+        return
+    moment = now_kst()
+    error = deliver_alert(
+        settings,
+        telegram_sender,
+        lambda: failure_alert(command=command, moment=moment, lines=lines, usage=usage, run_dir=run_dir),
+        now_kst,
+    )
+    if error is not None:
+        console.print(Text(f"[알림] {error}"))
 
 
 @app.command()
@@ -223,7 +269,7 @@ def collect() -> None:
     console = Console()
     with _exit_on(console, ConfigError, DatabaseError, LockError, AccountError):
         settings = load_settings()
-        with run_lock(lock_path(settings.paths.home_dir)):
+        with run_lock(lock_path(settings.paths.home_dir)), _alert_on_crash(console, settings, "blog collect"):
             outcome = run_collect(settings, trigger_type="MANUAL")
     if outcome.summary is not None:
         summary = outcome.summary
@@ -263,6 +309,8 @@ def collect() -> None:
         for warning in summary.warnings:
             console.print(Text(f"[경고] {warning}"))
     console.print(Text(f"API 호출: {outcome.calls} · AI 호출: {outcome.agent_calls} · 실행 폴더: {outcome.run_dir}"))
+    failures = collect_failures(outcome.summary, outcome.error)
+    _alert(console, settings, "blog collect", failures, usage=outcome.usage, run_dir=outcome.run_dir)
     if outcome.error is not None:
         console.print(Text(outcome.error))
         raise typer.Exit(code=outcome.exit_code)
@@ -298,9 +346,11 @@ def write(
     )
     with _exit_on(console, ConfigError, DatabaseError, LockError, AccountError):
         settings = load_settings()
-        with run_lock(lock_path(settings.paths.home_dir)):
+        with run_lock(lock_path(settings.paths.home_dir)), _alert_on_crash(console, settings, "blog write"):
             outcome = run_write(settings, request, trigger_type="MANUAL")
     _print_write(console, outcome)
+    failures = write_failures(outcome, save=request.save, categories=settings.blog.categories)
+    _alert(console, settings, "blog write", failures, usage=outcome.usage, run_dir=outcome.run_dir)
     raise typer.Exit(code=outcome.exit_code)
 
 
@@ -331,9 +381,14 @@ def rewrite(
     with _exit_on(console, ConfigError, RewriteSourceError, DatabaseError, LockError, AccountError):
         settings = load_settings()
         source = load_rewrite_source(post_dir, settings.paths.runs_dir)
-        with run_lock(lock_path(settings.paths.home_dir)):
+        with (
+            run_lock(lock_path(settings.paths.home_dir)),
+            _alert_on_crash(console, settings, "blog rewrite", ignore=(RewriteSourceError,)),
+        ):
             outcome = run_rewrite(settings, source, tone=tone, save=not no_save, keep_draft=keep_draft)
     _print_write(console, outcome)
+    failures = write_failures(outcome, save=not no_save, categories=settings.blog.categories)
+    _alert(console, settings, "blog rewrite", failures, usage=outcome.usage, run_dir=outcome.run_dir)
     raise typer.Exit(code=outcome.exit_code)
 
 
@@ -475,7 +530,7 @@ def comment(
     console = Console()
     with _exit_on(console, ConfigError, DatabaseError, LockError, BillingGuardError, AccountError):
         settings = load_settings()
-        with run_lock(lock_path(settings.paths.home_dir)):
+        with run_lock(lock_path(settings.paths.home_dir)), _alert_on_crash(console, settings, "blog comment"):
             outcome = run_comment(
                 settings,
                 confirm=_ask_comment if confirm else None,
@@ -485,6 +540,8 @@ def comment(
             )
     _print_comments(console, outcome.report)
     console.print(Text(f"실행 폴더: {outcome.run_dir}"))
+    failures = comment_failures(outcome.report, exit_code=outcome.exit_code)
+    _alert(console, settings, "blog comment", failures, usage=outcome.usage, run_dir=outcome.run_dir)
     raise typer.Exit(code=outcome.exit_code)
 
 
@@ -750,10 +807,15 @@ def season(
     with _exit_on(console, ConfigError, DatabaseError, LockError, AccountError):
         settings = load_settings()
         if refresh:
-            with run_lock(lock_path(settings.paths.home_dir)):
+            with (
+                run_lock(lock_path(settings.paths.home_dir)),
+                _alert_on_crash(console, settings, "blog season --refresh"),
+            ):
                 outcome = run_season_refresh(settings, trigger_type="MANUAL")
             exit_code = outcome.exit_code
             _print_season_refresh(console, outcome)
+            failures = season_failures(outcome.report)
+            _alert(console, settings, "blog season --refresh", failures, usage=outcome.usage, run_dir=outcome.run_dir)
         board, due = season_status(settings, now=now_kst)
     _print_board(console, board, due)
     raise typer.Exit(code=exit_code)
@@ -761,7 +823,7 @@ def season(
 
 def _print_season_refresh(console: Console, outcome: SeasonRefreshOutcome) -> None:
     report = outcome.report
-    console.print(Text(f"받음: {' · '.join(report.fetched) if report.fetched else '받을 때가 된 출처 없음'}"))
+    console.print(Text(f"받음: {fetched_summary(report)}"))
     for warning in report.warnings:
         console.print(Text(f"[경고] {warning}"))
     for problem in report.problems:
