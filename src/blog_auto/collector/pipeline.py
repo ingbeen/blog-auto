@@ -91,6 +91,7 @@ class Candidate:
     trend_daily: list[tuple[str, float]] = field(default_factory=list)
     increase: float | None = None
     within_line: bool = False
+    outside_topic: Topic | None = None
 
     @property
     def keyword(self) -> str:
@@ -100,15 +101,13 @@ class Candidate:
     def volume(self) -> int:
         return self.stat.volume
 
-    @property
-    def rejected_by_review(self) -> bool:
-        return self.review is not None and not self.review.keep
-
     def exclusion_reason(self) -> str | None:
         if self.exclusion is not None:
             return f"제외 키워드: {self.exclusion}"
         if self.review is not None and not self.review.keep:
             return f"AI 검토: {self.review.reason} — {self.review.note}"
+        if self.outside_topic is not None:
+            return f"수집 밖 형식: {self.outside_topic}"
         return None
 
 
@@ -289,7 +288,9 @@ class Collector:
                 continue
             if candidate.review.keep:
                 summary.kept += 1
-                if candidate.review.topic != candidate.topic:
+                if candidate.review.topic not in self._config.topics:
+                    candidate.outside_topic = candidate.review.topic
+                elif candidate.review.topic != candidate.topic:
                     summary.topic_changed += 1
                     candidate.topic = candidate.review.topic
             else:
@@ -325,7 +326,7 @@ class Collector:
             record_reviews(self._connection, self._run_id, records)
 
     def _usable(self, candidate: Candidate) -> bool:
-        if candidate.exclusion is not None or candidate.rejected_by_review or candidate.volume <= 0:
+        if candidate.exclusion_reason() is not None or candidate.volume <= 0:
             return False
         return candidate.keyword.upper() in self._allowed
 

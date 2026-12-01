@@ -32,14 +32,14 @@ RejectReason = Literal[
     "too_broad",
 ]
 REJECT_REASONS: Mapping[str, str] = {
-    "stock_or_coin": "개별 종목 · 코인 · 시세",
+    "stock_or_coin": "개별 종목 · 코인과 그 시세",
     "company_or_brand": "특정 기업 · 브랜드 · 상품 · 서비스 이름",
     "person": "사람 이름 · 직함",
     "politics": "정당 · 정치인 · 선거",
     "entertainment": "연예",
     "incident": "사건 · 사고 · 재난 소식",
     "health": "질병 · 치료 같은 건강 · 의료 조언",
-    "off_topic": "정책 · 경제 · 재테크 · 부동산과 무관",
+    "off_topic": "수집 주제의 형식과 무관(수집하지 않는 형식 포함)",
     "too_broad": "너무 넓어 검색 의도를 알 수 없음",
 }
 
@@ -151,13 +151,14 @@ def apply_review(items: Sequence[ReviewItem], review: KeywordReview) -> tuple[di
     return verdicts, problems
 
 
-def review_criteria_hash(system_prompt_file: Path) -> str:
+def review_criteria_hash(system_prompt_file: Path, collect_topics: Sequence[Topic]) -> str:
     parts = [
         system_prompt_file.read_text(encoding="utf-8"),
         prompt_source(REVIEW_PROMPT),
         topic_policy(),
         _json(REJECT_REASONS),
         _json(list(get_args(Topic))),
+        _json(sorted(collect_topics)),
     ]
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
@@ -167,6 +168,7 @@ class ClaudeKeywordAgent:
         self,
         *,
         agent: AgentConfig,
+        collect_topics: Sequence[Topic],
         connection: sqlite3.Connection,
         run_id: int | None,
         run_log: RunLog,
@@ -176,6 +178,7 @@ class ClaudeKeywordAgent:
         runner: Runner = run_subprocess,
     ) -> None:
         self._agent = agent
+        self._collect_topics = tuple(collect_topics)
         self._raw_dir = run_log.run_dir / "raw" / "agent"
         self._caller = step_caller(
             agent,
@@ -202,12 +205,13 @@ class ClaudeKeywordAgent:
         return output
 
     def review_criteria_hash(self) -> str:
-        return review_criteria_hash(self._agent.system_prompt_file)
+        return review_criteria_hash(self._agent.system_prompt_file, self._collect_topics)
 
     def review_keywords(self, items: Sequence[ReviewItem], *, today: date) -> tuple[KeywordReview, str]:
         prompt = render_prompt(
             REVIEW_PROMPT,
             today=today.isoformat(),
+            topics=" · ".join(self._collect_topics),
             candidates_json=_json([asdict(item) for item in items]),
             reasons="\n".join(
                 ["| 코드 | 뜻 |", "| --- | --- |", *(f"| `{code}` | {text} |" for code, text in REJECT_REASONS.items())]

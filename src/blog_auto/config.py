@@ -29,7 +29,7 @@ DEFAULT_LOCAL_FILE = DEFAULT_CONFIG_FILE.with_name(LOCAL_CONFIG_NAME)
 LOCAL_KEYS: dict[str, frozenset[str]] = {"blog": frozenset({"blog_id", "name"}), "agent": frozenset({"accounts"})}
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
-Topic = Literal["policy", "economy", "finance", "realestate"]
+Topic = Literal["policy", "economy", "finance", "realestate", "holiday", "festival", "release", "seasonal"]
 ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 PALETTE_COLORS_MIN = 5
 BODY_BACKGROUND = "#FFFFFF"

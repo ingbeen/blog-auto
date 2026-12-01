@@ -3,6 +3,7 @@ import tomllib
 from collections.abc import Callable
 from datetime import time
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
@@ -13,6 +14,7 @@ from blog_auto.config import (
     REPO_ROOT,
     ConfigError,
     Settings,
+    Topic,
     as_topic,
     load_settings,
 )
@@ -34,7 +36,7 @@ def test_tracked_config_loads_with_a_local_file(tmp_path: Path) -> None:
 
     settings = load_settings(config_file, tmp_path / ".env")
 
-    assert set(settings.blog.categories) == {"policy", "economy", "finance", "realestate"}
+    assert set(settings.blog.categories) == set(get_args(Topic))
 
 
 def _load_tracked_config(tmp_path: Path) -> Settings:
@@ -53,6 +55,13 @@ def test_tracked_config_keeps_official_sources_on_policy_and_realestate(tmp_path
     settings = _load_tracked_config(tmp_path)
 
     assert {topic for topic, fmt in settings.formats.items() if fmt.official_source} >= {"policy", "realestate"}
+
+
+def test_tracked_config_skips_official_sources_only_for_release_among_season_formats(tmp_path: Path) -> None:
+    settings = _load_tracked_config(tmp_path)
+
+    season = {"holiday", "festival", "release", "seasonal"}
+    assert {topic for topic in season if not settings.formats[as_topic(topic)].official_source} == {"release"}
 
 
 def test_every_format_needs_a_format_table(write_config: WriteConfig, tmp_path: Path) -> None:

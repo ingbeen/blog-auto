@@ -491,6 +491,59 @@ def test_ai_topic_change_is_saved(config: CollectorConfig, connection: sqlite3.C
     assert _stored(connection)["적금계산기"]["TOPIC"] == "FINANCE"
 
 
+@pytest.mark.parametrize("outside", ["festival", "finance"])
+def test_topic_change_outside_the_collect_topics_is_excluded_and_not_measured(
+    outside: Topic, config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    datalab = FakeDatalab()
+
+    _run(
+        config,
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("크리스마스마켓", 3000), _stat("A", 1000)]}),
+        datalab=datalab,
+        agent=FakeAgent(topic_changes={"크리스마스마켓": outside}),
+    )
+
+    moved = _stored(connection)["크리스마스마켓"]
+    assert datalab.batches == [["A"]]
+    assert (moved["TOPIC"], moved["STATUS"], moved["STATUS_REASON"]) == (
+        "POLICY",
+        "EXCLUDED",
+        f"수집 밖 형식: {outside}",
+    )
+
+
+def test_topic_change_outside_the_collect_topics_counts_as_excluded_in_the_summary(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    summary = _run(
+        config,
+        connection,
+        searchad=FakeSearchAd({"시드": [_stat("크리스마스마켓", 3000), _stat("A", 1000)]}),
+        agent=FakeAgent(topic_changes={"크리스마스마켓": "festival"}),
+    )
+
+    assert (summary.topics["policy"].candidates, summary.topics["policy"].excluded) == (1, 1)
+    assert (summary.review.kept, summary.review.topic_changed) == (2, 0)
+
+
+def test_cached_verdict_outside_the_collect_topics_is_excluded_without_asking_again(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    record_reviews(
+        connection,
+        None,
+        [KeywordReviewRecord("A", "festival", "KEEP", None, None, "old", "2026-11-17T00:10:00+09:00", CRITERIA_HASH)],
+    )
+    agent = FakeAgent()
+
+    _run(config, connection, searchad=FakeSearchAd({"시드": [_stat("A", 2000), _stat("B", 1000)]}), agent=agent)
+
+    assert agent.reviewed == [["B"]]
+    assert _stored(connection)["A"]["STATUS_REASON"] == "수집 밖 형식: festival"
+
+
 def test_review_failure_falls_back_to_exclude_keywords(config: CollectorConfig, connection: sqlite3.Connection) -> None:
     summary = _run(
         config,

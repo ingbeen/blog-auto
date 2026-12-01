@@ -53,6 +53,7 @@ def claude_agent_factory(settings: Settings) -> AgentFactory:
     def build(connection: sqlite3.Connection, run_id: int, run_log: RunLog) -> KeywordAgent:
         return ClaudeKeywordAgent(
             agent=settings.agent,
+            collect_topics=settings.collector.topics,
             connection=connection,
             run_id=run_id,
             run_log=run_log,

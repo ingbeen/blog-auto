@@ -16,12 +16,20 @@ policy = "재테크 · 정책"
 economy = "재테크 · 정책"
 finance = "재테크 · 정책"
 realestate = "재테크 · 정책"
+holiday = "시즌 · 일정"
+festival = "시즌 · 일정"
+release = "시즌 · 일정"
+seasonal = "시즌 · 일정"
 
 [blog.category_numbers]                         # 형식마다 글쓰기 주소의 카테고리 번호 — 블로그 카테고리 링크의 categoryNo
 policy = 8
 economy = 8
 finance = 8
 realestate = 8
+holiday = 13
+festival = 13
+release = 13
+seasonal = 13
 
 [formats.policy]                                # 형식마다 검사 · 선정이 쓰는 속성
 name = "정책"                                   # 검사 사유에 쓰는 형식 이름
@@ -46,6 +54,30 @@ name = "부동산"
 description = "부동산 · 주거 제도 — 집 · 땅의 세금 · 대출 · 청약 · 주거 지원 · 공급 대책, 대상 · 금액 · 일정이 핵심 (고지문 필수)"
 official_source = true
 disclaimer = true
+
+[formats.holiday]
+name = "공휴일 · 기념일"
+description = "공휴일 · 기념일 · 절기 — 날짜 · 요일 · 연휴와 미리 챙길 것이 핵심"
+official_source = true
+disclaimer = false
+
+[formats.festival]
+name = "축제 · 전시 · 공연"
+description = "축제 · 전시 · 공연 · 행사 — 기간 · 장소 · 요금 · 가는 법이 핵심"
+official_source = true
+disclaimer = false
+
+[formats.release]
+name = "개봉 · 방송 일정"
+description = "이슈 작품 · 큰 스포츠 대회 — 공개 · 개봉 · 중계 일정과 보는 곳이 핵심 (줄거리 · 평가 없음)"
+official_source = false
+disclaimer = false
+
+[formats.seasonal]
+name = "제철 · 나들이"
+description = "제철 음식 · 나들이 · 여행지 — 시기 · 고르는 법 · 운영 시간 · 요금이 핵심 (효능 없음)"
+official_source = true
+disclaimer = false
 
 [run]
 daily_posts = 0                                 # 하루 편수. 0 이면 예약 실행이 시작을 거부한다

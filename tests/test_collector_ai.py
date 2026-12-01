@@ -29,7 +29,8 @@ from blog_auto.collector.ai import (
     apply_review,
     review_criteria_hash,
 )
-from blog_auto.config import load_settings
+from blog_auto.collector.command import claude_agent_factory
+from blog_auto.config import Settings, Topic, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.runlog import RunLog
 
@@ -103,17 +104,18 @@ def test_reject_reason_table_matches_schema() -> None:
 
 
 SYSTEM_PROMPT = prompts.PROMPTS_DIR / "system.md"
+COLLECT_TOPICS: tuple[Topic, ...] = ("policy", "finance")
 
 
 def test_review_criteria_hash_changes_when_the_topic_policy_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = review_criteria_hash(SYSTEM_PROMPT)
+    before = review_criteria_hash(SYSTEM_PROMPT, COLLECT_TOPICS)
     policy = tmp_path / "topic_policy.md"
     policy.write_text(prompts.TOPIC_POLICY_FILE.read_text(encoding="utf-8") + "\n- 새 경계\n", encoding="utf-8")
     monkeypatch.setattr(prompts, "TOPIC_POLICY_FILE", policy)
 
-    after = review_criteria_hash(SYSTEM_PROMPT)
+    after = review_criteria_hash(SYSTEM_PROMPT, COLLECT_TOPICS)
 
     assert after != before
 
@@ -121,12 +123,12 @@ def test_review_criteria_hash_changes_when_the_topic_policy_changes(
 def test_review_criteria_hash_changes_when_the_review_prompt_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = review_criteria_hash(SYSTEM_PROMPT)
+    before = review_criteria_hash(SYSTEM_PROMPT, COLLECT_TOPICS)
     source = (prompts.PROMPTS_DIR / REVIEW_PROMPT).read_text(encoding="utf-8")
     (tmp_path / REVIEW_PROMPT).write_text(source + "\n- 새 지시\n", encoding="utf-8")
     monkeypatch.setattr(prompts, "PROMPTS_DIR", tmp_path)
 
-    after = review_criteria_hash(SYSTEM_PROMPT)
+    after = review_criteria_hash(SYSTEM_PROMPT, COLLECT_TOPICS)
 
     assert after != before
 
@@ -135,7 +137,19 @@ def test_review_criteria_hash_changes_when_the_system_prompt_changes(tmp_path: P
     changed = tmp_path / "system.md"
     changed.write_text(SYSTEM_PROMPT.read_text(encoding="utf-8") + "\n11. 새 규칙\n", encoding="utf-8")
 
-    assert review_criteria_hash(changed) != review_criteria_hash(SYSTEM_PROMPT)
+    assert review_criteria_hash(changed, COLLECT_TOPICS) != review_criteria_hash(SYSTEM_PROMPT, COLLECT_TOPICS)
+
+
+def test_review_criteria_hash_changes_when_the_collect_topics_change() -> None:
+    assert review_criteria_hash(SYSTEM_PROMPT, (*COLLECT_TOPICS, "festival")) != review_criteria_hash(
+        SYSTEM_PROMPT, COLLECT_TOPICS
+    )
+
+
+def test_review_criteria_hash_ignores_the_order_of_collect_topics() -> None:
+    assert review_criteria_hash(SYSTEM_PROMPT, ("finance", "policy")) == review_criteria_hash(
+        SYSTEM_PROMPT, ("policy", "finance")
+    )
 
 
 @pytest.mark.parametrize(
@@ -144,7 +158,13 @@ def test_review_criteria_hash_changes_when_the_system_prompt_changes(tmp_path: P
         ("news_keywords.md", {"today": "2026-11-18", "per_topic": 20, "topics_json": "[]", "topic_policy": "정책"}),
         (
             "keyword_review.md",
-            {"today": "2026-11-18", "candidates_json": "[]", "reasons": "| 코드 | 뜻 |", "topic_policy": "정책"},
+            {
+                "today": "2026-11-18",
+                "topics": "policy · finance",
+                "candidates_json": "[]",
+                "reasons": "| 코드 | 뜻 |",
+                "topic_policy": "정책",
+            },
         ),
     ],
 )
@@ -166,12 +186,10 @@ def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     opened.close()
 
 
-def _agent(
-    write_config: WriteConfig, tmp_path: Path, connection: sqlite3.Connection, stdout: str
-) -> ClaudeKeywordAgent:
+def _settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
     token_file = tmp_path / "token"
     token_file.write_text("sk-ant-oat01-test-token-value\n", encoding="utf-8")
-    settings = load_settings(
+    return load_settings(
         write_config(
             {
                 'token_file = "~/.blog-auto/keys/claude-oauth-token"': f'token_file = "{token_file}"',
@@ -181,14 +199,29 @@ def _agent(
         tmp_path / ".env",
     )
 
+
+def _agent(
+    write_config: WriteConfig,
+    tmp_path: Path,
+    connection: sqlite3.Connection,
+    stdout: str,
+    *,
+    collect_topics: Sequence[Topic] | None = None,
+    prompts: list[str] | None = None,
+) -> ClaudeKeywordAgent:
+    settings = _settings(write_config, tmp_path)
+
     def runner(
         args: Sequence[str], *, env: Mapping[str, str], stdin: str, cwd: Path, timeout_seconds: int
     ) -> RunOutput:
+        if prompts is not None:
+            prompts.append(stdin)
         return RunOutput(returncode=0, stdout=stdout, stderr="")
 
     run_log = RunLog(tmp_path / "runs", "20261118-0010-test", known_secrets=(), now=lambda: NOW)
     return ClaudeKeywordAgent(
         agent=settings.agent,
+        collect_topics=settings.collector.topics if collect_topics is None else collect_topics,
         connection=connection,
         run_id=None,
         run_log=run_log,
@@ -197,6 +230,60 @@ def _agent(
         now=lambda: NOW,
         runner=runner,
     )
+
+
+def _keep_first_envelope() -> str:
+    return json.dumps(
+        {
+            "type": "result",
+            "is_error": False,
+            "structured_output": {"keep": ["k0"], "reject": [], "topic_changes": []},
+            "total_cost_usd": 0.01,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+            "modelUsage": {"claude-sonnet-5-5": {"inputTokens": 10, "outputTokens": 1}},
+        }
+    )
+
+
+def test_review_prompt_allows_topic_changes_only_into_the_collect_topics(
+    write_config: WriteConfig, tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    prompts: list[str] = []
+    agent = _agent(
+        write_config,
+        tmp_path,
+        connection,
+        _keep_first_envelope(),
+        collect_topics=("policy", "finance"),
+        prompts=prompts,
+    )
+
+    agent.review_keywords(ITEMS[:1], today=date(2026, 11, 18))
+
+    assert "수집 주제(policy · finance) 중에서만" in prompts[0]
+
+
+def test_agent_criteria_hash_follows_its_collect_topics(
+    write_config: WriteConfig, tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    (tmp_path / "narrow").mkdir()
+    (tmp_path / "wide").mkdir()
+    narrow = _agent(write_config, tmp_path / "narrow", connection, "", collect_topics=("policy",))
+    wide = _agent(write_config, tmp_path / "wide", connection, "", collect_topics=("policy", "festival"))
+
+    assert narrow.review_criteria_hash() != wide.review_criteria_hash()
+
+
+def test_collect_agent_factory_hands_the_collect_topics_to_the_agent(
+    write_config: WriteConfig, tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    settings = _settings(write_config, tmp_path)
+    run_log = RunLog(tmp_path / "runs", "20261118-0010-test", known_secrets=(), now=lambda: NOW)
+
+    agent = claude_agent_factory(settings)(connection, 1, run_log)
+
+    expected = review_criteria_hash(settings.agent.system_prompt_file, settings.collector.topics)
+    assert agent is not None and agent.review_criteria_hash() == expected
 
 
 def test_review_call_is_recorded_with_usage(
