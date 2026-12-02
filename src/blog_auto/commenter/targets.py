@@ -1,12 +1,15 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 from urllib.parse import parse_qs, urlparse
 
 from blog_auto.fileio import write_text_atomic
 from blog_auto.style.extract import BLOG_ID, LOG_NO, POST_HOSTS, POST_VIEW_PATHS, parse_post_url
 
 COMMENT_LINE = "#"
+BLOG_URL = "https://blog.naver.com/{blog_id}"
+Source = Literal["LIST", "REPLY"]
 
 
 @dataclass(frozen=True)
@@ -14,6 +17,11 @@ class Target:
     line: str
     blog_id: str
     log_no: str | None
+    source: Source = "LIST"
+
+
+def reply_target(blog_id: str) -> Target:
+    return Target(line=BLOG_URL.format(blog_id=blog_id), blog_id=blog_id, log_no=None, source="REPLY")
 
 
 @dataclass

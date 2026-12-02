@@ -259,6 +259,9 @@ _V12_STATEMENTS = (
 )
 
 
+_V13_STATEMENTS = ("ALTER TABLE comments ADD COLUMN SOURCE TEXT NOT NULL DEFAULT 'LIST'",)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -272,6 +275,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V10_STATEMENTS,
     _V11_STATEMENTS,
     _V12_STATEMENTS,
+    _V13_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

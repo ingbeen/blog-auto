@@ -197,6 +197,32 @@ def test_v7_db_gains_the_comments_table_keeping_saves(tmp_path: Path) -> None:
     assert [tuple(row) for row in saved] == [("제목", "SAVED")]
 
 
+def test_v12_db_marks_the_existing_comments_as_list_comments(tmp_path: Path) -> None:
+    path = tmp_path / "blog.db"
+    old = sqlite3.connect(path, autocommit=True)
+    for statements in MIGRATIONS[:12]:
+        apply_migration(old, statements)
+    old.execute("PRAGMA user_version = 12")
+    old.execute(
+        "INSERT INTO runs (RUN_KEY, COMMAND, TRIGGER_TYPE, STARTED_AT) VALUES"
+        " ('20261130-0030-aaaa', 'RUN', 'SCHEDULE', '2026-11-30T00:30:00+09:00')"
+    )
+    old.execute(
+        "INSERT INTO comments (RUN_ID, TARGET_LINE, BLOG_ID, LOG_NO, STARTED_AT, CLICKED_AT, RESULT) VALUES"
+        " (1, 'https://blog.naver.com/a_blog', 'a_blog', '7', '2026-11-30T00:40:00+09:00',"
+        " '2026-11-30T00:41:00+09:00', 'COMMENTED')"
+    )
+    old.close()
+
+    opened = connect(path)
+    version = schema_version(opened)
+    row = opened.execute("SELECT BLOG_ID, RESULT, SOURCE FROM comments").fetchone()
+    opened.close()
+
+    assert version == SCHEMA_VERSION
+    assert tuple(row) == ("a_blog", "COMMENTED", "LIST")
+
+
 def test_reopening_keeps_data_and_version(tmp_path: Path) -> None:
     path = tmp_path / "blog.db"
     first = connect(path)

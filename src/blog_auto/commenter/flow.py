@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal, Protocol
@@ -19,7 +19,7 @@ from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import ChromeError
 from blog_auto.clock import iso, now_kst
 from blog_auto.commenter.drafting import PostText, body_chars, draft_comment, load_comment_rules
-from blog_auto.commenter.targets import Target, drop_blog, drop_line, read_targets
+from blog_auto.commenter.targets import Source, Target, drop_blog, drop_line, read_targets, reply_target
 from blog_auto.config import CommentConfig, Settings
 from blog_auto.db import comments as comment_db
 from blog_auto.gates.banned import Rule
@@ -59,6 +59,7 @@ SAME_SKIPS_MAX = 3
 PAGE_PASSED: frozenset[Result] = frozenset({"COMMENTED", "DECLINED"})
 DB_SKIPS: frozenset[SkipKind] = frozenset({"clicked_before"})
 READ_JITTER = 0.2
+LOOKUP_PAUSE_SECONDS = (1.5, 3.5)
 AI_STOP_KINDS = frozenset({FailureKind.LIMIT, FailureKind.AUTH})
 AI_SKIPS: dict[CommentSkipReason, tuple[SkipKind, str]] = {
     "heavy": ("ai_heavy", "무거운 글"),
@@ -94,7 +95,15 @@ class Posted:
     notes: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class Commenter:
+    blog_id: str
+    commented_at: datetime
+
+
 class CommentDriver(Protocol):
+    def recent_commenters(self, blog_id: str, since: datetime) -> list[Commenter]: ...
+
     def latest_log_no(self, blog_id: str) -> str | None: ...
 
     def open_post(self, blog_id: str, log_no: str, *, shots_dir: Path) -> PostView: ...
@@ -131,6 +140,14 @@ class CommentOutcome:
     clicked: bool = False
     posted: bool = False
     skip_kind: SkipKind | None = None
+    source: Source = "LIST"
+
+
+@dataclass
+class ReplyVisits:
+    days: int
+    commenters: int | None = None
+    error: str | None = None
 
 
 @dataclass
@@ -142,12 +159,29 @@ class CommentReport:
     stop_kind: FailureKind | None = None
     remaining: int | None = None
     daily_cap: bool = False
+    reply: ReplyVisits | None = None
 
 
 class _Skip(Exception):
     def __init__(self, kind: SkipKind, message: str) -> None:
         super().__init__(message)
         self.kind: SkipKind = kind
+
+
+@dataclass
+class _Pacing:
+    config: CommentConfig
+    rng: random.Random
+    sleep: Callable[[float], None]
+    opened: int = 0
+
+    def before_lookup(self) -> None:
+        self.sleep(self.rng.uniform(*LOOKUP_PAUSE_SECONDS))
+
+    def before_open(self) -> None:
+        if self.opened:
+            self.sleep(self.rng.uniform(self.config.gap_seconds_min, self.config.gap_seconds_max))
+        self.opened += 1
 
 
 @dataclass
@@ -162,6 +196,7 @@ class _Run:
     confirm: Confirm | None
     now: Callable[[], datetime]
     rng: random.Random
+    pacing: _Pacing
     drafted: list[str] = field(default_factory=list)
 
 
@@ -188,15 +223,16 @@ def run_comments(
         return report
     report = CommentReport(list_missing=not listed.exists, invalid=listed.invalid)
     run_log.event("comment", "list", targets=len(listed.targets), invalid=len(listed.invalid))
+    has_work = bool(listed.targets) or config.reply_visit_days > 0
     rules: tuple[Rule, ...] = ()
-    if listed.targets and config.daily_limit == 0:
+    if has_work and config.daily_limit == 0:
         report.stopped = "설정 [comment] daily_limit 가 0 이라 댓글을 달지 않았습니다"
-    elif listed.targets:
+    elif has_work:
         try:
             rules = load_comment_rules()
         except ValueError as exc:
             report.stopped, report.stop_kind = str(exc), FailureKind.OTHER
-    if listed.targets and report.stopped is None:
+    if has_work and report.stopped is None:
         _visit_all(
             settings,
             connection,
@@ -241,37 +277,33 @@ def _visit_all(
 ) -> None:
     config = settings.comment
     done_blogs: set[str] = set()
-    visits = failures = 0
+    failures = 0
     skips: Counter[SkipKind] = Counter()
-    remaining = max(config.daily_limit - _clicks_today(connection, now), 0)
-    if run_limit is not None:
-        remaining = min(remaining, run_limit)
-    max_visits = visit_cap(config, remaining)
+    left_today = max(config.daily_limit - _clicks_today(connection, now), 0)
+    if left_today == 0:
+        _stop_at_daily_cap(report, config)
+        run_log.event("comment", "stopped", kind=report.stop_kind, reason=report.stopped)
+        return
+    max_visits = visit_cap(config, left_today if run_limit is None else min(left_today, run_limit))
+    pacing = _Pacing(config, rng, sleep)
     try:
         with driver_factory(settings) as driver:
-            run = _Run(settings, connection, run_id, run_log, caller, driver, rules, confirm, now, rng)
-            for target in targets:
+            run = _Run(settings, connection, run_id, run_log, caller, driver, rules, confirm, now, rng, pacing)
+            for index, target in enumerate([*_reply_targets(run, report), *targets], start=1):
                 if target.blog_id in done_blogs:
                     continue
                 if _clicks_today(connection, now) >= config.daily_limit:
-                    report.stopped = (
-                        f"오늘 댓글 상한({config.daily_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
-                    )
-                    report.stop_kind = FailureKind.LIMIT
-                    report.daily_cap = True
+                    _stop_at_daily_cap(report, config)
                     break
                 if run_limit is not None and sum(outcome.clicked for outcome in report.outcomes) >= run_limit:
                     report.stopped = f"이 실행의 댓글 수({run_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
                     break
-                if visits >= max_visits:
+                if pacing.opened >= max_visits:
                     report.stopped = (
                         f"한 실행에서 여는 글 상한({max_visits}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
                     )
                     break
-                if visits:
-                    sleep(rng.uniform(config.gap_seconds_min, config.gap_seconds_max))
-                visits += 1
-                outcome = _one(run, target, visits)
+                outcome = _one(run, target, index)
                 report.outcomes.append(outcome)
                 try:
                     _drop_after(config, target, outcome, done_blogs)
@@ -279,13 +311,14 @@ def _visit_all(
                     report.stopped = f"댓글 대상 목록을 고치지 못해 멈췄습니다 — {exc}"
                     report.stop_kind = FailureKind.OTHER
                     break
+                counted = _counted_skip(target, outcome)
                 if outcome.result in PAGE_PASSED:
                     failures = 0
                     skips.clear()
                 elif outcome.result == "FAILED":
                     failures += 1
-                elif outcome.skip_kind is not None and outcome.skip_kind not in DB_SKIPS:
-                    skips[outcome.skip_kind] += 1
+                elif counted is not None:
+                    skips[counted] += 1
                 if failures >= FAILURES_WITHOUT_PASS_MAX:
                     report.stopped = (
                         f"등록 없이 모르는 오류가 {failures}번 나 멈췄습니다"
@@ -293,9 +326,9 @@ def _visit_all(
                     )
                     report.stop_kind = FailureKind.OTHER
                     break
-                if outcome.skip_kind is not None and skips[outcome.skip_kind] >= SAME_SKIPS_MAX:
+                if counted is not None and skips[counted] >= SAME_SKIPS_MAX:
                     report.stopped = (
-                        f"등록 없이 같은 사유({SKIP_LABELS[outcome.skip_kind]})로 {SAME_SKIPS_MAX}번"
+                        f"등록 없이 같은 사유({SKIP_LABELS[counted]})로 {SAME_SKIPS_MAX}번"
                         " 건너뛰어 멈췄습니다 — 화면이 바뀌었을 수 있어 남은 줄은 그대로 둡니다"
                     )
                     report.stop_kind = FailureKind.OTHER
@@ -317,8 +350,36 @@ def visit_cap(config: CommentConfig, remaining: int) -> int:
     return remaining + max(config.visits_extra_min, margin)
 
 
+def _stop_at_daily_cap(report: CommentReport, config: CommentConfig) -> None:
+    report.stopped = f"오늘 댓글 상한({config.daily_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
+    report.stop_kind = FailureKind.LIMIT
+    report.daily_cap = True
+
+
+def _reply_targets(run: _Run, report: CommentReport) -> list[Target]:
+    days = run.settings.comment.reply_visit_days
+    if days == 0:
+        return []
+    try:
+        commenters = run.driver.recent_commenters(run.settings.blog.blog_id, run.now() - timedelta(days=days))
+    except (RuntimeError, PlaywrightError) as exc:
+        error = f"관리 화면의 댓글 목록을 읽지 못해 답방을 건너뛰었습니다 — {exc}"
+        report.reply = ReplyVisits(days=days, error=error)
+        run.run_log.event("comment", "reply_failed", reason=error)
+        return []
+    report.reply = ReplyVisits(days=days, commenters=len(commenters))
+    run.run_log.event("comment", "replies", days=days, commenters=len(commenters))
+    return [reply_target(commenter.blog_id) for commenter in commenters]
+
+
+def _counted_skip(target: Target, outcome: CommentOutcome) -> SkipKind | None:
+    if target.source == "REPLY" or outcome.skip_kind in DB_SKIPS:
+        return None
+    return outcome.skip_kind
+
+
 def _drop_after(config: CommentConfig, target: Target, outcome: CommentOutcome, done_blogs: set[str]) -> None:
-    if outcome.clicked or outcome.result == "COMMENTED":
+    if outcome.clicked or outcome.result == "COMMENTED" or target.source == "REPLY":
         done_blogs.add(target.blog_id)
     elif outcome.result in ("SKIPPED", "FAILED"):
         drop_line(config.targets_file, target.line)
@@ -330,12 +391,15 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
     title: str | None = None
     text: str | None = None
     try:
-        log_no = log_no or run.driver.latest_log_no(target.blog_id)
+        if log_no is None:
+            run.pacing.before_lookup()
+            log_no = run.driver.latest_log_no(target.blog_id)
         if log_no is None:
             raise _Skip("no_latest", "블로그의 최신 글을 찾지 못했습니다 — 블로그 ID 를 확인하세요")
         if comment_db.clicked_before(run.connection, target.blog_id, log_no):
             raise _Skip("clicked_before", "이미 댓글을 단 글입니다 (댓글 기록)")
         shots_dir = run.run_log.run_dir / COMMENT_DIR_NAME / f"{index:02d}-{target.blog_id}-{log_no}"
+        run.pacing.before_open()
         view = run.driver.open_post(target.blog_id, log_no, shots_dir=shots_dir)
         title = view.title
         record.set_post(log_no, title)
@@ -461,6 +525,7 @@ def _outcome(
         liked=liked,
         notes=notes,
         skip_kind=skip_kind,
+        source=target.source,
     )
 
 
@@ -477,8 +542,16 @@ class _Record:
             blog_id=target.blog_id,
             log_no=target.log_no,
             started_at=iso(run.now()),
+            source=target.source,
         )
-        run.run_log.event("comment", "target_start", comment_id=self._id, blog_id=target.blog_id, log_no=target.log_no)
+        run.run_log.event(
+            "comment",
+            "target_start",
+            comment_id=self._id,
+            blog_id=target.blog_id,
+            log_no=target.log_no,
+            source=target.source,
+        )
 
     def set_post(self, log_no: str, title: str | None) -> None:
         comment_db.set_post(self._run.connection, self._id, log_no=log_no, title=title)

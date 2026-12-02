@@ -354,6 +354,7 @@ allowed_click_texts = ["임시저장"]
 # ---------------------------------------------------------------- 댓글 · 공감
 [comment]
 targets_file = "data/comment_targets.txt"      # 댓글 대상 목록 — 한 줄에 주소 하나. 시도한 줄은 프로그램이 지운다
+reply_visit_days = 7                            # 답방 — 최근 이 일수 안에 내 글에 댓글을 단 사람까지 (일). 0 이면 답방 안 함
 daily_limit = 10                                # 하루 등록 상한 (KST 날짜, 「등록」을 누른 수). 0 이면 댓글을 달지 않는다
 visits_extra_min = 10                           # 한 실행에서 여는 글 수 = 오늘 남은 등록 수(--comment-count 가 더 작으면 그 수) + 여유. 여유는 이 값과 남은 수 × visits_extra_ratio(올림) 중 큰 것
 visits_extra_ratio = 0.4                        # 비율 (0.4 = 40%)

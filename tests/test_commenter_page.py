@@ -1,14 +1,22 @@
 import random
 from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
 
+from blog_auto.agent.failures import FailureKind
+from blog_auto.clock import KST
+from blog_auto.commenter.flow import Commenter, CommentStop
 from blog_auto.commenter.page import (
     COMMENT_INPUT,
+    AdminRow,
     ChromeCommentDriver,
+    admin_row,
     comment_count,
+    commenters_from_rows,
     post_text,
     read_comment_count,
     require_write_box_ready,
@@ -16,6 +24,9 @@ from blog_auto.commenter.page import (
 from blog_auto.config import load_settings
 
 WriteConfig = Callable[[dict[str, str]], Path]
+SINCE = datetime(2026, 11, 25, 11, 30, tzinfo=KST)
+OWNER = "me_blog"
+ADMIN_PATTERN = "https://admin.blog.naver.com/**"
 BOX_ID = "naverComment_201_100000000010"
 RSS_PATTERN = "https://rss.blog.naver.com/**"
 SUBMIT_TAG = '<button class="u_cbox_btn_upload" data-action="write#request"'
@@ -232,3 +243,158 @@ def test_rss_not_found_means_the_blog_has_no_latest_post(
     driver = rss_driver(404, "<html><body>Not Found</body></html>")
 
     assert driver.latest_log_no("a_blog") is None
+
+
+def _row(writer: str, at: datetime, *, kind: str = "201") -> AdminRow:
+    return AdminRow(kind=kind, writer=writer, at=at)
+
+
+def _at(day: int, hour: int = 12, minute: int = 0) -> datetime:
+    return datetime(2026, 11, day, hour, minute, tzinfo=KST)
+
+
+def test_commenters_are_other_people_on_posts_newest_first_once_each() -> None:
+    rows = [
+        _row("a_blog", _at(30, 14)),
+        _row(OWNER, _at(30, 13)),
+        _row("b_blog", _at(29), kind="202"),
+        _row("c_blog", _at(28)),
+        _row("a_blog", _at(27)),
+    ]
+
+    commenters = commenters_from_rows(rows, owner=OWNER, since=SINCE)
+
+    assert commenters == [Commenter("a_blog", _at(30, 14)), Commenter("c_blog", _at(28))]
+
+
+def test_comment_exactly_at_the_start_of_the_period_counts_and_an_older_one_ends_the_list() -> None:
+    rows = [_row("a_blog", SINCE), _row("b_blog", SINCE - timedelta(minutes=1)), _row("c_blog", _at(1))]
+
+    commenters = commenters_from_rows(rows, owner=OWNER, since=SINCE)
+
+    assert [commenter.blog_id for commenter in commenters] == ["a_blog"]
+
+
+def test_no_comment_rows_means_no_commenters() -> None:
+    assert commenters_from_rows([], owner=OWNER, since=SINCE) == []
+
+
+def test_rows_not_newest_first_are_refused_as_a_changed_screen() -> None:
+    rows = [_row("a_blog", _at(28)), _row("b_blog", _at(30)), _row("c_blog", _at(1))]
+
+    with pytest.raises(RuntimeError, match="최신순"):
+        commenters_from_rows(rows, owner=OWNER, since=SINCE)
+
+
+def test_writer_that_cannot_be_a_blog_id_within_the_period_is_refused() -> None:
+    with pytest.raises(RuntimeError, match="작성자"):
+        commenters_from_rows([_row("", _at(30))], owner=OWNER, since=SINCE)
+
+
+def test_admin_row_reads_kind_writer_and_minute_from_the_checkbox_and_the_last_line() -> None:
+    raw = {"key": "73_201_100000000010|a_blog|912", "time": "\n  2026.12.01. 14:50\n"}
+
+    assert admin_row(raw) == AdminRow(kind="201", writer="a_blog", at=datetime(2026, 12, 1, 14, 50, tzinfo=KST))
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"key": None, "time": "2026.12.01. 14:50"},
+        {"key": "a_blog|912", "time": "2026.12.01. 14:50"},
+        {"key": "73_201_100000000010|a_blog|912", "time": None},
+        {"key": "73_201_100000000010|a_blog|912", "time": "어제"},
+    ],
+    ids=["no_checkbox", "key_shape_changed", "no_time_line", "time_shape_changed"],
+)
+def test_admin_row_that_cannot_be_read_is_refused_as_a_changed_screen(raw: dict[str, str | None]) -> None:
+    with pytest.raises(RuntimeError, match="화면이 바뀌었을 수"):
+        admin_row(raw)
+
+
+def _admin_html(rows: list[tuple[str, str, str]], *, next_page: int | None = None) -> str:
+    cells = "".join(
+        f'<tr><td><input type="checkbox" name="commentKey" value="73_{kind}_100000000010|{writer}|9"></td>'
+        f'<td><p class="desc1"><span>본문 2026.01.01. 00:00 같은 글자</span></p>'
+        f'<p class="desc1"><span>{when.split()[0]}</span> <span>{when.split()[1]}</span></p></td></tr>'
+        for writer, kind, when in rows
+    )
+    pager = (
+        ""
+        if next_page is None
+        else f'<div class="paginate"><strong>{next_page - 1}</strong>'
+        f'<a href="/AdminNaverCommentManageView.naver?blogId={OWNER}&amp;paging.currentPage={next_page}">'
+        f"{next_page}</a></div>"
+    )
+    return f'<table><tbody id="tableListById">{cells}</tbody></table>{pager}'
+
+
+@pytest.fixture
+def admin_driver(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path
+) -> Callable[[dict[int, str]], tuple[ChromeCommentDriver, list[int]]]:
+    def make(pages: dict[int, str]) -> tuple[ChromeCommentDriver, list[int]]:
+        asked: list[int] = []
+
+        def answer(route: Route) -> None:
+            number = int(parse_qs(urlparse(route.request.url).query)["paging.currentPage"][0])
+            asked.append(number)
+            route.fulfill(status=200, body=pages[number], content_type="text/html; charset=utf-8")
+
+        context.route(ADMIN_PATTERN, answer)
+        settings = load_settings(write_config({}), tmp_path / ".env")
+        return ChromeCommentDriver(context, settings, random.Random(7)), asked
+
+    return make
+
+
+def test_admin_pages_are_read_in_turn_until_a_comment_older_than_the_period(
+    admin_driver: Callable[[dict[int, str]], tuple[ChromeCommentDriver, list[int]]],
+) -> None:
+    pages = {
+        1: _admin_html([("a_blog", "201", "2026.11.30. 14:50"), ("b_blog", "201", "2026.11.29. 09:00")], next_page=2),
+        2: _admin_html([("c_blog", "201", "2026.11.26. 23:02"), ("d_blog", "201", "2024.08.02. 18:53")], next_page=3),
+        3: _admin_html([("e_blog", "201", "2015.01.16. 01:15")]),
+    }
+    driver, asked = admin_driver(pages)
+
+    commenters = driver.recent_commenters(OWNER, SINCE)
+
+    assert [commenter.blog_id for commenter in commenters] == ["a_blog", "b_blog", "c_blog"]
+    assert asked == [1, 2]
+
+
+def test_admin_reading_ends_on_the_last_page_even_when_every_comment_is_recent(
+    admin_driver: Callable[[dict[int, str]], tuple[ChromeCommentDriver, list[int]]],
+) -> None:
+    driver, asked = admin_driver({1: _admin_html([("a_blog", "201", "2026.11.30. 14:50")])})
+
+    commenters = driver.recent_commenters(OWNER, SINCE)
+
+    assert [commenter.blog_id for commenter in commenters] == ["a_blog"]
+    assert asked == [1]
+
+
+def test_admin_page_without_the_comment_table_is_refused_as_a_changed_screen(
+    admin_driver: Callable[[dict[int, str]], tuple[ChromeCommentDriver, list[int]]],
+) -> None:
+    driver, _ = admin_driver({1: "<html><body>점검 중입니다</body></html>"})
+
+    with pytest.raises(RuntimeError, match="댓글 표"):
+        driver.recent_commenters(OWNER, SINCE)
+
+
+def test_admin_page_that_lands_outside_the_admin_host_stops_everything_as_auth(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    context.route(
+        ADMIN_PATTERN,
+        lambda route: route.fulfill(status=302, headers={"Location": "https://nid.naver.com/nidlogin.login"}),
+    )
+    context.route("https://nid.naver.com/**", lambda route: route.fulfill(status=200, body="<html>로그인</html>"))
+    driver = ChromeCommentDriver(context, load_settings(write_config({}), tmp_path / ".env"), random.Random(7))
+
+    with pytest.raises(CommentStop) as raised:
+        driver.recent_commenters(OWNER, SINCE)
+
+    assert raised.value.kind is FailureKind.AUTH

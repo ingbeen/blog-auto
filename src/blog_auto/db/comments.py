@@ -9,10 +9,11 @@ def start_comment(
     blog_id: str,
     log_no: str | None,
     started_at: str,
+    source: str = "LIST",
 ) -> int:
     cursor = connection.execute(
-        "INSERT INTO comments (RUN_ID, TARGET_LINE, BLOG_ID, LOG_NO, STARTED_AT) VALUES (?, ?, ?, ?, ?)",
-        (run_id, target_line, blog_id, log_no, started_at),
+        "INSERT INTO comments (RUN_ID, TARGET_LINE, BLOG_ID, LOG_NO, STARTED_AT, SOURCE) VALUES (?, ?, ?, ?, ?, ?)",
+        (run_id, target_line, blog_id, log_no, started_at, source),
     )
     if cursor.lastrowid is None:
         raise RuntimeError(f"내부 불변조건 위반: comments INSERT 뒤 lastrowid 가 없음 (blog_id={blog_id})")

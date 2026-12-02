@@ -1,17 +1,31 @@
 import random
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import BrowserContext, Dialog, Frame, Locator, Page, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser import chrome
-from blog_auto.commenter.flow import CommentDriver, CommentStop, CommentsView, Confirm, LikeView, Posted, PostView
+from blog_auto.clock import KST
+from blog_auto.commenter.flow import (
+    CommentDriver,
+    Commenter,
+    CommentStop,
+    CommentsView,
+    Confirm,
+    LikeView,
+    Posted,
+    PostView,
+)
 from blog_auto.config import Settings
 from blog_auto.publisher.guard import (
     COMMENT_BOX_ID,
@@ -26,6 +40,7 @@ from blog_auto.publisher.guard import (
 )
 from blog_auto.publisher.session import logged_in
 from blog_auto.style.extract import (
+    BLOG_ID,
     EXTRACT_JS,
     RSS_URL,
     component_from_raw,
@@ -66,6 +81,73 @@ COMMENTS_JS = """
   contents: ((li.querySelector('.u_cbox_contents') || {}).innerText || '').replace(/\\s+/g, ' ').trim(),
 }))
 """
+ADMIN_HOST = "admin.blog.naver.com"
+ADMIN_COMMENTS_URL = (
+    "https://admin.blog.naver.com/AdminNaverCommentManageView.naver?blogId={blog_id}&paging.currentPage={page}"
+)
+ADMIN_PAGE_PARAM = "paging.currentPage"
+ADMIN_TABLE = "tbody#tableListById"
+ADMIN_PAGER_LINKS = ".paginate a"
+ADMIN_PAGES_MAX = 10
+POST_COMMENT_KIND = "201"
+ADMIN_KEY = re.compile(r"\d+_(\d+)_\d+\|([^|]*)\|\d+")
+ADMIN_TIME = re.compile(r"(\d{4})\.(\d{2})\.(\d{2})\.\s*(\d{2}):(\d{2})")
+ADMIN_ROWS_JS = """
+(body) => Array.from(body.querySelectorAll(':scope > tr')).map((tr) => {
+  const keys = tr.querySelectorAll('input[name="commentKey"]');
+  const lines = tr.querySelectorAll('p.desc1');
+  return {
+    key: keys.length === 1 ? keys[0].value : null,
+    time: lines.length ? lines[lines.length - 1].textContent : null,
+  };
+})
+"""
+LINK_HREFS_JS = "(links) => links.map((link) => link.href)"
+
+
+@dataclass(frozen=True)
+class AdminRow:
+    kind: str
+    writer: str
+    at: datetime
+
+
+def admin_row(raw: Mapping[str, Any]) -> AdminRow:
+    key, when = raw.get("key"), raw.get("time")
+    key_match = ADMIN_KEY.fullmatch(key) if isinstance(key, str) else None
+    time_match = ADMIN_TIME.search(when) if isinstance(when, str) else None
+    if key_match is None or time_match is None:
+        raise RuntimeError(
+            f"관리 화면의 댓글 행을 읽지 못했습니다 (체크박스 값 {key!r} · 날짜 {when!r}) — 화면이 바뀌었을 수 있습니다"
+        )
+    year, month, day, hour, minute = (int(part) for part in time_match.groups())
+    return AdminRow(
+        kind=key_match.group(1),
+        writer=key_match.group(2),
+        at=datetime(year, month, day, hour, minute, tzinfo=KST),
+    )
+
+
+def commenters_from_rows(rows: Sequence[AdminRow], *, owner: str, since: datetime) -> list[Commenter]:
+    for newer, older in pairwise(rows):
+        if older.at > newer.at:
+            raise RuntimeError(
+                f"관리 화면의 댓글이 최신순이 아닙니다 ({newer.at:%Y-%m-%d %H:%M} 다음에 {older.at:%Y-%m-%d %H:%M})"
+                " — 화면이 바뀌었을 수 있어 답방 대상을 고르지 않았습니다"
+            )
+    commenters: dict[str, Commenter] = {}
+    for row in rows:
+        if row.at < since:
+            break
+        if row.kind != POST_COMMENT_KIND or row.writer == owner or row.writer in commenters:
+            continue
+        if not BLOG_ID.match(row.writer):
+            raise RuntimeError(
+                f"관리 화면의 댓글 작성자 ID 「{row.writer}」를 블로그 ID 로 읽을 수 없습니다"
+                " — 화면이 바뀌었을 수 있습니다"
+            )
+        commenters[row.writer] = Commenter(blog_id=row.writer, commented_at=row.at)
+    return list(commenters.values())
 
 
 def comment_count(label: str) -> int | None:
@@ -124,6 +206,29 @@ class ChromeCommentDriver:
         self._frame: Frame | None = None
         self._log_no: str | None = None
         self._dialogs: list[str] = []
+
+    def recent_commenters(self, blog_id: str, since: datetime) -> list[Commenter]:
+        page = self._tab()
+        rows: list[AdminRow] = []
+        for number in range(1, ADMIN_PAGES_MAX + 1):
+            page.goto(ADMIN_COMMENTS_URL.format(blog_id=blog_id, page=number), wait_until="load")
+            if urlparse(page.url).hostname != ADMIN_HOST:
+                raise CommentStop(FailureKind.AUTH, self._not_blog(page))
+            table = page.locator(ADMIN_TABLE)
+            if table.count() != 1:
+                raise RuntimeError(
+                    f"관리 화면 {number}쪽에서 댓글 표를 {table.count()}개 찾았습니다 — 화면이 바뀌었을 수 있습니다"
+                )
+            found = [admin_row(raw) for raw in table.evaluate(ADMIN_ROWS_JS)]
+            rows += found
+            if not found or found[-1].at < since or not self._has_admin_page(page, number + 1):
+                break
+        return commenters_from_rows(rows, owner=blog_id, since=since)
+
+    @staticmethod
+    def _has_admin_page(page: Page, number: int) -> bool:
+        hrefs: list[str] = page.locator(ADMIN_PAGER_LINKS).evaluate_all(LINK_HREFS_JS)
+        return any(parse_qs(urlparse(href).query).get(ADMIN_PAGE_PARAM) == [str(number)] for href in hrefs)
 
     def latest_log_no(self, blog_id: str) -> str | None:
         page = self._tab()

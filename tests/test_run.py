@@ -16,7 +16,15 @@ from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import PROFILE_LOCK_NAME
 from blog_auto.clock import KST
-from blog_auto.commenter.flow import CommentDriver, CommentStop, CommentsView, Confirm, Posted, PostView
+from blog_auto.commenter.flow import (
+    CommentDriver,
+    Commenter,
+    CommentStop,
+    CommentsView,
+    Confirm,
+    Posted,
+    PostView,
+)
 from blog_auto.config import BrowserConfig, Settings, StepConfig, TitleCardPalette, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
@@ -163,6 +171,9 @@ class FakeCommentDriver:
     events: list[str]
     fail_on_open: BaseException | None = None
     opened: list[tuple[str, str]] = field(default_factory=list)
+
+    def recent_commenters(self, blog_id: str, since: datetime) -> list[Commenter]:
+        return []
 
     def latest_log_no(self, blog_id: str) -> str | None:
         return None
@@ -398,7 +409,7 @@ def test_scheduled_run_collects_writes_saves_and_notifies_once(write_config: Wri
     settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_posts = 2": "daily_posts = 1"})
     sender, driver = FakeSender(), FakeDriver()
 
-    outcome = _run(settings, SCHEDULE, sender=sender, driver=driver)
+    outcome = _run(settings, SCHEDULE, sender=sender, driver=driver, comment_driver=FakeCommentDriver(events=[]))
 
     rows = _runs(settings)
     assert outcome.exit_code == 0

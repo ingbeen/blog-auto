@@ -36,6 +36,7 @@ from blog_auto.notify.message import (
     crash_failure,
     failure_alert,
     fetched_summary,
+    reply_line,
     season_failures,
     trial_message,
     write_failures,
@@ -526,7 +527,10 @@ def comment(
     ] = False,
     comment_count: Annotated[int | None, typer.Option(min=1, help=COMMENT_COUNT_HELP)] = None,
 ) -> None:
-    """댓글 대상 목록의 이웃 글에 댓글을 달고 공감을 누른다 — 목록 · 하루 상한 · 간격은 설정 [comment]."""
+    """답방(최근 내 글에 댓글을 단 사람의 최신 글) 다음 댓글 대상 목록의 이웃 글에 댓글을 달고 공감을 누른다.
+
+    답방 기간 · 목록 · 하루 상한 · 간격은 설정의 comment 아래 값(reply_visit_days · targets_file 등).
+    """
     console = Console()
     with _exit_on(console, ConfigError, DatabaseError, LockError, BillingGuardError, AccountError):
         settings = load_settings()
@@ -553,6 +557,8 @@ def _ask_comment(summary: str) -> bool:
 def _print_comments(console: Console, report: CommentReport) -> None:
     if report.list_missing:
         console.print("댓글 대상 목록 파일이 없습니다 — 설정 [comment] targets_file 의 자리에 만드세요")
+    if (reply := reply_line(report)) is not None:
+        console.print(Text(reply))
     table = Table("블로그 · 글", "결과", "제목", Column("댓글 · 사유", overflow="fold"))
     for outcome in report.outcomes:
         detail = outcome.comment if outcome.result in ("COMMENTED", "DECLINED") else outcome.reason
@@ -562,7 +568,10 @@ def _print_comments(console: Console, report: CommentReport) -> None:
         if outcome.clicked and outcome.result != "COMMENTED":
             label = f"{label} · {'등록됨' if outcome.posted else '등록 확인 못 함'}"
             detail = "\n".join(part for part in (outcome.comment, outcome.reason) if part)
-        cells = (f"{outcome.blog_id}/{outcome.log_no or '-'}", label, outcome.title or "-")
+        where = f"{outcome.blog_id}/{outcome.log_no or '-'}"
+        if outcome.source == "REPLY":
+            where = f"[답방] {where}"
+        cells = (where, label, outcome.title or "-")
         table.add_row(*(Text(cell) for cell in (*cells, detail or "-")))
     console.print(table)
     for _line, reason in report.invalid:

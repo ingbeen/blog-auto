@@ -2,7 +2,7 @@ import random
 import sqlite3
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -119,6 +119,8 @@ def comment_in_run(
 def comment_exit_code(report: CommentReport) -> int:
     if any(outcome.result in ("FAILED", "STOPPED") for outcome in report.outcomes):
         return 1
+    if report.reply is not None and report.reply.error is not None:
+        return 1
     if report.stop_kind is not None and report.stop_kind is not FailureKind.LIMIT:
         return 1
     return 0
@@ -131,8 +133,10 @@ def comment_summary(report: CommentReport, error: str | None) -> dict[str, Any]:
         "stopped": report.stopped,
         "stop_kind": report.stop_kind,
         "remaining": report.remaining,
+        "reply": None if report.reply is None else asdict(report.reply),
         "outcomes": [
             {
+                "source": outcome.source,
                 "blog_id": outcome.blog_id,
                 "log_no": outcome.log_no,
                 "title": outcome.title,

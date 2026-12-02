@@ -8,7 +8,7 @@ import pytest
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
 from blog_auto.collector.pipeline import CollectSummary, TopicSummary
-from blog_auto.commenter.flow import CommentOutcome, CommentReport, Result
+from blog_auto.commenter.flow import CommentOutcome, CommentReport, ReplyVisits, Result
 from blog_auto.config import Topic
 from blog_auto.db.runs import AgentCallUsage
 from blog_auto.notify.message import (
@@ -568,6 +568,39 @@ def test_comment_section_counts_clicked_comments_that_ended_badly_by_whether_the
     lines = _saved_run(tmp_path, RunComments(report=report))
 
     assert _section(lines)[0] == "   등록 0 · 건너뜀 0 · 실패 2 · 등록됨 2 · 등록 확인 못 함 1 · 남은 줄 3"
+
+
+def test_comment_section_shows_how_many_commenters_were_found_and_how_many_got_a_reply_visit(
+    tmp_path: Path,
+) -> None:
+    outcomes = [
+        _comment("COMMENTED", clicked=True, posted=True, source="REPLY"),
+        _comment("SKIPPED", skip_kind="liked", source="REPLY"),
+        _comment("COMMENTED", clicked=True, posted=True, source="REPLY"),
+        _comment("COMMENTED", clicked=True, posted=True),
+    ]
+    report = CommentReport(outcomes=outcomes, remaining=0, reply=ReplyVisits(days=7, commenters=13))
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert _section(lines)[:3] == [
+        "   등록 3 · 건너뜀 1 · 실패 0 · 남은 줄 0",
+        "   답방: 최근 7일 댓글 13명 · 등록 2",
+        "   건너뜀: 이미 공감 1",
+    ]
+
+
+def test_comment_section_says_the_reply_visits_were_skipped_when_the_admin_list_was_unreadable(
+    tmp_path: Path,
+) -> None:
+    reply = ReplyVisits(days=7, error="관리 화면의 댓글 목록을 읽지 못해 답방을 건너뛰었습니다 — 표 없음\n자세히")
+    report = CommentReport(outcomes=[_comment("COMMENTED", clicked=True, posted=True)], remaining=0, reply=reply)
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert _section(lines)[1] == (
+        "   답방: [오류] 관리 화면의 댓글 목록을 읽지 못해 답방을 건너뛰었습니다 — 표 없음 … (전문은 run.jsonl)"
+    )
 
 
 @pytest.mark.parametrize(

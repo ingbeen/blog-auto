@@ -9,7 +9,8 @@ from blog_auto.agent.accounts import AccountError
 from blog_auto.agent.calls import StepCaller
 from blog_auto.clock import KST
 from blog_auto.commenter import command
-from blog_auto.commenter.command import run_comment
+from blog_auto.commenter.command import comment_exit_code, run_comment
+from blog_auto.commenter.flow import CommentReport, ReplyVisits
 from blog_auto.config import Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.runlog import RunLog
@@ -77,3 +78,10 @@ def test_account_error_while_preparing_the_ai_still_closes_the_run_record(
     connection.close()
     assert row["FINISHED_AT"] is not None
     assert row["EXIT_CODE"] == 1
+
+
+def test_reply_visits_that_could_not_read_the_admin_list_fail_the_command() -> None:
+    unreadable = CommentReport(remaining=0, reply=ReplyVisits(days=7, error="관리 화면을 읽지 못했습니다"))
+    read = CommentReport(remaining=0, reply=ReplyVisits(days=7, commenters=0))
+
+    assert (comment_exit_code(unreadable), comment_exit_code(read)) == (1, 0)

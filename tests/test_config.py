@@ -240,6 +240,7 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         ('name = "시험 블로그"', f'name = "{"가" * 26}"', "blog.name"),
         ("post_start_five_hour_max = 0.5", "post_start_five_hour_max = 50", "agent.post_start_five_hour_max"),
         ("body_chars_min = 200", "body_chars_min = 0", "comment.body_chars_min"),
+        ("reply_visit_days = 7", "reply_visit_days = -1", "comment.reply_visit_days"),
         ("body_tail_chars = 600", "body_tail_chars = 2001", "comment"),
         (
             'palette = ["#1F3A5F", "#4A90C2", "#F2C14E", "#E8E8E8", "#333333"]',

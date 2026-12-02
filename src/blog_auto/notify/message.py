@@ -220,6 +220,17 @@ def _comment_alerts(comments: CommentReport) -> list[str]:
     return []
 
 
+def reply_line(report: CommentReport) -> str | None:
+    reply = report.reply
+    if reply is None:
+        return None
+    if reply.error is not None:
+        return f"답방: [오류] {_first_line(reply.error)}"
+    found = "-" if reply.commenters is None else reply.commenters
+    done = sum(outcome.source == "REPLY" and outcome.result == "COMMENTED" for outcome in report.outcomes)
+    return f"답방: 최근 {reply.days}일 댓글 {found}명 · 등록 {done}"
+
+
 def _post_sections(
     write: WriteOutcome,
     saves: dict[str, SaveOutcome],
@@ -256,6 +267,8 @@ def _comment_lines(comments: RunComments) -> list[str]:
             counts.append(f"{label} {marked}")
     counts.append(f"남은 줄 {'-' if report.remaining is None else report.remaining}")
     lines = ["댓글", f"{INDENT}{' · '.join(counts)}"]
+    if (reply := reply_line(report)) is not None:
+        lines.append(f"{INDENT}{reply}")
     skips: Counter[SkipKind] = Counter(
         outcome.skip_kind for outcome in report.outcomes if outcome.skip_kind is not None
     )
