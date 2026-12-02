@@ -3,11 +3,12 @@ import random
 import sqlite3
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from itertools import chain
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -18,9 +19,17 @@ from blog_auto.agent.calls import AgentStepError, StepCaller
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import ChromeError
 from blog_auto.clock import iso, now_kst
-from blog_auto.commenter.drafting import PostText, body_chars, draft_comment, load_comment_rules
-from blog_auto.commenter.targets import Source, Target, drop_blog, drop_line, read_targets, reply_target
+from blog_auto.commenter.drafting import (
+    PostText,
+    body_chars,
+    draft_comment,
+    load_buddy_message_rules,
+    load_comment_rules,
+)
+from blog_auto.commenter.targets import Source, Target, reply_target, theme_target
+from blog_auto.commenter.theme import ThemePost, theme_candidates
 from blog_auto.config import CommentConfig, Settings
+from blog_auto.db import buddies as buddy_db
 from blog_auto.db import comments as comment_db
 from blog_auto.gates.banned import Rule
 from blog_auto.models import CommentSkipReason
@@ -28,6 +37,15 @@ from blog_auto.runlog import RunLog
 
 Result = Literal["COMMENTED", "SKIPPED", "FAILED", "DECLINED", "STOPPED"]
 LikeView = Literal["none", "on", "off", "unknown"]
+BuddyState = Literal["REQUESTED", "NOT_ACCEPTING", "PENDING", "DECLINED", "UNKNOWN", "FAILED"]
+BUDDY_LABELS: dict[BuddyState, str] = {
+    "REQUESTED": "서로이웃 신청",
+    "NOT_ACCEPTING": "서로이웃 받지 않음",
+    "PENDING": "이미 신청 중",
+    "DECLINED": "신청 누르지 않음",
+    "UNKNOWN": "처음 보는 신청 창",
+    "FAILED": "신청 실패",
+}
 SkipKind = Literal[
     "no_latest",
     "clicked_before",
@@ -39,6 +57,9 @@ SkipKind = Literal[
     "ai_heavy",
     "ai_thin",
     "checks_failed",
+    "mutual",
+    "neighbor",
+    "buddy_unknown",
 ]
 SKIP_LABELS: dict[SkipKind, str] = {
     "no_latest": "최신 글 없음",
@@ -51,13 +72,21 @@ SKIP_LABELS: dict[SkipKind, str] = {
     "ai_heavy": "무거운 글(AI)",
     "ai_thin": "본문 적음(AI)",
     "checks_failed": "자동 검사 두 번",
+    "mutual": "이미 서로이웃",
+    "neighbor": "이미 이웃",
+    "buddy_unknown": "이웃 버튼 모름",
 }
 Confirm = Callable[[str], bool]
 COMMENT_DIR_NAME = "comment"
 FAILURES_WITHOUT_PASS_MAX = 2
+BUDDY_TROUBLES_MAX = 2
+BUDDY_TROUBLES: frozenset[BuddyState] = frozenset({"FAILED", "UNKNOWN"})
 SAME_SKIPS_MAX = 3
 PAGE_PASSED: frozenset[Result] = frozenset({"COMMENTED", "DECLINED"})
-DB_SKIPS: frozenset[SkipKind] = frozenset({"clicked_before"})
+UNCOUNTED_SKIPS: frozenset[SkipKind] = frozenset({"clicked_before", "mutual", "neighbor"})
+BUDDY_ADD = "이웃추가"
+BUDDY_MUTUAL = "서로이웃"
+BUDDY_ONE_WAY = "이웃"
 READ_JITTER = 0.2
 LOOKUP_PAUSE_SECONDS = (1.5, 3.5)
 AI_STOP_KINDS = frozenset({FailureKind.LIMIT, FailureKind.AUTH})
@@ -81,6 +110,7 @@ class PostView:
     readable: bool
     like: LikeView
     comment_count: int | None
+    buddy_label: str | None
 
 
 @dataclass(frozen=True)
@@ -101,8 +131,16 @@ class Commenter:
     commented_at: datetime
 
 
+@dataclass(frozen=True)
+class BuddyResult:
+    state: BuddyState
+    detail: str | None = None
+
+
 class CommentDriver(Protocol):
     def recent_commenters(self, blog_id: str, since: datetime) -> list[Commenter]: ...
+
+    def theme_posts(self, page: int) -> list[ThemePost]: ...
 
     def latest_log_no(self, blog_id: str) -> str | None: ...
 
@@ -122,13 +160,22 @@ class CommentDriver(Protocol):
         confirm: Confirm | None,
     ) -> Posted: ...
 
+    def request_buddy(
+        self,
+        message: str,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        confirm: Confirm | None,
+    ) -> BuddyResult: ...
+
 
 DriverFactory = Callable[[Settings], AbstractContextManager[CommentDriver]]
 
 
 @dataclass(frozen=True)
 class CommentOutcome:
-    line: str
+    address: str
     blog_id: str
     log_no: str | None
     title: str | None
@@ -140,7 +187,11 @@ class CommentOutcome:
     clicked: bool = False
     posted: bool = False
     skip_kind: SkipKind | None = None
-    source: Source = "LIST"
+    source: Source = "THEME"
+    warning: str | None = None
+    buddy: BuddyState | None = None
+    buddy_reason: str | None = None
+    buddy_message: str | None = None
 
 
 @dataclass
@@ -151,21 +202,35 @@ class ReplyVisits:
 
 
 @dataclass
+class ThemeVisits:
+    pages: int = 0
+    error: str | None = None
+    cut_short: bool = False
+    buddy_cap: int | None = None
+
+
+@dataclass
 class CommentReport:
-    list_missing: bool = False
     outcomes: list[CommentOutcome] = field(default_factory=list)
-    invalid: list[tuple[str, str]] = field(default_factory=list)
     stopped: str | None = None
     stop_kind: FailureKind | None = None
-    remaining: int | None = None
     daily_cap: bool = False
     reply: ReplyVisits | None = None
+    theme: ThemeVisits | None = None
+
+
+@dataclass(frozen=True)
+class _LimitStop:
+    reason: str
+    kind: FailureKind | None
+    daily_cap: bool = False
 
 
 class _Skip(Exception):
-    def __init__(self, kind: SkipKind, message: str) -> None:
+    def __init__(self, kind: SkipKind, message: str, *, warning: str | None = None) -> None:
         super().__init__(message)
         self.kind: SkipKind = kind
+        self.warning = warning
 
 
 @dataclass
@@ -193,6 +258,7 @@ class _Run:
     caller: StepCaller
     driver: CommentDriver
     rules: tuple[Rule, ...]
+    buddy_rules: tuple[Rule, ...]
     confirm: Confirm | None
     now: Callable[[], datetime]
     rng: random.Random
@@ -215,21 +281,16 @@ def run_comments(
     sleep: Callable[[float], None] = time.sleep,
 ) -> CommentReport:
     config = settings.comment
-    try:
-        listed = read_targets(config.targets_file)
-    except ValueError as exc:
-        report = CommentReport(stopped=str(exc), stop_kind=FailureKind.OTHER)
-        run_log.event("comment", "refused", reason=report.stopped)
-        return report
-    report = CommentReport(list_missing=not listed.exists, invalid=listed.invalid)
-    run_log.event("comment", "list", targets=len(listed.targets), invalid=len(listed.invalid))
-    has_work = bool(listed.targets) or config.reply_visit_days > 0
+    report = CommentReport()
+    has_work = config.reply_visit_days > 0 or config.theme_pages_max > 0
     rules: tuple[Rule, ...] = ()
+    buddy_rules: tuple[Rule, ...] = ()
     if has_work and config.daily_limit == 0:
         report.stopped = "설정 [comment] daily_limit 가 0 이라 댓글을 달지 않았습니다"
     elif has_work:
         try:
             rules = load_comment_rules()
+            buddy_rules = load_buddy_message_rules() if config.theme_pages_max > 0 else ()
         except ValueError as exc:
             report.stopped, report.stop_kind = str(exc), FailureKind.OTHER
     if has_work and report.stopped is None:
@@ -240,8 +301,8 @@ def run_comments(
             run_log,
             caller,
             driver_factory,
-            listed.targets,
             rules,
+            buddy_rules,
             report,
             confirm=confirm,
             run_limit=run_limit,
@@ -249,12 +310,7 @@ def run_comments(
             rng=rng or random.Random(),
             sleep=sleep,
         )
-    try:
-        report.remaining = len(read_targets(config.targets_file).targets)
-    except ValueError as exc:
-        if report.stopped is None:
-            report.stopped, report.stop_kind = str(exc), FailureKind.OTHER
-    run_log.event("comment", "end", stopped=report.stopped, remaining=report.remaining)
+    run_log.event("comment", "end", stopped=report.stopped)
     return report
 
 
@@ -265,8 +321,8 @@ def _visit_all(
     run_log: RunLog,
     caller: StepCaller,
     driver_factory: DriverFactory,
-    targets: list[Target],
     rules: tuple[Rule, ...],
+    buddy_rules: tuple[Rule, ...],
     report: CommentReport,
     *,
     confirm: Confirm | None,
@@ -278,39 +334,34 @@ def _visit_all(
     config = settings.comment
     done_blogs: set[str] = set()
     failures = 0
+    buddy_troubles = 0
     skips: Counter[SkipKind] = Counter()
     left_today = max(config.daily_limit - _clicks_today(connection, now), 0)
     if left_today == 0:
-        _stop_at_daily_cap(report, config)
+        _apply_stop(report, _daily_cap_stop(config))
         run_log.event("comment", "stopped", kind=report.stop_kind, reason=report.stopped)
         return
     max_visits = visit_cap(config, left_today if run_limit is None else min(left_today, run_limit))
     pacing = _Pacing(config, rng, sleep)
     try:
         with driver_factory(settings) as driver:
-            run = _Run(settings, connection, run_id, run_log, caller, driver, rules, confirm, now, rng, pacing)
-            for index, target in enumerate([*_reply_targets(run, report), *targets], start=1):
+            run = _Run(
+                settings, connection, run_id, run_log, caller, driver, rules, buddy_rules, confirm, now, rng, pacing
+            )
+
+            def limit() -> _LimitStop | None:
+                return _limit_stop(run, report, run_limit=run_limit, max_visits=max_visits)
+
+            targets = chain(_reply_targets(run, report), _theme_targets(run, report, done_blogs, limit))
+            for index, target in enumerate(targets, start=1):
                 if target.blog_id in done_blogs:
                     continue
-                if _clicks_today(connection, now) >= config.daily_limit:
-                    _stop_at_daily_cap(report, config)
-                    break
-                if run_limit is not None and sum(outcome.clicked for outcome in report.outcomes) >= run_limit:
-                    report.stopped = f"이 실행의 댓글 수({run_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
-                    break
-                if pacing.opened >= max_visits:
-                    report.stopped = (
-                        f"한 실행에서 여는 글 상한({max_visits}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
-                    )
+                if (stop := limit()) is not None:
+                    _apply_stop(report, stop)
                     break
                 outcome = _one(run, target, index)
                 report.outcomes.append(outcome)
-                try:
-                    _drop_after(config, target, outcome, done_blogs)
-                except ValueError as exc:
-                    report.stopped = f"댓글 대상 목록을 고치지 못해 멈췄습니다 — {exc}"
-                    report.stop_kind = FailureKind.OTHER
-                    break
+                done_blogs.add(target.blog_id)
                 counted = _counted_skip(target, outcome)
                 if outcome.result in PAGE_PASSED:
                     failures = 0
@@ -320,19 +371,28 @@ def _visit_all(
                 elif counted is not None:
                     skips[counted] += 1
                 if failures >= FAILURES_WITHOUT_PASS_MAX:
-                    report.stopped = (
-                        f"등록 없이 모르는 오류가 {failures}번 나 멈췄습니다"
-                        " — 화면이 바뀌었을 수 있어 남은 줄은 그대로 둡니다"
-                    )
+                    report.stopped = f"등록 없이 모르는 오류가 {failures}번 나 멈췄습니다 — 화면이 바뀌었을 수 있습니다"
                     report.stop_kind = FailureKind.OTHER
                     break
                 if counted is not None and skips[counted] >= SAME_SKIPS_MAX:
                     report.stopped = (
                         f"등록 없이 같은 사유({SKIP_LABELS[counted]})로 {SAME_SKIPS_MAX}번"
-                        " 건너뛰어 멈췄습니다 — 화면이 바뀌었을 수 있어 남은 줄은 그대로 둡니다"
+                        " 건너뛰어 멈췄습니다 — 화면이 바뀌었을 수 있습니다"
                     )
                     report.stop_kind = FailureKind.OTHER
                     break
+                if outcome.buddy is not None:
+                    buddy_troubles = buddy_troubles + 1 if outcome.buddy in BUDDY_TROUBLES else 0
+                if buddy_troubles >= BUDDY_TROUBLES_MAX:
+                    report.stopped = (
+                        f"서로이웃 신청이 연달아 {buddy_troubles}번 실패하거나 처음 보는 창으로 끝나 멈췄습니다"
+                        " — 신청 창이 바뀌었을 수 있습니다"
+                    )
+                    report.stop_kind = FailureKind.OTHER
+                    break
+            if report.stopped is None and report.theme is not None and report.theme.cut_short:
+                if (stop := limit()) is not None:
+                    _apply_stop(report, stop)
     except CommentStop as stop:
         if stop.outcome is not None:
             report.outcomes.append(stop.outcome)
@@ -350,10 +410,71 @@ def visit_cap(config: CommentConfig, remaining: int) -> int:
     return remaining + max(config.visits_extra_min, margin)
 
 
-def _stop_at_daily_cap(report: CommentReport, config: CommentConfig) -> None:
-    report.stopped = f"오늘 댓글 상한({config.daily_limit}개)에 닿았습니다 — 남은 줄은 다음 실행에서 답니다"
-    report.stop_kind = FailureKind.LIMIT
-    report.daily_cap = True
+def _daily_cap_stop(config: CommentConfig) -> _LimitStop:
+    return _LimitStop(
+        f"오늘 댓글 상한({config.daily_limit}개)에 닿았습니다 — 나머지는 다음 실행에서 답니다",
+        FailureKind.LIMIT,
+        daily_cap=True,
+    )
+
+
+def _limit_stop(run: _Run, report: CommentReport, *, run_limit: int | None, max_visits: int) -> _LimitStop | None:
+    config = run.settings.comment
+    if _clicks_today(run.connection, run.now) >= config.daily_limit:
+        return _daily_cap_stop(config)
+    if run_limit is not None and sum(outcome.clicked for outcome in report.outcomes) >= run_limit:
+        return _LimitStop(f"이 실행의 댓글 수({run_limit}개)에 닿았습니다 — 나머지는 다음 실행에서 답니다", None)
+    if run.pacing.opened >= max_visits:
+        return _LimitStop(
+            f"한 실행에서 여는 글 상한({max_visits}개)에 닿았습니다 — 나머지는 다음 실행에서 답니다", None
+        )
+    return None
+
+
+def _apply_stop(report: CommentReport, stop: _LimitStop) -> None:
+    report.stopped, report.stop_kind, report.daily_cap = stop.reason, stop.kind, stop.daily_cap
+
+
+def _theme_targets(
+    run: _Run, report: CommentReport, done_blogs: set[str], limit: Callable[[], _LimitStop | None]
+) -> Iterator[Target]:
+    config = run.settings.comment
+    if config.theme_pages_max == 0:
+        return
+    visits = ThemeVisits()
+    report.theme = visits
+    for number in range(1, config.theme_pages_max + 1):
+        if limit() is not None:
+            visits.cut_short = True
+            return
+        if _buddy_cap_reached(run, visits):
+            return
+        run.pacing.before_lookup()
+        try:
+            posts = run.driver.theme_posts(number)
+        except (RuntimeError, PlaywrightError) as exc:
+            visits.error = f"주제별 보기 {number}쪽 목록을 읽지 못해 이웃 찾기를 멈췄습니다 — {exc}"
+            run.run_log.event("comment", "theme_failed", page=number, reason=visits.error)
+            return
+        visits.pages = number
+        run.run_log.event("comment", "theme_page", page=number, posts=len(posts))
+        owner, below = run.settings.blog.blog_id, config.existing_comments_below
+        for post in theme_candidates(posts, owner=owner, comments_below=below):
+            if post.blog_id in done_blogs or comment_db.met_before(run.connection, post.blog_id):
+                continue
+            if _buddy_cap_reached(run, visits):
+                return
+            yield theme_target(post.blog_id, post.log_no)
+
+
+def _buddy_cap_reached(run: _Run, visits: ThemeVisits) -> bool:
+    cap = run.settings.comment.buddy_daily_limit
+    midnight = run.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    if buddy_db.count_clicks_since(run.connection, iso(midnight)) < cap:
+        return False
+    visits.buddy_cap = cap
+    run.run_log.event("comment", "buddy_cap", cap=cap)
+    return True
 
 
 def _reply_targets(run: _Run, report: CommentReport) -> list[Target]:
@@ -373,16 +494,9 @@ def _reply_targets(run: _Run, report: CommentReport) -> list[Target]:
 
 
 def _counted_skip(target: Target, outcome: CommentOutcome) -> SkipKind | None:
-    if target.source == "REPLY" or outcome.skip_kind in DB_SKIPS:
+    if target.source == "REPLY" or outcome.skip_kind in UNCOUNTED_SKIPS:
         return None
     return outcome.skip_kind
-
-
-def _drop_after(config: CommentConfig, target: Target, outcome: CommentOutcome, done_blogs: set[str]) -> None:
-    if outcome.clicked or outcome.result == "COMMENTED" or target.source == "REPLY":
-        done_blogs.add(target.blog_id)
-    elif outcome.result in ("SKIPPED", "FAILED"):
-        drop_line(config.targets_file, target.line)
 
 
 def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
@@ -390,6 +504,7 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
     log_no = target.log_no
     title: str | None = None
     text: str | None = None
+    message: str | None = None
     try:
         if log_no is None:
             run.pacing.before_lookup()
@@ -404,11 +519,13 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
         title = view.title
         record.set_post(log_no, title)
         _check_post(view, run.settings.comment)
+        if target.source == "THEME":
+            _check_buddy(view.buddy_label, target)
         run.driver.dwell(read_seconds(run.settings.comment, len(view.body), run.rng))
         comments = run.driver.open_comments()
         if comments.mine:
             raise _Skip("mine", "이미 내 댓글이 있는 글입니다")
-        text = _draft(run, view, shots_dir)
+        text, message = _draft(run, view, shots_dir, buddy=target.source == "THEME")
         drafted_text = text
         posted = run.driver.post_comment(
             text,
@@ -418,7 +535,8 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
             confirm=run.confirm,
         )
     except _Skip as skip:
-        return record.finish(_outcome(target, log_no, title, "SKIPPED", reason=str(skip), skip_kind=skip.kind))
+        skipped = _outcome(target, log_no, title, "SKIPPED", reason=str(skip), skip_kind=skip.kind)
+        return record.finish(replace(skipped, warning=skip.warning))
     except CommentStop as stop:
         stop.outcome = record.finish(_outcome(target, log_no, title, "STOPPED", reason=str(stop), comment=text))
         raise
@@ -436,9 +554,38 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
         )
     if posted.declined:
         return record.finish(_outcome(target, log_no, title, "DECLINED", reason="누르지 않기로 함", comment=text))
-    return record.finish(
-        _outcome(target, log_no, title, "COMMENTED", comment=text, liked=posted.liked, notes=posted.notes)
-    )
+    outcome = _outcome(target, log_no, title, "COMMENTED", comment=text, liked=posted.liked, notes=posted.notes)
+    if target.source == "THEME":
+        outcome = _request_buddy(run, record, outcome, message, shots_dir)
+    return record.finish(outcome)
+
+
+def _request_buddy(
+    run: _Run, record: "_Record", outcome: CommentOutcome, message: str | None, shots_dir: Path
+) -> CommentOutcome:
+    if message is None:
+        raise RuntimeError(f"내부 불변조건 위반: 이웃 찾기 댓글에 서로이웃 메시지가 없음 ({outcome.address})")
+    outcome = replace(outcome, buddy_message=message)
+    request = _BuddyRecord(run, record.comment_id, outcome.blog_id, message)
+    try:
+        result = run.driver.request_buddy(
+            message, shots_dir=shots_dir, before_click=request.clicked, confirm=run.confirm
+        )
+    except CommentStop as stop:
+        request.finish("FAILED", str(stop))
+        stop.outcome = record.finish(replace(outcome, buddy="FAILED", buddy_reason=str(stop)))
+        raise
+    except BillingGuardError:
+        raise
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        request.finish("FAILED", reason)
+        return replace(outcome, buddy="FAILED", buddy_reason=reason)
+    request.finish(result.state, result.detail)
+    warning = None
+    if result.state == "UNKNOWN":
+        warning = f"서로이웃 신청 — {result.detail} ({outcome.address})"
+    return replace(outcome, buddy=result.state, buddy_reason=result.detail, warning=warning)
 
 
 def _check_post(view: PostView, config: CommentConfig) -> None:
@@ -470,7 +617,21 @@ def _check_post(view: PostView, config: CommentConfig) -> None:
         )
 
 
-def _draft(run: _Run, view: PostView, shots_dir: Path) -> str:
+def _check_buddy(label: str | None, target: Target) -> None:
+    if label == BUDDY_ADD:
+        return
+    if label == BUDDY_MUTUAL:
+        raise _Skip("mutual", "이미 서로이웃인 블로거입니다")
+    if label == BUDDY_ONE_WAY:
+        raise _Skip("neighbor", "이미 내 이웃인 블로거입니다 (한쪽 이웃 — 서로이웃 변경은 사람이 직접)")
+    if label is None:
+        reason = "글 화면의 이웃 버튼이 보이지 않아 건너뜁니다 — 예상한 화면과 다릅니다"
+    else:
+        reason = f"글 화면의 이웃 버튼이 「{label}」이라 건너뜁니다 — 처음 보는 버튼 글자입니다"
+    raise _Skip("buddy_unknown", reason, warning=f"{reason} ({target.address})")
+
+
+def _draft(run: _Run, view: PostView, shots_dir: Path, *, buddy: bool) -> tuple[str, str | None]:
     config = run.settings.comment
     recent = list(
         dict.fromkeys([*reversed(run.drafted), *comment_db.recent_comments(run.connection, config.recent_count)])
@@ -482,6 +643,7 @@ def _draft(run: _Run, view: PostView, shots_dir: Path) -> str:
         recent=recent[: config.recent_count],
         rules=run.rules,
         raw_dir=shots_dir / "raw",
+        buddy_rules=run.buddy_rules if buddy else None,
     )
     if drafted.skip_reason is not None:
         kind, label = AI_SKIPS[drafted.skip_reason]
@@ -489,7 +651,7 @@ def _draft(run: _Run, view: PostView, shots_dir: Path) -> str:
     if drafted.comment is None:
         raise _Skip("checks_failed", "댓글이 자동 검사에 두 번 걸렸습니다 — " + " / ".join(drafted.problems))
     run.drafted.append(drafted.comment)
-    return drafted.comment
+    return drafted.comment, drafted.buddy_message
 
 
 def read_seconds(config: CommentConfig, body_chars: int, rng: random.Random) -> float:
@@ -515,7 +677,7 @@ def _outcome(
     skip_kind: SkipKind | None = None,
 ) -> CommentOutcome:
     return CommentOutcome(
-        line=target.line,
+        address=target.address,
         blog_id=target.blog_id,
         log_no=log_no,
         title=title,
@@ -532,13 +694,12 @@ def _outcome(
 class _Record:
     def __init__(self, run: _Run, target: Target) -> None:
         self._run = run
-        self._target = target
         self.was_clicked = False
         self.was_posted = False
         self._id = comment_db.start_comment(
             run.connection,
             run_id=run.run_id,
-            target_line=target.line,
+            target_line=target.address,
             blog_id=target.blog_id,
             log_no=target.log_no,
             started_at=iso(run.now()),
@@ -553,16 +714,14 @@ class _Record:
             source=target.source,
         )
 
+    @property
+    def comment_id(self) -> int:
+        return self._id
+
     def set_post(self, log_no: str, title: str | None) -> None:
         comment_db.set_post(self._run.connection, self._id, log_no=log_no, title=title)
 
     def clicked(self, text: str) -> None:
-        try:
-            drop_blog(self._run.settings.comment.targets_file, self._target.blog_id)
-        except ValueError as exc:
-            raise CommentStop(
-                FailureKind.OTHER, f"댓글 대상 목록을 고치지 못해 「등록」을 누르지 않았습니다 — {exc}"
-            ) from exc
         comment_db.mark_clicked(self._run.connection, self._id, clicked_at=iso(self._run.now()), comment=text)
         self.was_clicked = True
 
@@ -591,3 +750,26 @@ class _Record:
             liked=outcome.liked,
         )
         return outcome
+
+
+class _BuddyRecord:
+    def __init__(self, run: _Run, comment_id: int, blog_id: str, message: str) -> None:
+        self._run = run
+        self._id = buddy_db.start_request(
+            run.connection,
+            run_id=run.run_id,
+            comment_id=comment_id,
+            blog_id=blog_id,
+            message=message,
+            started_at=iso(run.now()),
+        )
+        run.run_log.event("comment", "buddy_start", request_id=self._id, comment_id=comment_id, blog_id=blog_id)
+
+    def clicked(self) -> None:
+        buddy_db.mark_clicked(self._run.connection, self._id, clicked_at=iso(self._run.now()))
+
+    def finish(self, result: BuddyState, reason: str | None) -> None:
+        buddy_db.finish_request(
+            self._run.connection, self._id, finished_at=iso(self._run.now()), result=result, reason=reason
+        )
+        self._run.run_log.event("comment", "buddy_end", request_id=self._id, result=result, reason=reason)

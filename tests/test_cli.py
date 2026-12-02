@@ -15,7 +15,7 @@ from blog_auto.browser import chrome
 from blog_auto.clock import KST
 from blog_auto.collector.command import CollectOutcome
 from blog_auto.commenter.command import CommentCommandOutcome
-from blog_auto.commenter.flow import CommentOutcome, CommentReport, Result
+from blog_auto.commenter.flow import BuddyState, CommentOutcome, CommentReport, Result, ThemeVisits
 from blog_auto.config import AgentConfig, BrowserConfig, Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
@@ -334,7 +334,7 @@ def test_comment_table_marks_a_clicked_comment_that_ended_badly_and_shows_its_te
 ) -> None:
     text = "와 웨이팅 11팀이라니 진짜 맛집인가 봐요ㅎㅎ"
     outcome = CommentOutcome(
-        line="https://blog.naver.com/a_blog/1",
+        address="https://blog.naver.com/a_blog/1",
         blog_id="a_blog",
         log_no="1",
         title="칼국수 후기",
@@ -362,7 +362,7 @@ def test_comment_table_adds_no_posting_mark_to_a_failure_before_clicking(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     outcome = CommentOutcome(
-        line="https://blog.naver.com/a_blog/1",
+        address="https://blog.naver.com/a_blog/1",
         blog_id="a_blog",
         log_no="1",
         title="칼국수 후기",
@@ -388,7 +388,7 @@ def test_comment_table_shows_the_text_of_a_declined_comment(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     outcome = CommentOutcome(
-        line="https://blog.naver.com/a_blog/1",
+        address="https://blog.naver.com/a_blog/1",
         blog_id="a_blog",
         log_no="1",
         title="칼국수 후기",
@@ -407,6 +407,75 @@ def test_comment_table_shows_the_text_of_a_declined_comment(
 
     assert "누르지 않음" in shown.output
     assert "거절한 초안도 끝 표에서 다시 본다" in shown.output
+
+
+def test_comment_table_marks_neighbor_finding_posts_and_prints_their_warnings(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    warning = "글 화면의 이웃 버튼이 「이웃 신청중」이라 건너뜁니다 — 처음 보는 버튼 글자입니다 (https://blog.naver.com/a_blog/1)"
+    outcome = CommentOutcome(
+        address="https://blog.naver.com/a_blog/1",
+        blog_id="a_blog",
+        log_no="1",
+        title="칼국수 후기",
+        result="SKIPPED",
+        reason=warning,
+        skip_kind="buddy_unknown",
+        warning=warning,
+    )
+    report = CommentReport(outcomes=[outcome], theme=ThemeVisits(pages=1))
+    monkeypatch.setattr(
+        cli,
+        "run_comment",
+        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=0, report=report, run_dir=tmp_path / "runs" / "r"),
+    )
+
+    shown = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
+
+    assert "[이웃 찾기] a_blog/1" in shown.output
+    assert "이웃 찾기: 목록 1쪽 · 등록 0" in shown.output
+    assert f"[경고] {warning}" in shown.output
+
+
+@pytest.mark.parametrize(
+    ("buddy", "label", "reason_shown"),
+    [("REQUESTED", "등록 · 서로이웃 신청", False), ("PENDING", "등록 · 이미 신청 중", True)],
+    ids=["requested", "pending"],
+)
+def test_comment_table_shows_the_request_result_and_message_after_a_neighbor_finding_comment(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    buddy: BuddyState,
+    label: str,
+    reason_shown: bool,
+) -> None:
+    outcome = CommentOutcome(
+        address="https://blog.naver.com/a_blog/1",
+        blog_id="a_blog",
+        log_no="1",
+        title="칼국수 후기",
+        result="COMMENTED",
+        comment="웨이팅 11팀이라니 진짜 맛집인가 봐요ㅎㅎ",
+        liked=True,
+        clicked=True,
+        posted=True,
+        buddy=buddy,
+        buddy_reason="이미 서로이웃을 신청해 둔 블로거입니다",
+        buddy_message="칼국수 글 잘 봤어요 서로이웃 해요",
+    )
+    report = CommentReport(outcomes=[outcome], theme=ThemeVisits(pages=1))
+    monkeypatch.setattr(
+        cli,
+        "run_comment",
+        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=0, report=report, run_dir=tmp_path / "runs" / "r"),
+    )
+
+    shown = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
+
+    assert label in shown.output
+    assert "[서로이웃] 칼국수 글 잘 봤어요 서로이웃 해요" in shown.output
+    assert ("이미 서로이웃을 신청해 둔 블로거입니다" in shown.output) is reason_shown
 
 
 @pytest.mark.parametrize(("args", "run_limit"), [([], None), (["--comment-count", "3"], 3)], ids=["daily", "count"])

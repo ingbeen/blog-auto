@@ -8,7 +8,7 @@ import pytest
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
 from blog_auto.collector.pipeline import CollectSummary, TopicSummary
-from blog_auto.commenter.flow import CommentOutcome, CommentReport, ReplyVisits, Result
+from blog_auto.commenter.flow import CommentOutcome, CommentReport, ReplyVisits, Result, ThemeVisits
 from blog_auto.config import Topic
 from blog_auto.db.runs import AgentCallUsage
 from blog_auto.notify.message import (
@@ -518,7 +518,7 @@ def test_save_reasons_show_only_the_first_line(tmp_path: Path) -> None:
 
 
 def _comment(result: Result, **fields: Any) -> CommentOutcome:
-    base = CommentOutcome(line="l", blog_id="a_blog", log_no="1", title="칼국수 후기", result=result)
+    base = CommentOutcome(address="l", blog_id="a_blog", log_no="1", title="칼국수 후기", result=result)
     return replace(base, **fields)
 
 
@@ -534,7 +534,7 @@ def _section(lines: list[str]) -> list[str]:
     return lines[start + 1 : lines.index("", start)]
 
 
-def test_comment_section_shows_only_counts_skip_reasons_the_stop_and_lines_left(tmp_path: Path) -> None:
+def test_comment_section_shows_only_counts_skip_reasons_and_the_stop(tmp_path: Path) -> None:
     text = "와 웨이팅 11팀이라니 진짜 맛집인가 봐요ㅎㅎ"
     outcomes = [
         _comment("COMMENTED", comment=text, liked=True, clicked=True, posted=True),
@@ -543,14 +543,14 @@ def test_comment_section_shows_only_counts_skip_reasons_the_stop_and_lines_left(
         _comment("SKIPPED", skip_kind="short"),
         _comment("FAILED", reason="RuntimeError: 본문을 읽지 못했습니다"),
     ]
-    report = CommentReport(outcomes=outcomes, stopped="오늘 댓글 상한(10개)에 닿았습니다 — 남은 줄은 …", remaining=25)
+    report = CommentReport(outcomes=outcomes, stopped="오늘 댓글 상한(10개)에 닿았습니다 — 나머지는 …")
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
     assert _section(lines) == [
-        "   등록 1 · 건너뜀 3 · 실패 1 · 남은 줄 25",
+        "   등록 1 · 건너뜀 3 · 실패 1",
         "   건너뜀: 본문 짧음 2 · 이미 공감 1",
-        "   [멈춤] 오늘 댓글 상한(10개)에 닿았습니다 — 남은 줄은 …",
+        "   [멈춤] 오늘 댓글 상한(10개)에 닿았습니다 — 나머지는 …",
     ]
     assert not any(text in line for line in lines)
 
@@ -563,11 +563,11 @@ def test_comment_section_counts_clicked_comments_that_ended_badly_by_whether_the
         _comment("FAILED", clicked=True, posted=True),
         _comment("STOPPED", clicked=True, posted=False),
     ]
-    report = CommentReport(outcomes=outcomes, stopped="캡차가 떴습니다", stop_kind=FailureKind.OTHER, remaining=3)
+    report = CommentReport(outcomes=outcomes, stopped="캡차가 떴습니다", stop_kind=FailureKind.OTHER)
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
-    assert _section(lines)[0] == "   등록 0 · 건너뜀 0 · 실패 2 · 등록됨 2 · 등록 확인 못 함 1 · 남은 줄 3"
+    assert _section(lines)[0] == "   등록 0 · 건너뜀 0 · 실패 2 · 등록됨 2 · 등록 확인 못 함 1"
 
 
 def test_comment_section_shows_how_many_commenters_were_found_and_how_many_got_a_reply_visit(
@@ -579,12 +579,12 @@ def test_comment_section_shows_how_many_commenters_were_found_and_how_many_got_a
         _comment("COMMENTED", clicked=True, posted=True, source="REPLY"),
         _comment("COMMENTED", clicked=True, posted=True),
     ]
-    report = CommentReport(outcomes=outcomes, remaining=0, reply=ReplyVisits(days=7, commenters=13))
+    report = CommentReport(outcomes=outcomes, reply=ReplyVisits(days=7, commenters=13))
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
     assert _section(lines)[:3] == [
-        "   등록 3 · 건너뜀 1 · 실패 0 · 남은 줄 0",
+        "   등록 3 · 건너뜀 1 · 실패 0",
         "   답방: 최근 7일 댓글 13명 · 등록 2",
         "   건너뜀: 이미 공감 1",
     ]
@@ -594,13 +594,81 @@ def test_comment_section_says_the_reply_visits_were_skipped_when_the_admin_list_
     tmp_path: Path,
 ) -> None:
     reply = ReplyVisits(days=7, error="관리 화면의 댓글 목록을 읽지 못해 답방을 건너뛰었습니다 — 표 없음\n자세히")
-    report = CommentReport(outcomes=[_comment("COMMENTED", clicked=True, posted=True)], remaining=0, reply=reply)
+    report = CommentReport(outcomes=[_comment("COMMENTED", clicked=True, posted=True)], reply=reply)
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
     assert _section(lines)[1] == (
         "   답방: [오류] 관리 화면의 댓글 목록을 읽지 못해 답방을 건너뛰었습니다 — 표 없음 … (전문은 run.jsonl)"
     )
+
+
+@pytest.mark.parametrize(
+    ("theme", "line"),
+    [
+        (ThemeVisits(pages=2), "   이웃 찾기: 목록 2쪽 · 등록 1 · 서로이웃 신청 1"),
+        (
+            ThemeVisits(pages=1, error="주제별 보기 2쪽 목록을 읽지 못해 이웃 찾기를 멈췄습니다\n자세히"),
+            "   이웃 찾기: 목록 1쪽 · 등록 1 · 서로이웃 신청 1"
+            " · [오류] 주제별 보기 2쪽 목록을 읽지 못해 이웃 찾기를 멈췄습니다 … (전문은 run.jsonl)",
+        ),
+    ],
+    ids=["read", "unreadable_after_a_page"],
+)
+def test_comment_section_shows_the_neighbor_finding_pages_and_comments_after_the_reply_visits(
+    tmp_path: Path, theme: ThemeVisits, line: str
+) -> None:
+    outcomes = [
+        _comment("COMMENTED", clicked=True, posted=True, source="REPLY"),
+        _comment("COMMENTED", clicked=True, posted=True, buddy="REQUESTED"),
+    ]
+    report = CommentReport(outcomes=outcomes, reply=ReplyVisits(days=7, commenters=1), theme=theme)
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert _section(lines)[1:3] == ["   답방: 최근 7일 댓글 1명 · 등록 1", line]
+
+
+def test_neighbor_finding_line_counts_each_request_result_and_says_when_the_request_cap_ended_it(
+    tmp_path: Path,
+) -> None:
+    outcomes = [
+        _comment("COMMENTED", clicked=True, posted=True, buddy="REQUESTED"),
+        _comment("COMMENTED", clicked=True, posted=True, buddy="NOT_ACCEPTING"),
+        _comment("COMMENTED", clicked=True, posted=True, buddy="REQUESTED"),
+        _comment("COMMENTED", clicked=True, posted=True, buddy="PENDING"),
+    ]
+    report = CommentReport(outcomes=outcomes, theme=ThemeVisits(pages=1, buddy_cap=2))
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert _section(lines)[1] == (
+        "   이웃 찾기: 목록 1쪽 · 등록 4 · 서로이웃 신청 2 · 서로이웃 받지 않음 1 · 이미 신청 중 1"
+        " · 오늘 신청 상한 2건에 닿아 멈춤"
+    )
+
+
+def test_failed_request_is_flagged_at_the_top_with_its_post(tmp_path: Path) -> None:
+    failed = _comment(
+        "COMMENTED", clicked=True, posted=True, buddy="FAILED", buddy_reason="RuntimeError: 창이 닫혔습니다\n자세히"
+    )
+    report = CommentReport(outcomes=[failed], theme=ThemeVisits(pages=1))
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert lines[2] == "[신청 실패] 이웃 찾기: RuntimeError: 창이 닫혔습니다 … (전문은 run.jsonl) (l)"
+
+
+def test_neighbor_finding_warning_is_flagged_at_the_top_and_alerts_even_a_successful_comment_run(
+    tmp_path: Path,
+) -> None:
+    warning = "글 화면의 이웃 버튼이 「이웃 신청중」이라 건너뜁니다 — 처음 보는 버튼 글자입니다 (https://blog.naver.com/a_blog/1)"
+    report = CommentReport(outcomes=[_comment("SKIPPED", skip_kind="buddy_unknown", warning=warning)])
+
+    lines = _saved_run(tmp_path, RunComments(report=report))
+
+    assert lines[2] == f"[경고] 이웃 찾기: {warning}"
+    assert f"[경고] 이웃 찾기: {warning}" in comment_failures(report, exit_code=0)
 
 
 @pytest.mark.parametrize(
@@ -621,7 +689,7 @@ def test_comment_section_says_why_no_comment_results_came(tmp_path: Path, commen
 
 
 def test_comment_stop_on_a_login_screen_is_also_flagged_urgent_at_the_top(tmp_path: Path) -> None:
-    report = CommentReport(stopped="로그인 화면으로 넘어갔습니다", stop_kind=FailureKind.AUTH, remaining=5)
+    report = CommentReport(stopped="로그인 화면으로 넘어갔습니다", stop_kind=FailureKind.AUTH)
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
@@ -711,9 +779,9 @@ def test_write_alerts_on_a_failed_run_or_a_note_for_a_person_but_not_on_readabil
 
 
 def test_comment_alerts_when_stopped_even_by_the_usage_limit_but_not_for_skips_or_the_daily_cap() -> None:
-    skipped = CommentReport(outcomes=[_comment("SKIPPED", skip_kind="short")], remaining=3)
+    skipped = CommentReport(outcomes=[_comment("SKIPPED", skip_kind="short")])
     capped = CommentReport(stopped="오늘 댓글 상한(10개)에 닿았습니다", stop_kind=FailureKind.LIMIT, daily_cap=True)
-    limited = CommentReport(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT, remaining=3)
+    limited = CommentReport(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT)
 
     assert comment_failures(skipped, exit_code=0) == []
     assert comment_failures(capped, exit_code=0) == []

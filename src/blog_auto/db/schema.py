@@ -262,6 +262,26 @@ _V12_STATEMENTS = (
 _V13_STATEMENTS = ("ALTER TABLE comments ADD COLUMN SOURCE TEXT NOT NULL DEFAULT 'LIST'",)
 
 
+_V14_STATEMENTS = (
+    """
+    CREATE TABLE buddy_requests (
+        ID INTEGER PRIMARY KEY,
+        RUN_ID INTEGER NOT NULL REFERENCES runs (ID),
+        COMMENT_ID INTEGER NOT NULL REFERENCES comments (ID),
+        BLOG_ID TEXT NOT NULL,
+        MESSAGE TEXT NOT NULL,
+        STARTED_AT TEXT NOT NULL,
+        CLICKED_AT TEXT,
+        FINISHED_AT TEXT,
+        RESULT TEXT,
+        REASON TEXT
+    )
+    """,
+    "CREATE INDEX idx_buddy_requests_clicked_at ON buddy_requests (CLICKED_AT)",
+    "CREATE INDEX idx_buddy_requests_blog ON buddy_requests (BLOG_ID)",
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -276,6 +296,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V11_STATEMENTS,
     _V12_STATEMENTS,
     _V13_STATEMENTS,
+    _V14_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

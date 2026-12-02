@@ -119,3 +119,26 @@ def test_malformed_rules_are_refused(tmp_path: Path, body: str, message: str) ->
 
     with pytest.raises(ValueError, match=message):
         load_banned_rules(path)
+
+
+TWO_GROUPS = (
+    '[kept]\ndescription = "남는 묶음"\nseverity = "fail"\npatterns = ["남음"]\n'
+    '[left_out]\ndescription = "빠지는 묶음"\nseverity = "fail"\npatterns = ["빠짐"]\n'
+)
+
+
+def test_rules_can_be_read_without_a_named_group(tmp_path: Path) -> None:
+    path = tmp_path / "banned.toml"
+    path.write_text(TWO_GROUPS, encoding="utf-8")
+
+    rules = load_banned_rules(path, skip=frozenset({"left_out"}))
+
+    assert [rule.description for rule in rules] == ["남는 묶음"]
+
+
+def test_leaving_out_a_group_the_file_does_not_have_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "banned.toml"
+    path.write_text(TWO_GROUPS, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="빼고 읽으려는 묶음이 없습니다"):
+        load_banned_rules(path, skip=frozenset({"promotin"}))

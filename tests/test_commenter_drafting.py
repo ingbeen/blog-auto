@@ -13,13 +13,15 @@ from blog_auto.commenter.drafting import (
     check_comment,
     comment_variables,
     draft_comment,
+    load_buddy_message_rules,
     load_comment_rules,
     prompt_body,
 )
 from blog_auto.config import REPO_ROOT, Settings, StepConfig, load_settings
-from blog_auto.models import CommentDraft
+from blog_auto.models import CommentDraft, CommentSkipReason, ThemeCommentDraft
 
 RULES = load_comment_rules()
+BUDDY_RULES = load_buddy_message_rules()
 CHARS_MIN = 40
 CHARS_MAX = 150
 OVERLAP = 15
@@ -306,3 +308,72 @@ def test_recent_comments_reach_the_prompt_and_none_is_spelled_out() -> None:
 
     assert "- 앞 댓글 하나" in with_recent
     assert "\n없음\n" in without
+
+
+MESSAGE = "창가 룸 이야기 정말 잘 봤어요ㅎㅎ 우리 서로이웃 해요!"
+
+
+def _theme(comment: str | None, message: str | None, skip: CommentSkipReason | None = None) -> ThemeCommentDraft:
+    return ThemeCommentDraft(comment=comment, skip_reason=skip, buddy_message=message)
+
+
+def test_neighbor_finding_draft_returns_the_comment_with_its_request_message(
+    settings: Settings, tmp_path: Path
+) -> None:
+    caller = FakeCaller([_theme(GOOD, f"  {MESSAGE}\n")])
+
+    drafted = draft_comment(caller, settings, POST, recent=[], rules=RULES, raw_dir=tmp_path, buddy_rules=BUDDY_RULES)
+
+    assert (drafted.comment, drafted.buddy_message, drafted.attempts) == (GOOD, MESSAGE, 1)
+    assert "## 서로이웃 신청 메시지" in caller.prompts[0]
+
+
+def test_reply_visit_draft_asks_for_no_request_message(settings: Settings, tmp_path: Path) -> None:
+    caller = FakeCaller([CommentDraft(comment=GOOD, skip_reason=None)])
+
+    drafted = draft_comment(caller, settings, POST, recent=[], rules=RULES, raw_dir=tmp_path)
+
+    assert drafted.buddy_message is None
+    assert "서로이웃 신청 메시지" not in caller.prompts[0]
+
+
+def test_asking_for_mutual_neighbors_is_allowed_only_in_the_request_message() -> None:
+    comment_reasons = check_comment(MESSAGE, POST, rules=RULES, chars_min=20, chars_max=80, overlap_min_chars=OVERLAP)
+    message_reasons = check_comment(
+        MESSAGE, POST, rules=BUDDY_RULES, chars_min=20, chars_max=80, overlap_min_chars=OVERLAP
+    )
+
+    assert any("이웃 요청" in reason for reason in comment_reasons)
+    assert message_reasons == []
+
+
+def test_request_message_still_follows_the_other_comment_rules() -> None:
+    message = "아드님이랑 가기 좋겠어요. 우리 서로이웃 해요!"
+
+    reasons = check_comment(message, POST, rules=BUDDY_RULES, chars_min=20, chars_max=80, overlap_min_chars=OVERLAP)
+
+    assert any("가족 · 지인" in reason for reason in reasons)
+
+
+@pytest.mark.parametrize(
+    ("first", "reason"),
+    [(None, "buddy_message 가 null"), ("서로이웃 해요", "서로이웃 메시지 — 길이 7자")],
+    ids=["missing_message", "message_too_short"],
+)
+def test_comment_with_a_bad_request_message_is_rewritten_with_the_message_reasons(
+    settings: Settings, tmp_path: Path, first: str | None, reason: str
+) -> None:
+    caller = FakeCaller([_theme(GOOD, first), _theme(GOOD, MESSAGE)])
+
+    drafted = draft_comment(caller, settings, POST, recent=[], rules=RULES, raw_dir=tmp_path, buddy_rules=BUDDY_RULES)
+
+    assert (drafted.comment, drafted.buddy_message, drafted.attempts) == (GOOD, MESSAGE, 2)
+    assert reason in caller.prompts[1]
+
+
+def test_skipped_neighbor_finding_post_has_no_request_message(settings: Settings, tmp_path: Path) -> None:
+    caller = FakeCaller([_theme(None, None, skip="heavy")])
+
+    drafted = draft_comment(caller, settings, POST, recent=[], rules=RULES, raw_dir=tmp_path, buddy_rules=BUDDY_RULES)
+
+    assert (drafted.skip_reason, drafted.buddy_message, len(caller.prompts)) == ("heavy", None, 1)

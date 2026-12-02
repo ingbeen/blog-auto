@@ -34,6 +34,7 @@ ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 PALETTE_COLORS_MIN = 5
 BODY_BACKGROUND = "#FFFFFF"
 CONTRAST_MIN = 4.5
+BUDDY_MESSAGE_NAVER_MAX = 400
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 UnitInterval = Annotated[float, Field(ge=0.0, le=1.0)]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
@@ -432,8 +433,9 @@ class PublisherConfig(_Section):
 
 
 class CommentConfig(_Section):
-    targets_file: RepoPath
     reply_visit_days: NonNegativeInt
+    theme_pages_max: NonNegativeInt
+    buddy_daily_limit: NonNegativeInt
     daily_limit: NonNegativeInt
     visits_extra_min: NonNegativeInt
     visits_extra_ratio: UnitInterval
@@ -443,6 +445,8 @@ class CommentConfig(_Section):
     body_tail_chars: NonNegativeInt
     chars_min: PositiveInt
     chars_max: PositiveInt
+    buddy_chars_min: PositiveInt
+    buddy_chars_max: PositiveInt
     read_chars_per_minute: PositiveInt
     read_seconds_min: NonNegativeFloat
     read_seconds_max: NonNegativeFloat
@@ -457,6 +461,10 @@ class CommentConfig(_Section):
         _require_not_greater(self.body_chars_min, self.body_chars_max, "body_chars_min", "body_chars_max")
         _require_not_greater(self.body_tail_chars, self.body_chars_max, "body_tail_chars", "body_chars_max")
         _require_not_greater(self.chars_min, self.chars_max, "chars_min", "chars_max")
+        _require_not_greater(self.buddy_chars_min, self.buddy_chars_max, "buddy_chars_min", "buddy_chars_max")
+        _require_not_greater(
+            self.buddy_chars_max, BUDDY_MESSAGE_NAVER_MAX, "buddy_chars_max", "네이버 서로이웃 메시지 상한"
+        )
         _require_not_greater(self.read_seconds_min, self.read_seconds_max, "read_seconds_min", "read_seconds_max")
         _require_not_greater(self.typing_ms_min, self.typing_ms_max, "typing_ms_min", "typing_ms_max")
         _require_not_greater(self.gap_seconds_min, self.gap_seconds_max, "gap_seconds_min", "gap_seconds_max")

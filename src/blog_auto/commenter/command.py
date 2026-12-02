@@ -117,9 +117,11 @@ def comment_in_run(
 
 
 def comment_exit_code(report: CommentReport) -> int:
-    if any(outcome.result in ("FAILED", "STOPPED") for outcome in report.outcomes):
+    if any(outcome.result in ("FAILED", "STOPPED") or outcome.buddy == "FAILED" for outcome in report.outcomes):
         return 1
     if report.reply is not None and report.reply.error is not None:
+        return 1
+    if report.theme is not None and report.theme.error is not None:
         return 1
     if report.stop_kind is not None and report.stop_kind is not FailureKind.LIMIT:
         return 1
@@ -128,12 +130,10 @@ def comment_exit_code(report: CommentReport) -> int:
 
 def comment_summary(report: CommentReport, error: str | None) -> dict[str, Any]:
     return {
-        "list_missing": report.list_missing,
-        "invalid": [line for line, _ in report.invalid],
         "stopped": report.stopped,
         "stop_kind": report.stop_kind,
-        "remaining": report.remaining,
         "reply": None if report.reply is None else asdict(report.reply),
+        "theme": None if report.theme is None else asdict(report.theme),
         "outcomes": [
             {
                 "source": outcome.source,
@@ -146,6 +146,10 @@ def comment_summary(report: CommentReport, error: str | None) -> dict[str, Any]:
                 "liked": outcome.liked,
                 "clicked": outcome.clicked,
                 "posted": outcome.posted,
+                "warning": outcome.warning,
+                "buddy": outcome.buddy,
+                "buddy_reason": outcome.buddy_reason,
+                "buddy_message": outcome.buddy_message,
             }
             for outcome in report.outcomes
         ],

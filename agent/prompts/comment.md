@@ -5,7 +5,9 @@
   chars_min, chars_max  댓글 글자 수 범위 (공백 포함)
   banned_md         자동 검사가 막는 표현 목록 (agent/rules/comment_banned.toml)
   retry_feedback    앞 댓글이 자동 검사에 걸린 사유 목록 — 처음에는 빈 목록
-출력: CommentDraft {comment, skip_reason}
+  buddy             이웃 찾기 대상이면 참 — 서로이웃 신청 메시지도 쓴다
+  buddy_chars_min, buddy_chars_max  메시지 글자 수 범위 (공백 포함, buddy 가 거짓이면 0)
+출력: CommentDraft {comment, skip_reason} — buddy 가 참이면 ThemeCommentDraft {comment, skip_reason, buddy_message}
 #}
 # 댓글 쓰기
 
@@ -60,6 +62,18 @@
 댓글에 아래 표현이 하나라도 있으면 등록하지 않는다.
 
 {{ banned_md }}
+{% if buddy %}
+
+## 서로이웃 신청 메시지
+
+댓글을 단 뒤 이 글쓴이에게 서로이웃을 신청한다. 신청 창에 함께 보낼 메시지를 `buddy_message` 에 쓴다.
+
+- 이 댓글에서 짚은 것을 들어 그 글을 잘 봤다고 하고, 서로이웃 하자고 청한다 — 친근한 해요체 1 ~ 2문장
+- {{ buddy_chars_min }} ~ {{ buddy_chars_max }}자, 줄바꿈 없이 한 문단
+- 댓글의 문장을 그대로 되풀이하지 않는다
+- 말투 · 규칙은 댓글과 같다 — 위 「자동 검사」의 표현도 쓰지 않는다. 다만 「내 블로그 홍보 · 이웃 요청」 묶음(서로이웃 · 이웃 신청을 청하는 말)은 메시지에서만 쓴다
+- 댓글을 쓰지 않을 글이면(skip_reason) 메시지도 null
+{% endif %}
 {% if retry_feedback %}
 
 ## 앞 댓글이 걸린 사유 — 고쳐서 새로 쓴다
@@ -71,4 +85,4 @@
 
 ## 출력
 
-댓글을 쓰면 `comment` 에 댓글, `skip_reason` 은 null. 쓰지 않을 글이면 `comment` 는 null, `skip_reason` 은 `heavy`(부고 · 투병 · 사고처럼 무거운 글) · `thin`(본문이 거의 없어 짚을 내용이 없는 글) 중 하나.
+댓글을 쓰면 `comment` 에 댓글, `skip_reason` 은 null. 쓰지 않을 글이면 `comment` 는 null, `skip_reason` 은 `heavy`(부고 · 투병 · 사고처럼 무거운 글) · `thin`(본문이 거의 없어 짚을 내용이 없는 글) 중 하나.{% if buddy %} 댓글을 쓰면 `buddy_message` 에 서로이웃 신청 메시지, 쓰지 않을 글이면 null.{% endif %}

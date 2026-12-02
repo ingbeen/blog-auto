@@ -7,16 +7,18 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlparse
 
-from playwright.sync_api import BrowserContext, Dialog, Frame, Locator, Page, sync_playwright
+from playwright.sync_api import BrowserContext, Dialog, Frame, Locator, Page, Response, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser import chrome
 from blog_auto.clock import KST
 from blog_auto.commenter.flow import (
+    BuddyResult,
     CommentDriver,
     Commenter,
     CommentStop,
@@ -26,16 +28,26 @@ from blog_auto.commenter.flow import (
     Posted,
     PostView,
 )
+from blog_auto.commenter.theme import ThemePost, parse_theme_list
 from blog_auto.config import Settings
 from blog_auto.publisher.guard import (
+    BUDDY_ADD_FORM,
+    BUDDY_APPLY_FORM,
+    BUDDY_MESSAGE,
+    BUDDY_MUTUAL_RADIO,
     COMMENT_BOX_ID,
     COMMENT_SUBMIT,
     COMMENT_SUBMIT_LABEL,
     MY_LIKE,
     PublishGuardError,
     like_state,
+    mutual_choice_closed,
+    safe_buddy_next,
+    safe_choose_mutual,
+    safe_open_buddy_popup,
     safe_open_comment_box,
     safe_press_like,
+    safe_submit_buddy,
     safe_submit_comment,
 )
 from blog_auto.publisher.session import logged_in
@@ -47,6 +59,7 @@ from blog_auto.style.extract import (
     is_read_host,
     parse_rss,
 )
+from blog_auto.text import one_line
 
 DESKTOP_POST_URL = "https://blog.naver.com/{blog_id}/{log_no}"
 BLOG_PAGE_PREFIX = "https://blog.naver.com/"
@@ -103,6 +116,22 @@ ADMIN_ROWS_JS = """
 })
 """
 LINK_HREFS_JS = "(links) => links.map((link) => link.href)"
+THEME_URL = "https://section.blog.naver.com/ThemePost.naver?directoryNo=0&activeDirectorySeq=0&currentPage={page}"
+THEME_HOST = "section.blog.naver.com"
+THEME_LIST_PATH = "/ajax/DirectoryPostList.naver"
+THEME_PAGE_PARAM = "pageNo"
+THEME_LIST_TIMEOUT_SECONDS = 20
+BUDDY_BUTTONS = ("a._addBuddyPop", "a._buddy_popup_btn")
+BUDDY_ADD_TITLE = "네이버 :: 이웃추가"
+BUDDY_DONE_TITLE = "네이버 :: 이웃추가 완료"
+BUDDY_DONE_TEXT = "서로이웃을 신청하였습니다"
+BUDDY_PENDING_DIALOG = "alert: 서로이웃 신청 진행중입니다."
+BUDDY_SETTINGS_FORM = 'form[name="buddyOrDelFrm"]'
+BUDDY_WINDOW_FORMS = f"{BUDDY_ADD_FORM}, {BUDDY_SETTINGS_FORM}"
+BUDDY_MESSAGE_ID = "message"
+BUDDY_WINDOW_TIMEOUT_MS = 10000
+BUDDY_STEP_TIMEOUT_SECONDS = 10
+BuddyWindow = Literal["ADD", "NOT_ACCEPTING", "UNKNOWN"]
 
 
 @dataclass(frozen=True)
@@ -160,6 +189,30 @@ def comment_count(label: str) -> int | None:
 def read_comment_count(frame: Frame, log_no: str) -> int | None:
     button = frame.locator(COMMENT_BUTTON.format(log_no=log_no))
     return comment_count(button.inner_text()) if button.count() == 1 else None
+
+
+def buddy_label(frame: Frame) -> str | None:
+    for selector in BUDDY_BUTTONS:
+        buttons = frame.locator(selector).filter(visible=True)
+        count = buttons.count()
+        if count == 1:
+            return " ".join(buttons.inner_text().split())
+        if count > 1:
+            return None
+    return None
+
+
+def buddy_window_state(popup: Page) -> tuple[BuddyWindow, str]:
+    title = popup.title()
+    forms = popup.locator(BUDDY_ADD_FORM).count()
+    radios = popup.locator(BUDDY_ADD_FORM).locator(BUDDY_MUTUAL_RADIO)
+    seen = (
+        f"창 제목 「{title}」 · 이웃추가 양식 {forms}개 · 서로이웃 설정 양식"
+        f" {popup.locator(BUDDY_SETTINGS_FORM).count()}개 · 「서로이웃」 선택지 {radios.count()}개"
+    )
+    if title != BUDDY_ADD_TITLE or forms != 1 or radios.count() != 1:
+        return "UNKNOWN", seen
+    return ("NOT_ACCEPTING" if mutual_choice_closed(radios) else "ADD"), seen
 
 
 def require_write_box_ready(box: Locator, field: Locator, *, wait_ms: int) -> None:
@@ -230,6 +283,34 @@ class ChromeCommentDriver:
         hrefs: list[str] = page.locator(ADMIN_PAGER_LINKS).evaluate_all(LINK_HREFS_JS)
         return any(parse_qs(urlparse(href).query).get(ADMIN_PAGE_PARAM) == [str(number)] for href in hrefs)
 
+    def theme_posts(self, page: int) -> list[ThemePost]:
+        tab = self._tab()
+        listed: list[Response] = []
+
+        def keep(response: Response) -> None:
+            parsed = urlparse(response.url)
+            if parsed.path == THEME_LIST_PATH and parse_qs(parsed.query).get(THEME_PAGE_PARAM) == [str(page)]:
+                listed.append(response)
+
+        tab.on("response", keep)
+        try:
+            tab.goto(THEME_URL.format(page=page), wait_until="load")
+            if urlparse(tab.url).hostname != THEME_HOST:
+                raise CommentStop(FailureKind.AUTH, self._not_blog(tab))
+            deadline = time.monotonic() + THEME_LIST_TIMEOUT_SECONDS
+            while not listed and time.monotonic() < deadline:
+                tab.wait_for_timeout(POLL_SECONDS * 1000)
+        finally:
+            tab.remove_listener("response", keep)
+        if not listed:
+            raise RuntimeError(
+                f"주제별 보기 {page}쪽을 열었지만 목록 응답이 {THEME_LIST_TIMEOUT_SECONDS}초 안에 오지 않았습니다"
+                " — 화면이 바뀌었을 수 있습니다"
+            )
+        if not listed[0].ok:
+            raise RuntimeError(f"주제별 보기 {page}쪽 목록 응답이 {listed[0].status} 입니다")
+        return parse_theme_list(listed[0].text())
+
     def latest_log_no(self, blog_id: str) -> str | None:
         page = self._tab()
         response = page.goto(RSS_URL.format(blog_id=blog_id), wait_until="load")
@@ -239,14 +320,12 @@ class ChromeCommentDriver:
             return None
         if response is None or not response.ok:
             status = None if response is None else response.status
-            raise RuntimeError(
-                f"RSS 를 받지 못했습니다 (상태 {status}) — 이 줄은 지웁니다. 다시 달려면 목록에 다시 넣으세요"
-            )
+            raise RuntimeError(f"RSS 를 받지 못했습니다 (상태 {status})")
         refs = parse_rss(response.text(), blog_id)
         if not refs:
             raise RuntimeError(
-                "RSS 는 받았는데 이 블로그의 글을 하나도 읽지 못했습니다 — 글이 없는 블로그이거나 RSS 꼴이 바뀌었을 수"
-                " 있습니다. 이 줄은 지웁니다. 다시 달려면 목록에 다시 넣으세요"
+                "RSS 는 받았는데 이 블로그의 글을 하나도 읽지 못했습니다"
+                " — 글이 없는 블로그이거나 RSS 형식이 바뀌었을 수 있습니다"
             )
         return refs[0].log_no
 
@@ -279,6 +358,7 @@ class ChromeCommentDriver:
             readable=readable,
             like=self._like_view(frame, log_no),
             comment_count=read_comment_count(frame, log_no),
+            buddy_label=buddy_label(frame),
         )
 
     def dwell(self, seconds: float) -> None:
@@ -375,6 +455,111 @@ class ChromeCommentDriver:
         self._pause()
         return Posted(declined=False, liked=self._like(frame, log_no, shots_dir))
 
+    def request_buddy(
+        self,
+        message: str,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        confirm: Confirm | None,
+    ) -> BuddyResult:
+        frame, _ = self._current()
+        button = _visible_buddy_button(frame)
+        button.scroll_into_view_if_needed()
+        self._pause()
+        seen = len(self._dialogs)
+        try:
+            with self._context.expect_page(timeout=BUDDY_WINDOW_TIMEOUT_MS) as info:
+                self._guarded(lambda: safe_open_buddy_popup(button))
+        except PlaywrightTimeoutError:
+            if len(self._dialogs) > seen:
+                return BuddyResult(
+                    "UNKNOWN",
+                    f"「이웃추가」 뒤 신청 창 대신 글 화면에 확인창 {self._dialogs[seen:]} — 신청은 보내지 않았습니다",
+                )
+            raise
+        popup = info.value
+        dialogs: list[str] = []
+
+        def keep(dialog: Dialog) -> None:
+            dialogs.append(f"{dialog.type}: {dialog.message}")
+            dialog.dismiss()
+
+        popup.on("dialog", keep)
+        shots_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            return self._request_in(popup, dialogs, message, shots_dir, before_click, confirm)
+        finally:
+            if not popup.is_closed():
+                popup.close()
+
+    def _request_in(
+        self,
+        popup: Page,
+        dialogs: list[str],
+        message: str,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        confirm: Confirm | None,
+    ) -> BuddyResult:
+        popup.wait_for_load_state("load")
+        _wait_in_window(popup, dialogs, lambda: popup.locator(BUDDY_WINDOW_FORMS).count() > 0)
+        if dialogs:
+            return BuddyResult("UNKNOWN", f"신청 창을 연 뒤 확인창 {dialogs} — 아무것도 누르지 않았습니다")
+        popup.wait_for_load_state("load")
+        state, seen = buddy_window_state(popup)
+        popup.screenshot(path=shots_dir / "buddy-window.png")
+        if state == "NOT_ACCEPTING":
+            return BuddyResult("NOT_ACCEPTING", "서로이웃 신청을 받지 않는 블로거입니다")
+        if state == "UNKNOWN":
+            return BuddyResult("UNKNOWN", f"신청 창이 예상한 화면과 달라 누르지 않았습니다 — {seen}")
+        self._pause()
+        self._guarded(lambda: safe_choose_mutual(popup))
+        self._pause()
+        self._guarded(lambda: safe_buddy_next(popup))
+        form_ready = _wait_in_window(popup, dialogs, lambda: popup.locator(BUDDY_APPLY_FORM).count() == 1)
+        if dialogs == [BUDDY_PENDING_DIALOG]:
+            return BuddyResult("PENDING", "이미 서로이웃을 신청해 둔 블로거입니다")
+        if dialogs or not form_ready:
+            shown = f"확인창 {dialogs}" if dialogs else f"{BUDDY_STEP_TIMEOUT_SECONDS}초 안에 신청 양식이 뜨지 않음"
+            return BuddyResult("UNKNOWN", f"첫 「다음」 뒤 {shown} — 신청은 보내지 않았습니다")
+        self._type_message(popup, message)
+        popup.screenshot(path=shots_dir / "buddy-before.png")
+        if (stopped := _before_last_next(popup, dialogs, message)) is not None:
+            return stopped
+        summary = f"서로이웃 신청 메시지 ({len(message)}자): {message}\n화면: {shots_dir}"
+        if confirm is not None and not confirm(summary):
+            return BuddyResult("DECLINED", "누르지 않기로 함")
+        self._pause()
+        if (stopped := _before_last_next(popup, dialogs, message)) is not None:
+            return stopped
+        before_click()
+        self._guarded(lambda: safe_submit_buddy(popup, message))
+        done = _wait_in_window(popup, dialogs, lambda: _request_done(popup))
+        if dialogs:
+            return BuddyResult("UNKNOWN", f"마지막 「다음」 뒤 확인창 {dialogs} — 신청됐는지 모릅니다")
+        if not done:
+            raise RuntimeError(
+                f"마지막 「다음」 뒤 {BUDDY_STEP_TIMEOUT_SECONDS}초 안에 완료 문구가 보이지 않았습니다"
+                " — 신청됐을 수 있습니다"
+            )
+        popup.screenshot(path=shots_dir / "buddy-done.png")
+        return BuddyResult("REQUESTED")
+
+    def _type_message(self, popup: Page, message: str) -> None:
+        field = popup.locator(BUDDY_APPLY_FORM).locator(BUDDY_MESSAGE)
+        if field.count() != 1:
+            raise RuntimeError(f"신청 메시지 칸이 {field.count()}개 — 정확히 1개일 때만 씁니다")
+        self._pause()
+        field.focus()
+        if popup.evaluate(ACTIVE_ID_JS) != BUDDY_MESSAGE_ID:
+            raise RuntimeError("포커스가 신청 메시지 칸이 아니라 치지 않았습니다")
+        config = self._settings.comment
+        for char in message:
+            popup.keyboard.type(char)
+            time.sleep(self._rng.randint(config.typing_ms_min, config.typing_ms_max) / 1000)
+        time.sleep(1)
+
     def _before_submit(self, frame: Frame, box: Locator, field: Locator, field_id: str, text: str) -> list[str]:
         problems = []
         typed = " ".join(field.inner_text().split())
@@ -457,6 +642,46 @@ class ChromeCommentDriver:
             f"블로그가 아닌 화면({page.url})으로 넘어가 멈췄습니다 — 로그인 · 보안 확인일 수 있습니다."
             " 아무것도 누르지 않았습니다 → uv run blog chrome login"
         )
+
+
+def _visible_buddy_button(frame: Frame) -> Locator:
+    for selector in BUDDY_BUTTONS:
+        buttons = frame.locator(selector).filter(visible=True)
+        if buttons.count() > 0:
+            return buttons
+    return frame.locator(BUDDY_BUTTONS[0]).filter(visible=True)
+
+
+def _before_last_next(popup: Page, dialogs: list[str], message: str) -> BuddyResult | None:
+    if dialogs == [BUDDY_PENDING_DIALOG]:
+        return BuddyResult("PENDING", "이미 서로이웃을 신청해 둔 블로거입니다")
+    if dialogs:
+        return BuddyResult("UNKNOWN", f"마지막 「다음」 전 확인창 {dialogs} — 신청은 보내지 않았습니다")
+    field = popup.locator(BUDDY_APPLY_FORM).locator(BUDDY_MESSAGE)
+    if field.count() != 1:
+        raise RuntimeError(f"신청 메시지 칸이 {field.count()}개 — 마지막 「다음」을 누르지 않았습니다")
+    typed = one_line(field.input_value())
+    if typed != message:
+        raise RuntimeError(f"메시지 칸 글자가 메시지와 달라 마지막 「다음」을 누르지 않았습니다 ({typed!r})")
+    return None
+
+
+def _request_done(popup: Page) -> bool:
+    return popup.title() == BUDDY_DONE_TITLE or BUDDY_DONE_TEXT in popup.locator("body").inner_text()
+
+
+def _wait_in_window(popup: Page, dialogs: list[str], ready: Callable[[], bool]) -> bool:
+    deadline = time.monotonic() + BUDDY_STEP_TIMEOUT_SECONDS
+    while time.monotonic() < deadline and not dialogs and not popup.is_closed():
+        try:
+            if ready():
+                return True
+            popup.wait_for_timeout(POLL_SECONDS * 1000)
+        except PlaywrightError:
+            if popup.is_closed():
+                return False
+            time.sleep(POLL_SECONDS)
+    return False
 
 
 @contextmanager

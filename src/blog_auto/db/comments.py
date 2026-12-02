@@ -9,7 +9,7 @@ def start_comment(
     blog_id: str,
     log_no: str | None,
     started_at: str,
-    source: str = "LIST",
+    source: str,
 ) -> int:
     cursor = connection.execute(
         "INSERT INTO comments (RUN_ID, TARGET_LINE, BLOG_ID, LOG_NO, STARTED_AT, SOURCE) VALUES (?, ?, ?, ?, ?, ?)",
@@ -56,6 +56,15 @@ def clicked_before(connection: sqlite3.Connection, blog_id: str, log_no: str) ->
     row = connection.execute(
         "SELECT 1 FROM comments WHERE BLOG_ID = ? AND LOG_NO = ? AND CLICKED_AT IS NOT NULL LIMIT 1",
         (blog_id, log_no),
+    ).fetchone()
+    return row is not None
+
+
+def met_before(connection: sqlite3.Connection, blog_id: str) -> bool:
+    row = connection.execute(
+        "SELECT 1 FROM comments WHERE BLOG_ID = ?"
+        " AND (CLICKED_AT IS NOT NULL OR (SOURCE = 'THEME' AND RESULT IN ('SKIPPED', 'FAILED'))) LIMIT 1",
+        (blog_id,),
     ).fetchone()
     return row is not None
 

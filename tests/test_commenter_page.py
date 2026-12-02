@@ -1,3 +1,4 @@
+import json
 import random
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
@@ -9,12 +10,15 @@ from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playw
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
+from blog_auto.commenter import page as page_module
 from blog_auto.commenter.flow import Commenter, CommentStop
 from blog_auto.commenter.page import (
     COMMENT_INPUT,
     AdminRow,
     ChromeCommentDriver,
     admin_row,
+    buddy_label,
+    buddy_window_state,
     comment_count,
     commenters_from_rows,
     post_text,
@@ -29,6 +33,14 @@ OWNER = "me_blog"
 ADMIN_PATTERN = "https://admin.blog.naver.com/**"
 BOX_ID = "naverComment_201_100000000010"
 RSS_PATTERN = "https://rss.blog.naver.com/**"
+THEME_PATTERN = "https://section.blog.naver.com/**"
+THEME_APP = """<html><body><script>
+const page = new URLSearchParams(location.search).get('currentPage');
+fetch('/ajax/DirectoryPostList.naver?directorySeq=0&pageNo=' + page);
+</script></body></html>"""
+OTHER_PAGE_APP = """<html><body><script>
+fetch('/ajax/DirectoryPostList.naver?directorySeq=0&pageNo=1');
+</script></body></html>"""
 SUBMIT_TAG = '<button class="u_cbox_btn_upload" data-action="write#request"'
 LATE_SUBMIT_SCRIPT = """<script>
 setTimeout(() => {
@@ -186,6 +198,115 @@ def test_comment_count_is_read_only_from_the_single_comment_button_of_that_post(
     page.set_content(html)
 
     assert read_comment_count(page.main_frame, "7") == count
+
+
+@pytest.mark.parametrize(
+    ("html", "label"),
+    [
+        (
+            '<a href="#" class="btn _addBuddyPop">이웃추가</a><a href="#" class="_buddy_popup_btn">서로이웃</a>',
+            "이웃추가",
+        ),
+        (
+            '<a href="#" class="_addBuddyPop" style="display:none">이웃추가</a>'
+            '<a href="#" class="_buddy_popup_btn"> 서로이웃</a>',
+            "서로이웃",
+        ),
+        (
+            '<a href="#" class="_addBuddyPop">이웃추가</a><a href="#" class="_addBuddyPop">이웃추가</a>'
+            '<a href="#" class="_buddy_popup_btn">이웃추가</a>',
+            None,
+        ),
+        ('<a href="#" class="_addBuddy" style="display:none">이웃추가</a>', None),
+    ],
+    ids=["profile_button_first", "post_header_when_the_profile_button_is_hidden", "two_profile_buttons", "only_hidden"],
+)
+def test_neighbor_button_label_is_read_from_exactly_one_visible_button(
+    page: Page, html: str, label: str | None
+) -> None:
+    page.set_content(html)
+
+    assert buddy_label(page.main_frame) == label
+
+
+def _theme_list(page: str) -> str:
+    posts = [
+        {
+            "postUrl": f"https://blog.naver.com/page{page}_blog/22450000000{number}",
+            "logNo": int(f"22450000000{number}"),
+            "commentCnt": number,
+            "commentEnable": True,
+            "sympathyEnable": True,
+        }
+        for number in (1, 2)
+    ]
+    return ")]}',\n" + json.dumps({"result": {"totalCount": 1000, "postList": posts}})
+
+
+@pytest.fixture
+def theme_driver(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path
+) -> Callable[[str], tuple[ChromeCommentDriver, list[str]]]:
+    def make(app: str) -> tuple[ChromeCommentDriver, list[str]]:
+        asked: list[str] = []
+
+        def answer(route: Route) -> None:
+            url = urlparse(route.request.url)
+            if url.path == "/ThemePost.naver":
+                route.fulfill(status=200, body=app, content_type="text/html; charset=utf-8")
+                return
+            page = parse_qs(url.query)["pageNo"][0]
+            asked.append(page)
+            route.fulfill(status=200, body=_theme_list(page), content_type="application/json; charset=utf-8")
+
+        context.route(THEME_PATTERN, answer)
+        settings = load_settings(write_config({}), tmp_path / ".env")
+        return ChromeCommentDriver(context, settings, random.Random(7)), asked
+
+    return make
+
+
+def test_theme_posts_are_read_from_the_list_the_screen_asks_for_that_page(
+    theme_driver: Callable[[str], tuple[ChromeCommentDriver, list[str]]],
+) -> None:
+    driver, asked = theme_driver(THEME_APP)
+
+    posts = driver.theme_posts(2)
+
+    assert [(post.blog_id, post.log_no, post.comment_count) for post in posts] == [
+        ("page2_blog", "224500000001", 1),
+        ("page2_blog", "224500000002", 2),
+    ]
+    assert asked == ["2"]
+
+
+@pytest.mark.parametrize("app", ["<html><body>점검 중</body></html>", OTHER_PAGE_APP], ids=["no_list", "other_page"])
+def test_theme_screen_without_the_list_of_that_page_fails_as_a_changed_screen(
+    theme_driver: Callable[[str], tuple[ChromeCommentDriver, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    app: str,
+) -> None:
+    monkeypatch.setattr(page_module, "THEME_LIST_TIMEOUT_SECONDS", 1)
+    driver, _ = theme_driver(app)
+
+    with pytest.raises(RuntimeError, match="목록 응답"):
+        driver.theme_posts(2)
+
+
+def test_theme_screen_that_lands_outside_the_section_host_stops_everything_as_auth(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    context.route(
+        THEME_PATTERN,
+        lambda route: route.fulfill(status=302, headers={"Location": "https://nid.naver.com/nidlogin.login"}),
+    )
+    context.route("https://nid.naver.com/**", lambda route: route.fulfill(status=200, body="<html>로그인</html>"))
+    driver = ChromeCommentDriver(context, load_settings(write_config({}), tmp_path / ".env"), random.Random(7))
+
+    with pytest.raises(CommentStop) as raised:
+        driver.theme_posts(1)
+
+    assert raised.value.kind is FailureKind.AUTH
 
 
 def _rss(*links: str) -> str:
@@ -398,3 +519,263 @@ def test_admin_page_that_lands_outside_the_admin_host_stops_everything_as_auth(
         driver.recent_commenters(OWNER, SINCE)
 
     assert raised.value.kind is FailureKind.AUTH
+
+
+BUDDY_POST_PAGE = (
+    '<html><body><a href="#" class="btn _addBuddyPop" onclick="window.open('
+    "'https://blog.naver.com/BuddyAdd.naver?blogId=a_blog&trackingCode=profile_buddy_button', 'buddy',"
+    " 'width=500,height=500'); return false;\">이웃추가</a></body></html>"
+)
+BUDDY_MESSAGE = "창가 룸 글 잘 봤어요 우리 서로이웃 해요"
+
+
+def _buddy_first(mutual: str = "") -> str:
+    return (
+        "<html><head><title>네이버 :: 이웃추가</title></head><body>"
+        '<form name="buddyFrm" method="POST" action="BuddyAdd.naver">'
+        '<input type="hidden" name="blogId" value="a_blog">'
+        '<span class="wrap_radio checked"><input type="radio" class="radio_button_buddy" id="buddy_add"'
+        ' name="relation" value="0" checked><label for="buddy_add">이웃</label></span>'
+        '<span class="wrap_radio"><input type="radio" class="radio_button_buddy" id="each_buddy_add"'
+        f' name="relation" value="1" {mutual}><label for="each_buddy_add">서로이웃</label></span>'
+        '<a href="#" class="button_cancel" onclick="window.close()">취소</a>'
+        '<a href="#" class="button_next _buddyAddNext" onclick="document.buddyFrm.submit(); return false;">다음</a>'
+        "</form></body></html>"
+    )
+
+
+BUDDY_SETTINGS = (
+    "<html><head><title>서로이웃 설정 : 네이버 블로그</title></head><body>"
+    '<form name="buddyOrDelFrm" method="post" action="BuddyAdd.naver">'
+    '<input type="radio" id="buddy_change" name="relation" value="0" checked><label for="buddy_change">변경</label>'
+    '<input type="radio" id="buddy_delete" name="relation" value="-1"><label for="buddy_delete">취소</label>'
+    '<a href="#" class="button_next _buddyAddNext" onclick="document.buddyOrDelFrm.submit(); return false;">다음</a>'
+    "</form></body></html>"
+)
+BUDDY_APPLY = (
+    "<html><head><title>네이버</title></head><body>"
+    '<form name="buddyApplyFrm" method="post" action="BuddyAdd.naver">'
+    '<input type="hidden" name="relation" id="relation" value="1">'
+    '<textarea name="message" id="message" class="text_box _bothBuddyAddMessage"></textarea>'
+    '<a href="#" class="button_cancel" onclick="window.close()">취소</a>'
+    '<a href="#" class="button_next _addBothBuddy" onclick="document.forms[\'buddyApplyFrm\'].submit(); return false;">'
+    "다음</a></form></body></html>"
+)
+BUDDY_PENDING = "<html><body><script>alert('서로이웃 신청 진행중입니다.'); window.close();</script></body></html>"
+BUDDY_DONE = (
+    "<html><head><title>네이버 :: 이웃추가 완료</title></head>"
+    "<body><p>a님에게 서로이웃을 신청하였습니다.</p></body></html>"
+)
+
+BuddySite = Callable[..., tuple[ChromeCommentDriver, list[str], list[dict[str, list[str]]]]]
+
+
+@pytest.fixture
+def buddy_site(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> BuddySite:
+    monkeypatch.setattr(page_module, "PAUSE_SECONDS", (0.0, 0.0))
+
+    def make(
+        first: str, after_first: str = BUDDY_APPLY, after_last: str = BUDDY_DONE, post: str = BUDDY_POST_PAGE
+    ) -> tuple[ChromeCommentDriver, list[str], list[dict[str, list[str]]]]:
+        events: list[str] = []
+        forms: list[dict[str, list[str]]] = []
+
+        def answer(route: Route) -> None:
+            request = route.request
+            body = post
+            if urlparse(request.url).path == "/BuddyAdd.naver" and request.method == "POST":
+                form = parse_qs(request.post_data or "", keep_blank_values=True)
+                forms.append(form)
+                events.append("last" if "message" in form else "first")
+                body = after_last if "message" in form else after_first
+            elif urlparse(request.url).path == "/BuddyAdd.naver":
+                body = first
+            route.fulfill(status=200, body=body, content_type="text/html; charset=utf-8")
+
+        context.route("https://blog.naver.com/**", answer)
+        typing = {"typing_ms_min = 100": "typing_ms_min = 0", "typing_ms_max = 300": "typing_ms_max = 0"}
+        driver = ChromeCommentDriver(context, load_settings(write_config(typing), tmp_path / ".env"), random.Random(7))
+        tab = driver._tab()
+        tab.goto("https://blog.naver.com/a_blog/1")
+        driver._frame, driver._log_no = tab.main_frame, "1"
+        return driver, events, forms
+
+    return make
+
+
+def _drawn_late(html: str) -> str:
+    return (
+        "<html><head><title>Loading</title></head><body><script>"
+        f"setTimeout(() => {{ document.open(); document.write({json.dumps(html)}); document.close(); }}, 500);"
+        "</script></body></html>"
+    )
+
+
+def _message_box_with(oninput: str) -> str:
+    return BUDDY_APPLY.replace('<textarea name="message"', f'<textarea oninput="{oninput}" name="message"')
+
+
+def _request(driver: ChromeCommentDriver, events: list[str], tmp_path: Path, answer: bool | None = None) -> str:
+    confirm = None if answer is None else (lambda _summary: answer)
+    result = driver.request_buddy(
+        BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: events.append("click"), confirm=confirm
+    )
+    return result.state
+
+
+def test_request_picks_mutual_types_the_message_and_clicks_only_after_recording_the_click(
+    buddy_site: BuddySite, context: BrowserContext, tmp_path: Path
+) -> None:
+    driver, events, forms = buddy_site(_buddy_first())
+
+    state = _request(driver, events, tmp_path)
+
+    assert state == "REQUESTED"
+    assert events == ["first", "click", "last"]
+    assert (forms[0]["relation"], forms[1]["message"]) == (["1"], [BUDDY_MESSAGE])
+    assert [page.url for page in context.pages if "BuddyAdd" in page.url] == []
+
+
+@pytest.mark.parametrize(
+    ("first", "state"),
+    [(_buddy_first("disabled"), "NOT_ACCEPTING"), (BUDDY_SETTINGS, "UNKNOWN")],
+    ids=["takes_no_requests", "already_mutual_settings"],
+)
+def test_request_window_that_cannot_take_a_request_sends_nothing(
+    buddy_site: BuddySite, tmp_path: Path, first: str, state: str
+) -> None:
+    driver, events, _ = buddy_site(first)
+
+    assert _request(driver, events, tmp_path) == state
+    assert events == []
+
+
+def test_request_window_drawn_a_little_after_it_opens_is_waited_for_before_it_is_judged(
+    buddy_site: BuddySite, tmp_path: Path
+) -> None:
+    driver, events, _ = buddy_site(_drawn_late(_buddy_first()))
+
+    assert _request(driver, events, tmp_path) == "REQUESTED"
+    assert events == ["first", "click", "last"]
+
+
+def test_request_window_that_alerts_as_it_opens_is_unknown_and_nothing_is_pressed(
+    buddy_site: BuddySite, tmp_path: Path
+) -> None:
+    alerting = _buddy_first().replace("<head>", "<head><script>alert('잠시 후 다시 시도해 주세요.');</script>")
+    driver, events, _ = buddy_site(alerting)
+
+    assert _request(driver, events, tmp_path) == "UNKNOWN"
+    assert events == []
+
+
+def test_request_window_that_never_draws_a_known_form_is_unknown_and_sends_nothing(
+    buddy_site: BuddySite, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(page_module, "BUDDY_STEP_TIMEOUT_SECONDS", 1)
+    driver, events, _ = buddy_site("<html><head><title>네이버</title></head><body>잠시 후 다시</body></html>")
+
+    assert _request(driver, events, tmp_path) == "UNKNOWN"
+    assert events == []
+
+
+def test_request_already_pending_is_known_from_the_alert_after_the_first_next(
+    buddy_site: BuddySite, tmp_path: Path
+) -> None:
+    driver, events, _ = buddy_site(_buddy_first(), after_first=BUDDY_PENDING)
+
+    assert _request(driver, events, tmp_path) == "PENDING"
+    assert events == ["first"]
+
+
+def test_request_declined_at_the_confirm_sends_no_message(buddy_site: BuddySite, tmp_path: Path) -> None:
+    driver, events, _ = buddy_site(_buddy_first())
+
+    assert _request(driver, events, tmp_path, answer=False) == "DECLINED"
+    assert events == ["first"]
+
+
+def test_request_whose_message_box_differs_from_the_message_fails_before_recording_the_click(
+    buddy_site: BuddySite, tmp_path: Path
+) -> None:
+    altered = _message_box_with("if(!window.done){window.done=1;this.value+='!';}")
+    driver, events, _ = buddy_site(_buddy_first(), after_first=altered)
+
+    with pytest.raises(RuntimeError, match="메시지 칸 글자가 메시지와 달라"):
+        _request(driver, events, tmp_path)
+
+    assert events == ["first"]
+
+
+@pytest.mark.parametrize(
+    ("alert", "state"),
+    [("잠시 후 다시 시도해 주세요.", "UNKNOWN"), ("서로이웃 신청 진행중입니다.", "PENDING")],
+    ids=["unknown_alert", "pending_alert"],
+)
+def test_request_with_an_alert_while_typing_the_message_never_clicks_the_last_next(
+    buddy_site: BuddySite, tmp_path: Path, alert: str, state: str
+) -> None:
+    alerting = _message_box_with(f"if(!window.done){{window.done=1;alert('{alert}');}}")
+    driver, events, _ = buddy_site(_buddy_first(), after_first=alerting)
+
+    assert _request(driver, events, tmp_path) == state
+    assert events == ["first"]
+
+
+def test_request_with_an_alert_while_waiting_for_the_confirm_never_clicks_the_last_next(
+    buddy_site: BuddySite, context: BrowserContext, tmp_path: Path
+) -> None:
+    driver, events, _ = buddy_site(_buddy_first())
+
+    def confirm(_summary: str) -> bool:
+        window = next(page for page in context.pages if "BuddyAdd" in page.url)
+        window.evaluate("() => { setTimeout(() => alert('확인 대기 중 알림'), 0); }")
+        window.wait_for_timeout(500)
+        return True
+
+    result = driver.request_buddy(
+        BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: events.append("click"), confirm=confirm
+    )
+
+    assert (result.state, events) == ("UNKNOWN", ["first"])
+
+
+def test_request_with_an_alert_on_the_post_instead_of_a_window_keeps_the_alert_as_an_unknown_window(
+    buddy_site: BuddySite, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(page_module, "BUDDY_WINDOW_TIMEOUT_MS", 1000)
+    post = (
+        '<html><body><a href="#" class="_addBuddyPop" onclick="alert(\'하루 신청 한도\'); return false;">'
+        "이웃추가</a></body></html>"
+    )
+    driver, events, _ = buddy_site(_buddy_first(), post=post)
+
+    result = driver.request_buddy(BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: None, confirm=None)
+
+    assert (result.state, "하루 신청 한도" in (result.detail or "")) == ("UNKNOWN", True)
+    assert events == []
+
+
+def test_request_without_the_done_words_fails_after_the_click_as_maybe_sent(
+    buddy_site: BuddySite, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(page_module, "BUDDY_STEP_TIMEOUT_SECONDS", 1)
+    driver, events, _ = buddy_site(_buddy_first(), after_last="<html><body>잠시 후 다시</body></html>")
+
+    with pytest.raises(RuntimeError, match="신청됐을 수 있습니다"):
+        _request(driver, events, tmp_path)
+
+    assert events == ["first", "click", "last"]
+
+
+@pytest.mark.parametrize(
+    ("html", "state"),
+    [(_buddy_first(), "ADD"), (_buddy_first("disabled"), "NOT_ACCEPTING"), (BUDDY_SETTINGS, "UNKNOWN")],
+    ids=["open", "closed", "settings"],
+)
+def test_request_window_state_is_read_from_its_title_form_and_mutual_choice(page: Page, html: str, state: str) -> None:
+    page.set_content(html)
+
+    assert buddy_window_state(page)[0] == state

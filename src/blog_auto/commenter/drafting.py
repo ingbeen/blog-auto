@@ -8,7 +8,7 @@ from blog_auto.agent.prompts import render_prompt
 from blog_auto.config import REPO_ROOT, Settings
 from blog_auto.gates.banned import Rule, banned_md, check_banned, load_banned_rules
 from blog_auto.gates.similarity import check_reference_overlap
-from blog_auto.models import CommentDraft, CommentSkipReason
+from blog_auto.models import CommentDraft, CommentSkipReason, ThemeCommentDraft
 
 STEP_COMMENT = "COMMENT"
 COMMENT_PROMPT = "comment.md"
@@ -18,6 +18,9 @@ DRAFT_ATTEMPTS = 2
 DECORATION_CATEGORIES = frozenset({"So", "Me", "Mn"})
 UNIT_SYMBOLS = frozenset({0x00B0, 0x2103, 0x2109, *range(0x3380, 0x3400)})
 EMPTY_ANSWER = "comment 와 skip_reason 이 둘 다 null 입니다 — 댓글을 쓰거나, 쓰지 않을 사유 코드를 주세요"
+EMPTY_BUDDY_MESSAGE = "buddy_message 가 null 입니다 — 댓글을 쓰면 서로이웃 신청 메시지도 쓰세요"
+BUDDY_PROBLEM_PREFIX = "서로이웃 메시지 — "
+BUDDY_RULES_LEFT_OUT = frozenset({"promotion"})
 CUT_MARK = "(중간 생략)"
 HASHTAG = "#"
 
@@ -34,10 +37,15 @@ class Drafted:
     skip_reason: CommentSkipReason | None
     problems: tuple[str, ...]
     attempts: int
+    buddy_message: str | None = None
 
 
 def load_comment_rules(path: Path = COMMENT_RULES_FILE) -> tuple[Rule, ...]:
     return load_banned_rules(path)
+
+
+def load_buddy_message_rules(path: Path = COMMENT_RULES_FILE) -> tuple[Rule, ...]:
+    return load_banned_rules(path, skip=BUDDY_RULES_LEFT_OUT)
 
 
 def body_chars(body: str) -> int:
@@ -100,7 +108,9 @@ def comment_variables(
     chars_max: int,
     banned: str,
     retry_feedback: Sequence[str],
+    buddy_chars: tuple[int, int] | None = None,
 ) -> dict[str, object]:
+    buddy_min, buddy_max = buddy_chars or (0, 0)
     return {
         "title": post.title,
         "body": post.body,
@@ -109,6 +119,9 @@ def comment_variables(
         "chars_max": chars_max,
         "banned_md": banned,
         "retry_feedback": list(retry_feedback),
+        "buddy": buddy_chars is not None,
+        "buddy_chars_min": buddy_min,
+        "buddy_chars_max": buddy_max,
     }
 
 
@@ -143,9 +156,12 @@ def draft_comment(
     recent: Sequence[str],
     rules: tuple[Rule, ...],
     raw_dir: Path,
+    buddy_rules: tuple[Rule, ...] | None = None,
 ) -> Drafted:
     limits = settings.comment
     banned = banned_md(rules)
+    buddy_chars = None if buddy_rules is None else (limits.buddy_chars_min, limits.buddy_chars_max)
+    output_model = CommentDraft if buddy_rules is None else ThemeCommentDraft
     shown = replace(
         post, body=prompt_body(post.body, chars_max=limits.body_chars_max, tail_chars=limits.body_tail_chars)
     )
@@ -158,12 +174,13 @@ def draft_comment(
             chars_max=limits.chars_max,
             banned=banned,
             retry_feedback=feedback,
+            buddy_chars=buddy_chars,
         )
         draft, _ = caller.call(
             STEP_COMMENT,
             settings.agent.steps.comment,
             render_prompt(COMMENT_PROMPT, **variables),
-            CommentDraft,
+            output_model,
             raw_dir=raw_dir,
         )
         if draft.skip_reason is not None:
@@ -180,6 +197,26 @@ def draft_comment(
             chars_max=limits.chars_max,
             overlap_min_chars=settings.gates.reference_overlap_min_chars,
         )
+        message: str | None = None
+        if buddy_rules is not None:
+            raw_message = draft.buddy_message if isinstance(draft, ThemeCommentDraft) else None
+            message = None if raw_message is None else normalize_comment(raw_message)
+            feedback += _buddy_problems(message, post, settings, buddy_rules)
         if not feedback:
-            return Drafted(comment=text, skip_reason=None, problems=(), attempts=attempt)
+            return Drafted(comment=text, skip_reason=None, problems=(), attempts=attempt, buddy_message=message)
     return Drafted(comment=None, skip_reason=None, problems=tuple(feedback), attempts=DRAFT_ATTEMPTS)
+
+
+def _buddy_problems(message: str | None, post: PostText, settings: Settings, rules: tuple[Rule, ...]) -> list[str]:
+    if message is None:
+        return [EMPTY_BUDDY_MESSAGE]
+    limits = settings.comment
+    problems = check_comment(
+        message,
+        post,
+        rules=rules,
+        chars_min=limits.buddy_chars_min,
+        chars_max=limits.buddy_chars_max,
+        overlap_min_chars=settings.gates.reference_overlap_min_chars,
+    )
+    return [f"{BUDDY_PROBLEM_PREFIX}{problem}" for problem in problems]

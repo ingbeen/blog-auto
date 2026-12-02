@@ -195,6 +195,13 @@ class CommentDraft(BaseModel):
     skip_reason: CommentSkipReason | None
 
 
+class ThemeCommentDraft(CommentDraft):
+    """이웃 찾기 댓글 단계 응답. CommentDraft 에 더해 buddy_message 에 서로이웃 신청 메시지 — 댓글을 쓰면 함께 쓰고,
+    쓰지 않을 글이면(skip_reason) null."""
+
+    buddy_message: str | None
+
+
 class Finding(BaseModel):
     block_index: int
     quote: str

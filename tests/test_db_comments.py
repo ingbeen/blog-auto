@@ -26,6 +26,8 @@ def _comment(
     log_no: str | None = "1",
     clicked_at: str | None = None,
     comment: str | None = "댓글",
+    source: str = "THEME",
+    result: str | None = None,
 ) -> int:
     run_id = start_run(
         connection,
@@ -41,9 +43,12 @@ def _comment(
         blog_id=blog_id,
         log_no=log_no,
         started_at=STARTED,
+        source=source,
     )
     if clicked_at is not None:
         comment_db.mark_clicked(connection, comment_id, clicked_at=clicked_at, comment=comment or "")
+    if result is not None:
+        comment_db.finish_comment(connection, comment_id, finished_at=STARTED, result=result, reason=None, liked=None)
     return comment_id
 
 
@@ -63,6 +68,28 @@ def test_only_a_clicked_comment_marks_the_post_as_already_commented(connection: 
     assert not comment_db.clicked_before(connection, "skipped", "7")
     assert comment_db.clicked_before(connection, "clicked", "8")
     assert not comment_db.clicked_before(connection, "clicked", "9")
+
+
+@pytest.mark.parametrize(
+    ("source", "clicked_at", "result", "met"),
+    [
+        ("REPLY", MIDNIGHT, "COMMENTED", True),
+        ("THEME", MIDNIGHT, "STOPPED", True),
+        ("THEME", None, "SKIPPED", True),
+        ("THEME", None, "FAILED", True),
+        ("THEME", None, "DECLINED", False),
+        ("THEME", None, "STOPPED", False),
+        ("THEME", None, None, False),
+        ("REPLY", None, "SKIPPED", False),
+        ("REPLY", None, "FAILED", False),
+    ],
+)
+def test_a_blog_counts_as_met_once_clicked_or_once_the_theme_search_skipped_or_failed_it(
+    connection: sqlite3.Connection, source: str, clicked_at: str | None, result: str | None, met: bool
+) -> None:
+    _comment(connection, blog_id="target", clicked_at=clicked_at, source=source, result=result)
+
+    assert comment_db.met_before(connection, "target") is met
 
 
 def test_recent_comments_are_the_clicked_ones_newest_first_up_to_the_limit(connection: sqlite3.Connection) -> None:

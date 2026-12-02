@@ -353,8 +353,9 @@ allowed_click_texts = ["임시저장"]
 
 # ---------------------------------------------------------------- 댓글 · 공감
 [comment]
-targets_file = "data/comment_targets.txt"      # 댓글 대상 목록 — 한 줄에 주소 하나. 시도한 줄은 프로그램이 지운다
 reply_visit_days = 7                            # 답방 — 최근 이 일수 안에 내 글에 댓글을 단 사람까지 (일). 0 이면 답방 안 함
+theme_pages_max = 5                             # 이웃 찾기 — 한 실행에서 읽는 주제별 보기 목록 쪽 수. 0 이면 이웃 찾기 안 함
+buddy_daily_limit = 10                          # 하루 서로이웃 신청 상한 (KST 날짜, 마지막 「다음」을 누른 수). 닿으면 이웃 찾기를 멈춘다. 0 이면 이웃 찾기 안 함
 daily_limit = 10                                # 하루 등록 상한 (KST 날짜, 「등록」을 누른 수). 0 이면 댓글을 달지 않는다
 visits_extra_min = 10                           # 한 실행에서 여는 글 수 = 오늘 남은 등록 수(--comment-count 가 더 작으면 그 수) + 여유. 여유는 이 값과 남은 수 × visits_extra_ratio(올림) 중 큰 것
 visits_extra_ratio = 0.4                        # 비율 (0.4 = 40%)
@@ -364,10 +365,12 @@ body_chars_max = 2000                           # AI 에 넘기는 본문 글자
 body_tail_chars = 600                           # 그중 끝부분 글자 수
 chars_min = 40                                  # 댓글 글자 수 (공백 포함)
 chars_max = 100
+buddy_chars_min = 20                            # 서로이웃 신청 메시지 글자 수 (공백 포함)
+buddy_chars_max = 80
 read_chars_per_minute = 1200                    # 글에 머무는 시간 = 본문 글자 수 ÷ 이 값 (분), 아래 범위로 자른다
 read_seconds_min = 40
 read_seconds_max = 180
-typing_ms_min = 100                             # 댓글 글자마다 타자 간격 (밀리초, 이 범위에서 무작위)
+typing_ms_min = 100                             # 댓글 · 서로이웃 메시지 글자마다 타자 간격 (밀리초, 이 범위에서 무작위)
 typing_ms_max = 300
 gap_seconds_min = 60                            # 다음 글을 열기까지 쉬는 시간 (초, 이 범위에서 무작위)
 gap_seconds_max = 240

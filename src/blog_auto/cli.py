@@ -21,7 +21,7 @@ from blog_auto.browser import chrome
 from blog_auto.clock import now_kst
 from blog_auto.collector.command import run_collect
 from blog_auto.commenter.command import run_comment
-from blog_auto.commenter.flow import CommentReport
+from blog_auto.commenter.flow import BUDDY_LABELS, CommentReport
 from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Settings, Topic, as_topic, load_settings
 from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
@@ -38,6 +38,7 @@ from blog_auto.notify.message import (
     fetched_summary,
     reply_line,
     season_failures,
+    theme_line,
     trial_message,
     write_failures,
 )
@@ -514,22 +515,28 @@ COMMENT_RESULTS = {
     "DECLINED": "누르지 않음",
     "STOPPED": "멈춤",
 }
+SOURCE_MARKS = {"REPLY": "[답방]", "THEME": "[이웃 찾기]"}
 COMMENT_COUNT_HELP = (
     "이 실행에서 「등록」을 누를 최대 수 — 하루 상한(설정의 comment.daily_limit)이 먼저 차면 거기까지"
     " (없으면 하루 상한까지)"
+)
+COMMENT_CONFIRM_HELP = (
+    "댓글 「등록」 · 서로이웃 신청의 마지막 「다음」을 누르기 직전 글 · 화면 폴더를 보이고 y 를 받아야 누른다"
+)
+COMMENT_CONFIRM_ASK = (
+    "위 글로 누를까요? (댓글은 「등록」, 서로이웃 신청은 마지막 「다음」) y 를 입력하면 누릅니다 [y/N] "
 )
 
 
 @app.command()
 def comment(
-    confirm: Annotated[
-        bool, typer.Option("--confirm", help="「등록」을 누르기 직전 댓글 · 화면 폴더를 보이고 y 를 받아야 누른다")
-    ] = False,
+    confirm: Annotated[bool, typer.Option("--confirm", help=COMMENT_CONFIRM_HELP)] = False,
     comment_count: Annotated[int | None, typer.Option(min=1, help=COMMENT_COUNT_HELP)] = None,
 ) -> None:
-    """답방(최근 내 글에 댓글을 단 사람의 최신 글) 다음 댓글 대상 목록의 이웃 글에 댓글을 달고 공감을 누른다.
+    """답방(최근 내 글에 댓글을 단 사람의 최신 글) 다음 이웃 찾기(주제별 보기의 글)에 댓글을 달고 공감을 누른다.
+    이웃 찾기 블로거에게는 이어서 서로이웃을 신청한다.
 
-    답방 기간 · 목록 · 하루 상한 · 간격은 설정의 comment 아래 값(reply_visit_days · targets_file 등).
+    답방 기간 · 이웃 찾기 쪽 수 · 하루 상한 · 간격은 설정의 comment 아래 값(reply_visit_days · theme_pages_max 등).
     """
     console = Console()
     with _exit_on(console, ConfigError, DatabaseError, LockError, BillingGuardError, AccountError):
@@ -551,14 +558,13 @@ def comment(
 
 def _ask_comment(summary: str) -> bool:
     Console().print(Text(summary))
-    return _confirm("「등록」을 누를까요? y 를 입력하면 누릅니다 [y/N] ")
+    return _confirm(COMMENT_CONFIRM_ASK)
 
 
 def _print_comments(console: Console, report: CommentReport) -> None:
-    if report.list_missing:
-        console.print("댓글 대상 목록 파일이 없습니다 — 설정 [comment] targets_file 의 자리에 만드세요")
-    if (reply := reply_line(report)) is not None:
-        console.print(Text(reply))
+    for line in (reply_line(report), theme_line(report)):
+        if line is not None:
+            console.print(Text(line))
     table = Table("블로그 · 글", "결과", "제목", Column("댓글 · 사유", overflow="fold"))
     for outcome in report.outcomes:
         detail = outcome.comment if outcome.result in ("COMMENTED", "DECLINED") else outcome.reason
@@ -568,18 +574,22 @@ def _print_comments(console: Console, report: CommentReport) -> None:
         if outcome.clicked and outcome.result != "COMMENTED":
             label = f"{label} · {'등록됨' if outcome.posted else '등록 확인 못 함'}"
             detail = "\n".join(part for part in (outcome.comment, outcome.reason) if part)
-        where = f"{outcome.blog_id}/{outcome.log_no or '-'}"
-        if outcome.source == "REPLY":
-            where = f"[답방] {where}"
+        if outcome.buddy is not None:
+            label = f"{label} · {BUDDY_LABELS[outcome.buddy]}"
+            buddy = (
+                f"[서로이웃] {outcome.buddy_message}",
+                outcome.buddy_reason if outcome.buddy != "REQUESTED" else None,
+            )
+            detail = "\n".join(part for part in (detail, *buddy) if part)
+        where = f"{SOURCE_MARKS[outcome.source]} {outcome.blog_id}/{outcome.log_no or '-'}"
         cells = (where, label, outcome.title or "-")
         table.add_row(*(Text(cell) for cell in (*cells, detail or "-")))
     console.print(table)
-    for _line, reason in report.invalid:
-        console.print(Text(f"[읽지 못한 줄] {reason}"))
+    for outcome in report.outcomes:
+        if outcome.warning:
+            console.print(Text(f"[경고] {outcome.warning}"))
     if report.stopped is not None:
         console.print(Text(f"[멈춤] {report.stopped}"))
-    if report.remaining is not None:
-        console.print(Text(f"목록에 남은 줄: {report.remaining}"))
 
 
 def _percent(value: float | None) -> str:

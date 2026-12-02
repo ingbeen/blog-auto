@@ -31,6 +31,22 @@ COMMENT_SUBMIT_LABEL = "등록"
 LIKE_AREA_ID = re.compile(r"area_sympathy\d+")
 MY_LIKE = ".my_reaction a.u_likeit_button._face"
 LikeState = Literal["on", "off", "unknown"]
+BUDDY_ADD_LABEL = "이웃추가"
+BUDDY_MUTUAL_LABEL = "서로이웃"
+BUDDY_NEXT_LABEL = "다음"
+BUDDY_ADD_FORM = 'form[name="buddyFrm"]'
+BUDDY_MUTUAL_RADIO = "#each_buddy_add"
+BUDDY_MUTUAL_RADIO_LABEL = 'label[for="each_buddy_add"]'
+BUDDY_NEXT = "a._buddyAddNext"
+BUDDY_APPLY_FORM = 'form[name="buddyApplyFrm"]'
+BUDDY_RELATION = 'input[name="relation"]'
+BUDDY_MESSAGE = "textarea#message"
+BUDDY_SUBMIT = "a._addBothBuddy"
+MUTUAL_RELATION = "1"
+DISABLED_CLASS = "disabled"
+CHECKED_RELATIONS_JS = (
+    "(form) => Array.from(form.querySelectorAll('input[name=relation]')).filter((r) => r.checked).map((r) => r.value)"
+)
 PUBLISH_LAYER_TIMEOUT_SECONDS = 10
 PUBLISH_LAYER_SETTLE_SECONDS = 0.5
 POLL_SECONDS = 0.25
@@ -143,6 +159,79 @@ def safe_press_like(area: Locator) -> None:
             f"이미 눌린 공감이거나 상태를 모르는 버튼({state})이라 누르지 않았습니다 — 누르면 취소된다"
         )
     button.click()
+
+
+def safe_open_buddy_popup(button: Locator) -> None:
+    _require_one(button, "보이는 이웃 버튼")
+    label = one_line(button.inner_text())
+    if label != BUDDY_ADD_LABEL:
+        raise PublishGuardError(
+            f"이웃 버튼 글자가 「{label}」라 누르지 않았습니다 — 「{BUDDY_ADD_LABEL}」일 때만 신청 창을 엽니다"
+        )
+    button.click()
+
+
+def mutual_choice_closed(radio: Locator) -> bool:
+    return radio.is_disabled() or DISABLED_CLASS in (radio.get_attribute("class") or "").split()
+
+
+def safe_choose_mutual(popup: Page) -> None:
+    form = popup.locator(BUDDY_ADD_FORM)
+    _require_one(form, "이웃추가 양식(buddyFrm)")
+    radio = form.locator(BUDDY_MUTUAL_RADIO)
+    _require_one(radio, "「서로이웃」 선택지")
+    if mutual_choice_closed(radio):
+        raise PublishGuardError(
+            "「서로이웃」 선택지가 꺼져 있어 누르지 않았습니다 — 서로이웃 신청을 받지 않는 블로거입니다"
+        )
+    label = form.locator(BUDDY_MUTUAL_RADIO_LABEL).filter(visible=True)
+    _require_one(label, "보이는 「서로이웃」 이름표")
+    text = one_line(label.inner_text())
+    if text != BUDDY_MUTUAL_LABEL:
+        raise PublishGuardError(f"「서로이웃」 자리의 이름표 글자가 「{text}」라 누르지 않았습니다")
+    label.click()
+    picked = form.evaluate(CHECKED_RELATIONS_JS)
+    if picked != [MUTUAL_RELATION]:
+        raise PublishGuardError(f"「서로이웃」을 눌렀지만 골라진 값이 {picked} 라 멈춥니다")
+
+
+def safe_buddy_next(popup: Page) -> None:
+    form = popup.locator(BUDDY_ADD_FORM)
+    _require_one(form, "이웃추가 양식(buddyFrm)")
+    picked = form.evaluate(CHECKED_RELATIONS_JS)
+    if picked != [MUTUAL_RELATION]:
+        raise PublishGuardError(
+            f"골라진 값이 {picked} 라 「{BUDDY_NEXT_LABEL}」을 누르지 않았습니다"
+            " — 「서로이웃」(1) 하나일 때만 누릅니다. 「이웃」(0)으로 넘어가면 한쪽 이웃으로 추가됩니다"
+        )
+    buttons = form.locator(BUDDY_NEXT).filter(visible=True)
+    _require_one(buttons, f"양식 안 보이는 첫 「{BUDDY_NEXT_LABEL}」")
+    _require_label(buttons, BUDDY_NEXT_LABEL)
+    buttons.click()
+
+
+def safe_submit_buddy(popup: Page, message: str) -> None:
+    form = popup.locator(BUDDY_APPLY_FORM)
+    _require_one(form, "서로이웃 신청 양식(buddyApplyFrm)")
+    relation = form.locator(BUDDY_RELATION)
+    _require_one(relation, "신청 양식의 relation 칸")
+    if relation.input_value() != MUTUAL_RELATION:
+        raise PublishGuardError(f"신청 양식의 relation 값이 「{relation.input_value()}」라 누르지 않았습니다")
+    field = form.locator(BUDDY_MESSAGE)
+    _require_one(field, "신청 메시지 칸")
+    typed = one_line(field.input_value())
+    if typed != message:
+        raise PublishGuardError(f"메시지 칸 글자가 메시지와 달라 누르지 않았습니다 ({typed!r})")
+    buttons = form.locator(BUDDY_SUBMIT).filter(visible=True)
+    _require_one(buttons, f"양식 안 보이는 마지막 「{BUDDY_NEXT_LABEL}」")
+    _require_label(buttons, BUDDY_NEXT_LABEL)
+    buttons.click()
+
+
+def _require_label(button: Locator, expected: str) -> None:
+    label = one_line(button.inner_text())
+    if label != expected:
+        raise PublishGuardError(f"「{expected}」 자리의 버튼 글자가 「{label}」라 누르지 않았습니다")
 
 
 def safe_toggle_ai_mark(image: Locator, rules: PublisherConfig) -> None:

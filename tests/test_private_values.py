@@ -24,7 +24,6 @@ from blog_auto.private_values import (
     searchable,
     settings_values,
     staged_versions,
-    target_values,
 )
 
 WriteConfig = Callable[[dict[str, str]], Path]
@@ -140,6 +139,8 @@ def test_db_values_take_accounts_my_titles_and_the_posts_i_commented_on(tmp_path
         "INSERT INTO saves (RUN_ID, POST_DIR, TITLE, STARTED_AT) VALUES (1, 'd', '임시저장만 한 제목입니다', 't');"
         "INSERT INTO comments (RUN_ID, TARGET_LINE, BLOG_ID, STARTED_AT, LOG_NO, TITLE, COMMENT)"
         " VALUES (1, 'l', 'someone_blog', 't', '100000000001', '남의 글 제목입니다', '내가 단 댓글입니다');"
+        "INSERT INTO buddy_requests (RUN_ID, COMMENT_ID, BLOG_ID, MESSAGE, STARTED_AT)"
+        " VALUES (1, 1, 'someone_blog', '내가 보낸 서로이웃 메시지', 't');"
         "INSERT INTO agent_calls (RUN_ID, STEP, SESSION_ID, CREATED_AT, ACCOUNT)"
         " VALUES (1, 'WRITE', 's', 't', 'acct-a');"
     )
@@ -155,7 +156,23 @@ def test_db_values_take_accounts_my_titles_and_the_posts_i_commented_on(tmp_path
         (OTHER_LOG_NO, "100000000001"),
         (OTHER_TITLE, "남의 글 제목입니다"),
         (MY_COMMENT, "내가 단 댓글입니다"),
+        (MY_COMMENT, "내가 보낸 서로이웃 메시지"),
     }
+
+
+def test_db_values_of_a_db_from_before_the_request_table_are_still_read(tmp_path: Path) -> None:
+    db_file = tmp_path / "blog.db"
+    connection = connect(db_file)
+    connection.executescript(
+        "INSERT INTO runs (ID, RUN_KEY, COMMAND, TRIGGER_TYPE, STARTED_AT) VALUES (1, 'k', 'post', 'MANUAL', 't');"
+        "INSERT INTO comments (RUN_ID, TARGET_LINE, BLOG_ID, STARTED_AT) VALUES (1, 'l', 'someone_blog', 't');"
+        "DROP TABLE buddy_requests;"
+    )
+    connection.close()
+
+    values = {(value.kind, value.value) for value in db_values(db_file)}
+
+    assert values == {(OTHER_BLOG, "someone_blog")}
 
 
 def test_settings_values_include_accounts_saved_only_in_the_key_folder(
@@ -200,7 +217,6 @@ def test_sources_that_do_not_exist_give_no_values(tmp_path: Path) -> None:
     values = [
         *db_values(tmp_path / "none.db"),
         *sample_values(tmp_path / "style_packs"),
-        *target_values(tmp_path / "none.txt"),
     ]
 
     assert values == []

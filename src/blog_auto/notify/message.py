@@ -9,7 +9,7 @@ from blog_auto.agent.failures import FailureKind
 from blog_auto.agent.pool import STEP_USAGE_CHECK
 from blog_auto.clock import KST
 from blog_auto.collector.pipeline import CollectSummary
-from blog_auto.commenter.flow import SKIP_LABELS, CommentReport, SkipKind
+from blog_auto.commenter.flow import BUDDY_LABELS, SKIP_LABELS, BuddyState, CommentReport, SkipKind
 from blog_auto.config import REPO_ROOT, Topic
 from blog_auto.db.posts import STATUS_DRAFTED
 from blog_auto.db.runs import AgentCallUsage, Trigger
@@ -148,7 +148,7 @@ def write_failures(write: WriteOutcome, *, save: bool, categories: Mapping[Topic
 
 def comment_failures(report: CommentReport, *, exit_code: int) -> list[str]:
     failed_stop = report.stop_kind is not None and not report.daily_cap
-    if exit_code == 0 and not failed_stop and not report.list_missing and not report.invalid:
+    if exit_code == 0 and not failed_stop and not any(outcome.warning for outcome in report.outcomes):
         return []
     return [*_comment_alerts(report), "", *_comment_lines(RunComments(report=report))]
 
@@ -215,9 +215,13 @@ def _write_alerts(write: WriteOutcome) -> list[str]:
 
 
 def _comment_alerts(comments: CommentReport) -> list[str]:
+    alerts = []
     if comments.stop_kind is FailureKind.AUTH:
-        return [f"[긴급] 댓글: {_first_line(comments.stopped)}"]
-    return []
+        alerts.append(f"[긴급] 댓글: {_first_line(comments.stopped)}")
+    alerts += [f"[경고] 이웃 찾기: {outcome.warning}" for outcome in comments.outcomes if outcome.warning]
+    failed = [outcome for outcome in comments.outcomes if outcome.buddy == "FAILED"]
+    alerts += [f"[신청 실패] 이웃 찾기: {_first_line(outcome.buddy_reason)} ({outcome.address})" for outcome in failed]
+    return alerts
 
 
 def reply_line(report: CommentReport) -> str | None:
@@ -229,6 +233,21 @@ def reply_line(report: CommentReport) -> str | None:
     found = "-" if reply.commenters is None else reply.commenters
     done = sum(outcome.source == "REPLY" and outcome.result == "COMMENTED" for outcome in report.outcomes)
     return f"답방: 최근 {reply.days}일 댓글 {found}명 · 등록 {done}"
+
+
+def theme_line(report: CommentReport) -> str | None:
+    theme = report.theme
+    if theme is None:
+        return None
+    done = sum(outcome.source == "THEME" and outcome.result == "COMMENTED" for outcome in report.outcomes)
+    buddies: Counter[BuddyState] = Counter(outcome.buddy for outcome in report.outcomes if outcome.buddy is not None)
+    parts = [f"목록 {theme.pages}쪽", f"등록 {done}", f"{BUDDY_LABELS['REQUESTED']} {buddies['REQUESTED']}"]
+    parts += [f"{BUDDY_LABELS[state]} {count}" for state, count in buddies.items() if state != "REQUESTED"]
+    if theme.buddy_cap is not None:
+        parts.append(f"오늘 신청 상한 {theme.buddy_cap}건에 닿아 멈춤")
+    if theme.error is not None:
+        parts.append(f"[오류] {_first_line(theme.error)}")
+    return "이웃 찾기: " + " · ".join(parts)
 
 
 def _post_sections(
@@ -265,10 +284,8 @@ def _comment_lines(comments: RunComments) -> list[str]:
         marked = sum(outcome.posted is posted for outcome in ended_badly)
         if marked:
             counts.append(f"{label} {marked}")
-    counts.append(f"남은 줄 {'-' if report.remaining is None else report.remaining}")
     lines = ["댓글", f"{INDENT}{' · '.join(counts)}"]
-    if (reply := reply_line(report)) is not None:
-        lines.append(f"{INDENT}{reply}")
+    lines += [f"{INDENT}{line}" for line in (reply_line(report), theme_line(report)) if line is not None]
     skips: Counter[SkipKind] = Counter(
         outcome.skip_kind for outcome in report.outcomes if outcome.skip_kind is not None
     )
@@ -276,10 +293,6 @@ def _comment_lines(comments: RunComments) -> list[str]:
         order = list(SKIP_LABELS)
         ranked = sorted(skips.items(), key=lambda item: (-item[1], order.index(item[0])))
         lines.append(f"{INDENT}건너뜀: " + " · ".join(f"{SKIP_LABELS[kind]} {count}" for kind, count in ranked))
-    if report.list_missing:
-        lines.append(f"{INDENT}댓글 대상 목록 파일이 없습니다 — 설정 [comment] targets_file 의 자리에 만드세요")
-    if report.invalid:
-        lines.append(f"{INDENT}읽지 못한 줄 {len(report.invalid)}개 (목록 파일에 그대로 둠)")
     if report.stopped is not None:
         lines.append(f"{INDENT}[멈춤] {_first_line(report.stopped)}")
     return lines

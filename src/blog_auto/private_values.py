@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from blog_auto.agent.accounts import list_accounts
-from blog_auto.commenter.targets import read_targets
 from blog_auto.config import REPO_ROOT, ConfigError, Settings, load_settings
 from blog_auto.db.connection import DatabaseError, open_existing
 from blog_auto.style.sample import SAMPLES_DIR_NAME, load_samples
@@ -102,9 +101,16 @@ def db_values(db_file: Path) -> list[PrivateValue]:
         values += [PrivateValue(OTHER_LOG_NO, str(row[0])) for row in _column(connection, "LOG_NO", "comments")]
         values += [PrivateValue(OTHER_TITLE, row[0]) for row in _column(connection, "TITLE", "comments")]
         values += [PrivateValue(MY_COMMENT, row[0]) for row in _column(connection, "COMMENT", "comments")]
+        if _has_table(connection, "buddy_requests"):
+            values += [PrivateValue(MY_COMMENT, row[0]) for row in _column(connection, "MESSAGE", "buddy_requests")]
     finally:
         connection.close()
     return values
+
+
+def _has_table(connection: sqlite3.Connection, table: str) -> bool:
+    row = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+    return row is not None
 
 
 def _column(connection: sqlite3.Connection, column: str, table: str) -> list[sqlite3.Row]:
@@ -118,15 +124,6 @@ def sample_values(packs_dir: Path) -> list[PrivateValue]:
             values += [PrivateValue(OTHER_BLOG, sample.blog_id), PrivateValue(OTHER_LOG_NO, sample.log_no)]
             if sample.title is not None:
                 values.append(PrivateValue(OTHER_TITLE, sample.title))
-    return values
-
-
-def target_values(targets_file: Path) -> list[PrivateValue]:
-    values: list[PrivateValue] = []
-    for target in read_targets(targets_file).targets:
-        values.append(PrivateValue(OTHER_BLOG, target.blog_id))
-        if target.log_no is not None:
-            values.append(PrivateValue(OTHER_LOG_NO, target.log_no))
     return values
 
 
@@ -214,7 +211,6 @@ def main() -> int:
                 *settings_values(settings),
                 *db_values(settings.paths.db_file),
                 *sample_values(STYLE_PACKS_DIR),
-                *target_values(settings.comment.targets_file),
             ]
         )
         files = repo_files(REPO_ROOT)

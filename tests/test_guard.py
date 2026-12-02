@@ -9,8 +9,11 @@ from blog_auto.publisher.editor import Editor, EditorError
 from blog_auto.publisher.guard import (
     PublishGuardError,
     like_state,
+    safe_buddy_next,
+    safe_choose_mutual,
     safe_click,
     safe_click_text,
+    safe_open_buddy_popup,
     safe_open_comment_box,
     safe_open_publish_layer,
     safe_press_like,
@@ -18,6 +21,7 @@ from blog_auto.publisher.guard import (
     safe_select_quote,
     safe_select_sticker,
     safe_set_quote_bubble,
+    safe_submit_buddy,
     safe_submit_comment,
     safe_toggle_ai_mark,
 )
@@ -648,3 +652,158 @@ def test_comment_box_button_is_refused_unless_it_reads_as_the_comment_button(
         safe_open_comment_box(page.locator("#Comi100000000010"), rules)
 
     assert _clicked(page) == []
+
+
+def _buddy_add_window(mutual_attrs: str = "", label_attrs: str = "", mutual_class: str = "") -> str:
+    return (
+        '<form name="buddyFrm" method="POST" action="BuddyAdd.naver" onsubmit="return false">'
+        '<span class="wrap_radio checked"><input type="radio" class="radio_button_buddy" id="buddy_add"'
+        ' name="relation" value="0" checked><label for="buddy_add">이웃</label></span>'
+        f'<span class="wrap_radio"><input type="radio" class="radio_button_buddy{mutual_class}" id="each_buddy_add"'
+        f' name="relation" value="1" {mutual_attrs}><label for="each_buddy_add" {label_attrs}>서로이웃</label></span>'
+        '<a href="#" class="button_cancel" onclick="window.clicked.push(\'cancel\'); return false;">취소</a>'
+        '<a href="#" class="button_next _buddyAddNext" onclick="window.clicked.push(\'next\'); return false;">다음</a>'
+        "</form>"
+    )
+
+
+MUTUAL_SETTINGS_WINDOW = (
+    '<form name="buddyOrDelFrm" method="post" action="BuddyAdd.naver" onsubmit="return false">'
+    '<input type="radio" class="radio_button_buddy" id="buddy_change" name="relation" value="0" checked>'
+    '<label for="buddy_change">서로이웃을 이웃으로 변경합니다.</label>'
+    '<input type="radio" class="radio_button_buddy" id="buddy_delete" name="relation" value="-1">'
+    '<label for="buddy_delete">서로이웃과 이웃을 모두 취소합니다.</label>'
+    '<a href="#" class="button_next _buddyAddNext" onclick="window.clicked.push(\'next\'); return false;">다음</a>'
+    "</form>"
+)
+
+
+def _buddy_apply_window(text: str, *, relation: str = "1", submits: int = 1) -> str:
+    submit = (
+        '<a href="#" class="button_next _addBothBuddy" onclick="window.clicked.push(\'submit\'); return false;">'
+        "다음</a>"
+    )
+    return (
+        '<form name="buddyApplyFrm" method="post" action="BuddyAdd.naver" onsubmit="return false">'
+        f'<input type="hidden" name="relation" id="relation" value="{relation}">'
+        f'<textarea name="message" id="message" class="text_box _bothBuddyAddMessage">{text}</textarea>'
+        '<a href="#" class="button_cancel" onclick="window.clicked.push(\'cancel\'); return false;">취소</a>'
+        f"{submit * submits}</form>"
+    )
+
+
+def _picked(page: Page) -> list[str]:
+    return page.evaluate(
+        "() => Array.from(document.querySelectorAll('input[name=relation]:checked')).map(r => r.value)"
+    )
+
+
+def test_mutual_choice_is_picked_through_its_label(page: Page) -> None:
+    _show(page, _buddy_add_window())
+
+    safe_choose_mutual(page)
+
+    assert (_picked(page), _clicked(page)) == (["1"], [])
+
+
+@pytest.mark.parametrize(("attrs", "extra_class"), [("disabled", ""), ("", " disabled")], ids=["attribute", "class"])
+def test_mutual_choice_of_a_blogger_who_takes_no_requests_is_never_picked(
+    page: Page, attrs: str, extra_class: str
+) -> None:
+    _show(page, _buddy_add_window(mutual_attrs=attrs, mutual_class=extra_class))
+
+    with pytest.raises(PublishGuardError, match="받지 않는"):
+        safe_choose_mutual(page)
+
+    assert _picked(page) == ["0"]
+
+
+def test_label_that_does_not_pick_mutual_stops_before_the_next_button(page: Page) -> None:
+    _show(page, _buddy_add_window(label_attrs='onclick="event.preventDefault()"'))
+
+    with pytest.raises(PublishGuardError, match="골라진 값이"):
+        safe_choose_mutual(page)
+
+    assert _clicked(page) == []
+
+
+def test_first_next_is_refused_while_the_one_way_neighbor_choice_is_picked(page: Page) -> None:
+    _show(page, _buddy_add_window())
+
+    with pytest.raises(PublishGuardError, match="한쪽 이웃"):
+        safe_buddy_next(page)
+
+    assert _clicked(page) == []
+
+
+def test_first_next_is_clicked_once_mutual_is_picked(page: Page) -> None:
+    _show(page, _buddy_add_window())
+
+    safe_choose_mutual(page)
+    safe_buddy_next(page)
+
+    assert _clicked(page) == ["next"]
+
+
+def test_mutual_settings_window_of_an_existing_mutual_neighbor_is_never_touched(page: Page) -> None:
+    _show(page, MUTUAL_SETTINGS_WINDOW)
+
+    for step in (safe_choose_mutual, safe_buddy_next):
+        with pytest.raises(PublishGuardError, match="buddyFrm"):
+            step(page)
+
+    assert (_picked(page), _clicked(page)) == (["0"], [])
+
+
+def test_last_next_is_clicked_when_the_message_box_holds_the_message(page: Page) -> None:
+    _show(page, _buddy_apply_window("창가 룸 글 잘 봤어요\n  서로이웃 해요"))
+
+    safe_submit_buddy(page, "창가 룸 글 잘 봤어요 서로이웃 해요")
+
+    assert _clicked(page) == ["submit"]
+
+
+@pytest.mark.parametrize(
+    ("window", "message"),
+    [
+        (_buddy_apply_window("다른 글자"), "메시지와 달라"),
+        (_buddy_apply_window("창가 룸 글 잘 봤어요", relation="0"), "relation"),
+        (_buddy_apply_window("창가 룸 글 잘 봤어요", submits=2), "2개"),
+        (_buddy_add_window(), "buddyApplyFrm"),
+    ],
+    ids=["other_text", "not_mutual", "two_buttons", "first_window"],
+)
+def test_last_next_is_refused_unless_the_request_form_holds_exactly_this_message(
+    page: Page, window: str, message: str
+) -> None:
+    _show(page, window)
+
+    with pytest.raises(PublishGuardError, match=message):
+        safe_submit_buddy(page, "창가 룸 글 잘 봤어요")
+
+    assert _clicked(page) == []
+
+
+@pytest.mark.parametrize(
+    ("buttons", "message"),
+    [
+        ('<a href="#" class="_addBuddyPop" onclick="window.clicked.push(\'add\')">서로이웃</a>', "서로이웃"),
+        ('<a href="#" class="_addBuddyPop">이웃추가</a><a href="#" class="_addBuddyPop">이웃추가</a>', "2개"),
+    ],
+    ids=["already_mutual", "two_buttons"],
+)
+def test_request_window_opens_only_from_one_button_reading_add_neighbor(page: Page, buttons: str, message: str) -> None:
+    _show(page, buttons)
+
+    with pytest.raises(PublishGuardError, match=message):
+        safe_open_buddy_popup(page.locator("a._addBuddyPop").filter(visible=True))
+
+    assert _clicked(page) == []
+
+
+def test_add_neighbor_button_opens_the_request_window(page: Page) -> None:
+    _show(page, '<a href="#" class="_addBuddyPop" onclick="window.clicked.push(\'add\'); return false;"> 이웃추가</a>')
+
+    safe_open_buddy_popup(page.locator("a._addBuddyPop").filter(visible=True))
+
+    assert _clicked(page) == ["add"]

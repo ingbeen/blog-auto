@@ -17,6 +17,7 @@ from blog_auto.agent.failures import FailureKind
 from blog_auto.browser.chrome import PROFILE_LOCK_NAME
 from blog_auto.clock import KST
 from blog_auto.commenter.flow import (
+    BuddyResult,
     CommentDriver,
     Commenter,
     CommentStop,
@@ -25,13 +26,13 @@ from blog_auto.commenter.flow import (
     Posted,
     PostView,
 )
+from blog_auto.commenter.theme import ThemePost
 from blog_auto.config import BrowserConfig, Settings, StepConfig, TitleCardPalette, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.lock import lock_path, run_lock
 from blog_auto.models import (
     CardKind,
-    CommentDraft,
     Fact,
     FactCheck,
     HeadingBlock,
@@ -41,6 +42,7 @@ from blog_auto.models import (
     Research,
     SelectResult,
     Source,
+    ThemeCommentDraft,
 )
 from blog_auto.notify.telegram import NotifyError
 from blog_auto.publisher.save import DriverResult, PostDriver, SaveStop, SaveTarget
@@ -61,9 +63,10 @@ NAVER_ENV = {
 SCHEDULE = RunRequest(post_count=None, comment_count=None, save=True, trigger="SCHEDULE", comments=True)
 MANUAL_ONE = RunRequest(post_count=1, comment_count=None, save=True, trigger="MANUAL", comments=False)
 RUN_ONE = RunRequest(post_count=1, comment_count=None, save=True, trigger="MANUAL", comments=True)
-COMMENT = CommentDraft(
+COMMENT = ThemeCommentDraft(
     comment="창가 룸이라니 아기 동반으로 가기 정말 편하겠어요. 방 번호만 알려 주면 된다는 점도 센스 있네요 ㅎㅎ",
     skip_reason=None,
+    buddy_message="창가 룸 글 정말 잘 봤어요ㅎㅎ 우리 서로이웃 해요!",
 )
 COMMENT_BODY = "창가 쪽 개별룸으로 안내해 주셔서 유모차도 방 안에 둘 수 있었어요. " * 20
 
@@ -166,14 +169,22 @@ class NoPhrases:
         return []
 
 
+A_POST = ThemePost("a_blog", "1", 0, True, True)
+B_POST = ThemePost("b_blog", "2", 0, True, True)
+
+
 @dataclass
 class FakeCommentDriver:
     events: list[str]
+    theme: list[ThemePost] = field(default_factory=list)
     fail_on_open: BaseException | None = None
     opened: list[tuple[str, str]] = field(default_factory=list)
 
     def recent_commenters(self, blog_id: str, since: datetime) -> list[Commenter]:
         return []
+
+    def theme_posts(self, page: int) -> list[ThemePost]:
+        return self.theme if page == 1 else []
 
     def latest_log_no(self, blog_id: str) -> str | None:
         return None
@@ -183,7 +194,9 @@ class FakeCommentDriver:
         self.opened.append((blog_id, log_no))
         if self.fail_on_open is not None:
             raise self.fail_on_open
-        return PostView(title=f"{blog_id} 글", body=COMMENT_BODY, readable=True, like="off", comment_count=0)
+        return PostView(
+            title=f"{blog_id} 글", body=COMMENT_BODY, readable=True, like="off", comment_count=0, buddy_label="이웃추가"
+        )
 
     def dwell(self, seconds: float) -> None:
         pass
@@ -204,9 +217,16 @@ class FakeCommentDriver:
         after_posted()
         return Posted(declined=False, liked=True)
 
-
-def _targets(settings: Settings, *lines: str) -> None:
-    settings.comment.targets_file.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    def request_buddy(
+        self,
+        message: str,
+        *,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+        confirm: Confirm | None,
+    ) -> BuddyResult:
+        before_click()
+        return BuddyResult("REQUESTED")
 
 
 def _naver(request: httpx.Request) -> httpx.Response:
@@ -309,7 +329,7 @@ def _settings(write_config: WriteConfig, tmp_path: Path, *, env: dict[str, str],
         'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
         'home_dir = "~/.blog-auto"': f'home_dir = "{home}"',
         'token_file = "~/.blog-auto/keys/claude-oauth-token"': f'token_file = "{token}"',
-        'targets_file = "data/comment_targets.txt"': f'targets_file = "{tmp_path / "comment_targets.txt"}"',
+        "theme_pages_max = 0": "theme_pages_max = 1",
         "length_min = 1500": "length_min = 20",
         "keyword_count_min = 3": "keyword_count_min = 1",
         **lines,
@@ -658,28 +678,25 @@ def _comment_rows(settings: Settings) -> list[tuple[Any, ...]]:
 
 
 def test_run_comments_after_every_planned_post_is_saved_in_the_same_run_record(settings: Settings) -> None:
-    _targets(settings, "https://blog.naver.com/a_blog/1")
     events: list[str] = []
-    sender, driver, comments = FakeSender(), FakeDriver(events=events), FakeCommentDriver(events)
+    sender, driver, comments = FakeSender(), FakeDriver(events=events), FakeCommentDriver(events, theme=[A_POST])
 
     outcome = _run(settings, RUN_ONE, caller=_commenting_post(), sender=sender, driver=driver, comment_driver=comments)
 
     run_row = _runs(settings)[0]
     assert events == ["save", "comment"]
     assert _comment_rows(settings) == [(run_row["ID"], "a_blog", "COMMENTED")]
-    assert "   등록 1 · 건너뜀 0 · 실패 0 · 남은 줄 0" in sender.sent[0][0].splitlines()
+    assert "   등록 1 · 건너뜀 0 · 실패 0" in sender.sent[0][0].splitlines()
     assert (run_row["COMMAND"], run_row["EXIT_CODE"], outcome.exit_code) == ("RUN", 0, 0)
 
 
 def test_run_comment_count_reaches_the_comment_step_and_ends_the_run_normally(settings: Settings) -> None:
-    _targets(settings, "https://blog.naver.com/a_blog/1", "https://blog.naver.com/b_blog/2")
-    sender, comments = FakeSender(), FakeCommentDriver([])
+    sender, comments = FakeSender(), FakeCommentDriver([], theme=[A_POST, B_POST])
     request = RunRequest(post_count=1, comment_count=1, save=True, trigger="MANUAL", comments=True)
 
     outcome = _run(settings, request, caller=_commenting_post(), sender=sender, comment_driver=comments)
 
     assert comments.opened == [("a_blog", "1")]
-    assert settings.comment.targets_file.read_text(encoding="utf-8") == "https://blog.naver.com/b_blog/2\n"
     assert any("이 실행의 댓글 수(1개)" in line for line in sender.sent[0][0].splitlines())
     assert outcome.exit_code == 0
 
@@ -704,18 +721,15 @@ def test_run_comment_count_reaches_the_comment_step_and_ends_the_run_normally(se
 def test_run_does_not_comment_unless_every_planned_post_is_saved_and_fails_saying_why(
     settings: Settings, request_: RunRequest, driver: FakeDriver, reason: str
 ) -> None:
-    _targets(settings, "https://blog.naver.com/a_blog/1")
     sender = FakeSender()
 
     outcome = _run(settings, request_, sender=sender, driver=driver)
 
     assert f"   댓글 안 함 — {reason}" in sender.sent[0][0].splitlines()
-    assert settings.comment.targets_file.read_text(encoding="utf-8") == "https://blog.naver.com/a_blog/1\n"
     assert (outcome.exit_code, _runs(settings)[0]["EXIT_CODE"]) == (1, 1)
 
 
 def test_post_only_never_comments_and_is_recorded_as_its_own_command(settings: Settings) -> None:
-    _targets(settings, "https://blog.naver.com/a_blog/1")
     sender = FakeSender()
 
     outcome = _run(settings, MANUAL_ONE, sender=sender)
@@ -726,7 +740,6 @@ def test_post_only_never_comments_and_is_recorded_as_its_own_command(settings: S
 
 
 def test_unexpected_comment_error_keeps_the_post_summary_and_fails_the_run(settings: Settings) -> None:
-    _targets(settings, "https://blog.naver.com/a_blog/1")
     sender = FakeSender()
 
     def broken(_: Settings) -> contextlib.AbstractContextManager[CommentDriver]:
@@ -743,9 +756,9 @@ def test_unexpected_comment_error_keeps_the_post_summary_and_fails_the_run(setti
 
 
 def test_comment_stop_on_a_login_screen_is_urgent_and_fails_the_run(settings: Settings) -> None:
-    _targets(settings, "https://blog.naver.com/a_blog/1")
     sender = FakeSender()
-    comments = FakeCommentDriver([], fail_on_open=CommentStop(FailureKind.AUTH, "로그인 화면으로 넘어갔습니다"))
+    stop = CommentStop(FailureKind.AUTH, "로그인 화면으로 넘어갔습니다")
+    comments = FakeCommentDriver([], theme=[A_POST], fail_on_open=stop)
 
     outcome = _run(settings, RUN_ONE, caller=_commenting_post(), sender=sender, comment_driver=comments)
 
@@ -754,8 +767,7 @@ def test_comment_stop_on_a_login_screen_is_urgent_and_fails_the_run(settings: Se
 
 
 def test_interrupted_comments_still_close_the_run_record_as_failed(settings: Settings) -> None:
-    _targets(settings, "https://blog.naver.com/a_blog/1")
-    sender, comments = FakeSender(), FakeCommentDriver([], fail_on_open=KeyboardInterrupt())
+    sender, comments = FakeSender(), FakeCommentDriver([], theme=[A_POST], fail_on_open=KeyboardInterrupt())
 
     with pytest.raises(KeyboardInterrupt):
         _run(settings, RUN_ONE, caller=_commenting_post(), sender=sender, comment_driver=comments)

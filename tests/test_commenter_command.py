@@ -10,7 +10,7 @@ from blog_auto.agent.calls import StepCaller
 from blog_auto.clock import KST
 from blog_auto.commenter import command
 from blog_auto.commenter.command import comment_exit_code, run_comment
-from blog_auto.commenter.flow import CommentReport, ReplyVisits
+from blog_auto.commenter.flow import BuddyState, CommentOutcome, CommentReport, ReplyVisits, ThemeVisits
 from blog_auto.config import Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.runlog import RunLog
@@ -21,12 +21,9 @@ NOW = datetime(2026, 11, 26, 0, 50, tzinfo=KST)
 
 
 def _settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
-    targets = tmp_path / "targets.txt"
-    targets.write_text("https://blog.naver.com/a_blog/1\n", encoding="utf-8")
     replacements = {
         'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
         'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
-        'targets_file = "data/comment_targets.txt"': f'targets_file = "{targets}"',
     }
     return load_settings(write_config(replacements), tmp_path / ".env")
 
@@ -81,7 +78,22 @@ def test_account_error_while_preparing_the_ai_still_closes_the_run_record(
 
 
 def test_reply_visits_that_could_not_read_the_admin_list_fail_the_command() -> None:
-    unreadable = CommentReport(remaining=0, reply=ReplyVisits(days=7, error="관리 화면을 읽지 못했습니다"))
-    read = CommentReport(remaining=0, reply=ReplyVisits(days=7, commenters=0))
+    unreadable = CommentReport(reply=ReplyVisits(days=7, error="관리 화면을 읽지 못했습니다"))
+    read = CommentReport(reply=ReplyVisits(days=7, commenters=0))
+
+    assert (comment_exit_code(unreadable), comment_exit_code(read)) == (1, 0)
+
+
+def test_failed_request_after_a_registered_comment_fails_the_command() -> None:
+    def report(buddy: BuddyState) -> CommentReport:
+        outcome = CommentOutcome(address="a", blog_id="a", log_no="1", title="t", result="COMMENTED", buddy=buddy)
+        return CommentReport(outcomes=[outcome])
+
+    assert [comment_exit_code(report(state)) for state in ("FAILED", "UNKNOWN", "NOT_ACCEPTING")] == [1, 0, 0]
+
+
+def test_neighbor_finding_that_could_not_read_the_theme_list_fails_the_command() -> None:
+    unreadable = CommentReport(theme=ThemeVisits(error="주제별 보기 1쪽 목록을 읽지 못해 이웃 찾기를 멈췄습니다"))
+    read = CommentReport(theme=ThemeVisits(pages=2))
 
     assert (comment_exit_code(unreadable), comment_exit_code(read)) == (1, 0)

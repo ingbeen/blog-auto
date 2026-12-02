@@ -26,12 +26,15 @@ class CountRule:
 Rule = PatternRule | CountRule
 
 
-def load_banned_rules(path: Path = BANNED_FILE) -> tuple[Rule, ...]:
+def load_banned_rules(path: Path = BANNED_FILE, *, skip: frozenset[str] = frozenset()) -> tuple[Rule, ...]:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise ValueError(f"금지 표현 파일을 읽지 못했습니다: {path} — {exc}") from exc
-    return tuple(_rule(name, section, path) for name, section in data.items())
+    missing = sorted(skip - data.keys())
+    if missing:
+        raise ValueError(f"{path} 에 빼고 읽으려는 묶음이 없습니다: {missing}")
+    return tuple(_rule(name, section, path) for name, section in data.items() if name not in skip)
 
 
 def banned_md(rules: tuple[Rule, ...]) -> str:
