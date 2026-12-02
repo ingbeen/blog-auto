@@ -23,6 +23,7 @@ from blog_auto.text import reader_lines
 BLANK = "<p><br></p>"
 CAPTION_STYLE = "color:#777777"
 TABLE_BORDER = "border:1px solid #333"
+TABLE_HEADER_BACKGROUND = "background-color:#F2F2F2"
 
 SECTION_TITLE = "se-sectionTitle"
 QUOTATION = "se-quotation"
@@ -309,7 +310,8 @@ class _Builder:
         self.counts[TABLE] += 1
         pasted += block.text_lines()
         cell = f'style="{TABLE_BORDER}"'
-        head = "<tr>" + "".join(f"<th {cell}>{_inline(header)}</th>" for header in block.headers) + "</tr>"
+        head_cell = f'style="{TABLE_BORDER};{TABLE_HEADER_BACKGROUND}"'
+        head = "<tr>" + "".join(f"<th {head_cell}>{_inline(header)}</th>" for header in block.headers) + "</tr>"
         rows = "".join(
             "<tr>" + "".join(f"<td {cell}>{_inline(value)}</td>" for value in row) + "</tr>" for row in block.rows
         )

@@ -130,6 +130,19 @@ def test_every_table_cell_carries_its_own_border_style() -> None:
     assert all(re.search(r'style="[^"]*border:\s*1px solid', cell) for cell in cells)
 
 
+def test_only_header_row_cells_carry_the_header_background() -> None:
+    plan = plan_editor(TITLE, [_p("앞"), _table(), _p("뒤")], accent_color=ACCENT)
+
+    group = [action for action in plan.actions if isinstance(action, PasteHtml)][-1]
+    head_cells = re.findall(r"<th\b[^>]*>", group.html)
+    body_cells = re.findall(r"<td\b[^>]*>", group.html)
+    assert len(head_cells) == 2
+    assert len(body_cells) == 2
+    assert all(re.search(r'style="[^"]*background-color:\s*#F2F2F2', cell) for cell in head_cells)
+    assert not any("background" in cell for cell in body_cells)
+    assert group.html.count("background") == len(head_cells)
+
+
 def test_table_right_after_heading_has_no_blank_line_before_it() -> None:
     plan = plan_editor(TITLE, [_p("앞"), _h("표로 보기"), _table(caption="표 설명"), _p("뒤")], accent_color=ACCENT)
 
