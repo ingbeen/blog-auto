@@ -44,6 +44,8 @@ uv run blog account use <남길 계정 이름>       # 지금 계정(doctor · u
 rm ~/.blog-auto/keys/claude/<지울 계정 이름>   # 토큰 파일 삭제
 ```
 
+Cloudflare 계정(생성 그림)은 키 파일만 지운다 — `rm ~/.blog-auto/keys/cloudflare/<지울 가입 이메일>`. 그 토큰은 Cloudflare 대시보드에서 폐기한다(`docs/SETUP.md` §12)
+
 ### 알림이 시킬 때
 
 ```bash

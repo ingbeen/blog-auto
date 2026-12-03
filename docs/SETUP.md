@@ -15,6 +15,7 @@
 | 9 | 한국은행 ECOS 인증키 | `.env` | 인증키 만료(발급한 날부터 2년) · 재발급 |
 | 10 | 텔레그램 봇 토큰, chat id | `.env` | 봇 교체 |
 | 11 | 공공데이터포털 인증키 (특일 정보 · 관광정보) | `.env` | 키 재발급 |
+| 12 | Cloudflare Workers AI 계정 ID · 토큰 (생성 그림) | `~/.blog-auto/keys/cloudflare/<가입 이메일>` | 계정 추가 · 토큰을 폐기했을 때 · 「Cloudflare 가 이 키를 받지 않았습니다」 오류 |
 
 ## 1. uv
 
@@ -203,3 +204,22 @@ DATA_GO_KR_SERVICE_KEY=
 3. 마이페이지의 일반 인증키를 `.env` 의 `DATA_GO_KR_SERVICE_KEY` 에 넣는다 — Encoding · Decoding 두 꼴이 보이면 Decoding(요청할 때 코드가 인코딩한다). 두 API 가 같은 키를 쓴다 `[실측] 2026-11-30`
 
 - 두 API 의 동작 사실(대체공휴일이 나오는 때 · 사진의 공공누리 유형 · 키를 가리는 것)은 `docs/DESIGN.md` §4.1
+
+## 12. Cloudflare Workers AI — 생성 그림
+
+생성 그림을 만드는 곳이다. 무료 계정마다 키를 한 번 저장한다 — 계정 이름은 그 계정에 가입한 이메일(영문 소문자).
+
+1. Cloudflare 에 가입한다. Workers 플랜은 Free 로 둔다 — Workers Paid 로 올리면 하루 무료 한도(10,000 뉴런)를 넘은 만큼 과금되고, Free 는 넘으면 요청이 실패할 뿐이다 (Workers AI 가격 문서 `https://developers.cloudflare.com/workers-ai/platform/pricing/`)
+2. 대시보드의 Workers AI 화면 → 「Use REST API」 → 「Create a Workers AI API Token」 → 채워진 내용을 보고 「Create API Token」 → 「Copy API Token」. 권한은 Workers AI Read · Edit 뿐이다
+3. 아래를 친다 — 안내가 뜬 «뒤에» 같은 화면의 Account ID, 복사한 토큰을 차례로 붙여 넣는다
+
+   ```bash
+   scripts/save-cloudflare-key.sh <가입 이메일>
+   ```
+
+4. 형식(`src/blog_auto/images/cloudflare_keys.py`)을 보고, Cloudflare 에 한 번 물어(그 계정의 Workers AI 모델 목록 조회 — 그림은 만들지 않고, 읽기 권한까지만 본다) 받아들일 때만 `~/.blog-auto/keys/cloudflare/<가입 이메일>`(권한 600)에 저장한다. 아니면 기존 파일을 그대로 둔다
+
+- 입력은 화면에 보이지 않고, 빈 줄은 건너뛴다. 토큰을 다른 곳(.env, 셸 프로필, 채팅)에 복사하지 않는다
+- 같은 이메일로 다시 저장하면 그 계정의 키를 바꾼다
+- 이메일과 계정 ID 는 개인 값이다 — 저장소에 적지 않는다. 전체 검사가 키 폴더의 파일마다 이름(이메일)과 계정 ID 를 git 에 올라갈 파일에서 찾고, 읽지 못하는 키 파일이 있으면 검사를 멈춘다(`docs/DESIGN.md` §11)
+- 계정을 그만 쓰면 그 키 파일을 지우고(`docs/COMMANDS.md` 「계정 지우기」), Cloudflare 대시보드에서 그 토큰을 폐기한다

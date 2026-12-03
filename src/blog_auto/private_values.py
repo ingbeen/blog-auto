@@ -9,6 +9,7 @@ from pathlib import Path
 from blog_auto.agent.accounts import list_accounts
 from blog_auto.config import REPO_ROOT, ConfigError, Settings, load_settings
 from blog_auto.db.connection import DatabaseError, open_existing
+from blog_auto.images.cloudflare_keys import CloudflareKeyError, key_files, read_key
 from blog_auto.style.sample import SAMPLES_DIR_NAME, load_samples
 from blog_auto.style_packs import STYLE_PACKS_DIR
 
@@ -39,6 +40,8 @@ class Kind:
 MY_BLOG = Kind("내 블로그 ID", ID_MIN_CHARS, ID_EDGE)
 MY_BLOG_NAME = Kind("내 블로그명", NAME_MIN_CHARS, None)
 ACCOUNT = Kind("계정 이름", ID_MIN_CHARS, ID_EDGE)
+CLOUDFLARE_EMAIL = Kind("Cloudflare 계정 이메일", ID_MIN_CHARS, ID_EDGE)
+CLOUDFLARE_ACCOUNT_ID = Kind("Cloudflare 계정 ID", ID_MIN_CHARS, ID_EDGE)
 MY_TITLE = Kind("내 글 제목", TEXT_MIN_CHARS, None)
 MY_COMMENT = Kind("내가 등록한 댓글", TEXT_MIN_CHARS, None)
 OTHER_BLOG = Kind("남의 블로그 ID", ID_MIN_CHARS, ID_EDGE)
@@ -86,7 +89,19 @@ def settings_values(settings: Settings) -> list[PrivateValue]:
         PrivateValue(MY_BLOG_NAME, settings.blog.name),
         *(PrivateValue(ACCOUNT, name) for name in settings.agent.accounts),
         *(PrivateValue(ACCOUNT, account.name) for account in list_accounts(settings.agent.token_file)),
+        *cloudflare_values(settings.agent.token_file),
     ]
+
+
+def cloudflare_values(token_file: Path) -> list[PrivateValue]:
+    values: list[PrivateValue] = []
+    for path in key_files(token_file):
+        try:
+            account_id = read_key(path).account_id
+        except CloudflareKeyError as exc:
+            raise CloudflareKeyError(f"Cloudflare 키 파일 {path.name} — {exc}") from exc
+        values += [PrivateValue(CLOUDFLARE_EMAIL, path.name), PrivateValue(CLOUDFLARE_ACCOUNT_ID, account_id)]
+    return values
 
 
 def db_values(db_file: Path) -> list[PrivateValue]:
@@ -214,7 +229,15 @@ def main() -> int:
             ]
         )
         files = repo_files(REPO_ROOT)
-    except (ConfigError, DatabaseError, sqlite3.Error, ValueError, OSError, subprocess.CalledProcessError) as exc:
+    except (
+        ConfigError,
+        CloudflareKeyError,
+        DatabaseError,
+        sqlite3.Error,
+        ValueError,
+        OSError,
+        subprocess.CalledProcessError,
+    ) as exc:
         print(f"개인 값 검사를 하지 못했습니다 — {exc}")
         return 1
     hits = find_hits(files, values)

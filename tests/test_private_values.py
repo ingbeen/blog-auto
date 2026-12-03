@@ -5,8 +5,11 @@ import pytest
 
 from blog_auto.config import load_settings
 from blog_auto.db.connection import connect
+from blog_auto.images.cloudflare_keys import CloudflareKeyError
 from blog_auto.private_values import (
     ACCOUNT,
+    CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_EMAIL,
     ID_MIN_CHARS,
     MY_BLOG,
     MY_BLOG_NAME,
@@ -198,6 +201,58 @@ def test_settings_values_include_accounts_saved_only_in_the_key_folder(
         (ACCOUNT, "main"),
         (ACCOUNT, "resting-acct"),
     }
+
+
+def _cloudflare_key(keys: Path, name: str, account_id: str, mode: int = 0o600) -> None:
+    path = keys / "cloudflare" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"CF_ACCOUNT_ID={account_id}\nCF_API_TOKEN={'t' * 40}\n", encoding="utf-8")
+    path.chmod(mode)
+
+
+def test_settings_values_include_the_email_and_account_id_of_every_saved_cloudflare_key(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    keys = tmp_path / "keys"
+    _cloudflare_key(keys, "cf-user@example.com", "a" * 32)
+    _cloudflare_key(keys, "Saved-By-Hand@Example.com", "b" * 32)
+    config_file = write_config({TEST_TOKEN_LINE: f'token_file = "{keys}/claude-oauth-token"'})
+
+    values = settings_values(load_settings(config_file, tmp_path / ".env"))
+
+    assert {
+        PrivateValue(CLOUDFLARE_EMAIL, "cf-user@example.com"),
+        PrivateValue(CLOUDFLARE_ACCOUNT_ID, "a" * 32),
+        PrivateValue(CLOUDFLARE_EMAIL, "Saved-By-Hand@Example.com"),
+        PrivateValue(CLOUDFLARE_ACCOUNT_ID, "b" * 32),
+    } <= set(values)
+
+
+def test_an_unreadable_cloudflare_key_stops_the_check_instead_of_being_skipped(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    keys = tmp_path / "keys"
+    _cloudflare_key(keys, "cf-user@example.com", "a" * 32, mode=0o644)
+    config_file = write_config({TEST_TOKEN_LINE: f'token_file = "{keys}/claude-oauth-token"'})
+    settings = load_settings(config_file, tmp_path / ".env")
+
+    with pytest.raises(CloudflareKeyError, match="cf-user@example.com"):
+        settings_values(settings)
+
+
+@pytest.mark.parametrize(
+    ("text", "count"),
+    [
+        ("키 파일 keys/cloudflare/a.b+cf@example.com.", 1),
+        ("A.B+CF@EXAMPLE.COM", 1),
+        ("xa.b+cf@example.com · a.b+cf@example.com-old", 0),
+        ("aXb+cf@example.com", 0),
+    ],
+)
+def test_an_email_matches_ignoring_case_with_its_dots_taken_literally(text: str, count: int) -> None:
+    hits = find_hits([("docs/a.md", text)], [PrivateValue(CLOUDFLARE_EMAIL, "a.b+cf@example.com")])
+
+    assert sum(hit.count for hit in hits) == count
 
 
 def test_a_staged_version_that_differs_from_the_worktree_is_searched_under_a_marked_path() -> None:

@@ -72,7 +72,7 @@ blog-auto/
 ├── style_packs/              말투 · 글 구조 팩 (§5.3) — samples/ 는 git 제외
 ├── templates/                이미지용 HTML 템플릿 (제목 카드)
 ├── assets/fonts/             번들 폰트 (OFL)
-├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사, `save-claude-token.sh` — 계정마다 토큰 저장)
+├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사, `save-claude-token.sh` — 계정마다 토큰 저장, `save-cloudflare-key.sh` — Cloudflare 계정마다 키 저장)
 ├── tests/
 ├── docs/                     문서 — 색인은 CLAUDE.md
 ├── data/                     (git 제외) blog.db, 백업
@@ -87,6 +87,7 @@ blog-auto/
 ├── chrome-profile/           블로그 전용 크롬 프로필 (네이버 로그인)
 ├── keys/claude/<계정 이름>   계정마다 `claude setup-token` 결과, 권한 600 (§8.3)
 ├── keys/claude-oauth-token   키 파일 — 지금 계정의 토큰을 가리키는 링크(`blog account use`)
+├── keys/cloudflare/<가입 이메일>  Cloudflare 계정마다 Workers AI 계정 ID · 토큰, 권한 600 (`docs/SETUP.md` §12)
 └── run.lock                  동시 실행 방지 (지우지 않는다)
 ~/Library/Logs/blog-auto/     launchd 표준출력 · 에러 (run.out.log · run.err.log)
 ~/Library/LaunchAgents/local.blog-auto.run.plist
@@ -991,7 +992,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — blog run · post · co
   - 토큰 꼴은 알려 주지 않아도 가린다 — Anthropic 키 · OAuth 토큰(`sk-ant-…`), 텔레그램 봇 토큰(Bot API 주소 `…/bot<토큰>/…` 안에서도 잡게 앞에 낱말 경계를 두지 않음), `Bearer` 뒤의 값(방식 이름은 남김)
   - 알려 준 비밀값은 긴 것부터 바꾸고(짧은 값이 긴 값의 일부를 먼저 바꾸면 나머지가 남는다), 너무 짧은 값(`MIN_KNOWN_SECRET_LENGTH` 미만)은 바꾸지 않는다 — 같은 숫자 · 낱말이 든 본문이 망가진다
 - `.gitignore`: `.env`, `config/local.toml`, `data/`, `runs/`, `style_packs/*/samples/`, `.venv/`
-- **공개 저장소다 — 개인 값(`docs/GLOSSARY.md`)을 git 에 올리지 않는다.** 전체 검사의 마지막 단계(`src/blog_auto/private_values.py`)가 아래 값이 git 에 올라갈 파일(추적 파일 + 무시되지 않는 새 파일)의 내용과 경로에 없는지 본다 — 실제 설정의 블로그 ID · 블로그명 · 계정 이름, 키 폴더에 토큰을 저장한 계정 이름(쉬는 계정 포함), DB 의 옛 계정 이름 · 내 글과 임시저장의 제목 · 댓글을 연 글(블로그 ID · 글번호 · 제목) · 등록한 댓글 · 서로이웃 메시지, 참고 샘플의 블로그 ID · 글번호 · 제목. 걸리면 경로와 종류만 내고 값은 내지 않는다(경로 속 값도 가린다). 왜: 한 번 공개되면 되돌릴 수 없다. 실제 설정 · DB 를 읽어야 해서 테스트 설정을 쓰는 pytest 가 아니라 전체 검사에 둔다
+- **공개 저장소다 — 개인 값(`docs/GLOSSARY.md`)을 git 에 올리지 않는다.** 전체 검사의 마지막 단계(`src/blog_auto/private_values.py`)가 아래 값이 git 에 올라갈 파일(추적 파일 + 무시되지 않는 새 파일)의 내용과 경로에 없는지 본다 — 실제 설정의 블로그 ID · 블로그명 · 계정 이름, 키 폴더에 토큰을 저장한 계정 이름(쉬는 계정 포함) · Cloudflare 키 폴더의 파일마다 이름(가입 이메일)과 계정 ID(읽지 못하면 검사를 멈춘다), DB 의 옛 계정 이름 · 내 글과 임시저장의 제목 · 댓글을 연 글(블로그 ID · 글번호 · 제목) · 등록한 댓글 · 서로이웃 메시지, 참고 샘플의 블로그 ID · 글번호 · 제목. 걸리면 경로와 종류만 내고 값은 내지 않는다(경로 속 값도 가린다). 왜: 한 번 공개되면 되돌릴 수 없다. 실제 설정 · DB 를 읽어야 해서 테스트 설정을 쓰는 pytest 가 아니라 전체 검사에 둔다
   - 모든 값은 앞뒤 공백을 떼고 찾는다. 제목 · 댓글 · 블로그명은 값과 파일 글 모두 보이지 않는 글자(`INVISIBLE_CODE_POINTS`)를 지우고 공백을 한 칸으로 맞춰 찾는다 — 줄이 바뀌거나 공백이 달라진 사본도 잡게
   - ID · 번호는 낱말 단위로 맞춘다(다른 ID 의 일부는 걸리지 않게). 그래서 실제 이름에 글자를 붙여 지은 이름은 잡지 못한다 — 문서 · 테스트의 예시 이름은 `main` · `sub1` · `a_blog` 처럼 실제와 무관하게 짓는다. 짧은 값(`ID_MIN_CHARS` · `TEXT_MIN_CHARS` · 블로그명은 `NAME_MIN_CHARS` 미만)은 흔한 말에 걸려 검사가 늘 실패하지 않게 건너뛴다. 블로그명의 문턱만 낮은 것은 한글 블로그명이 2 ~ 3자로도 지어지기 때문이다 — 짧은 이름은 흔한 말에 걸려 검사가 실패할 수 있지만, 건너뛰어 공개 저장소에 올라가는 것보다 낫다
   - 저장소 파일의 문장 겹침은 보지 않는다 — 생성한 글 · 댓글이 남의 글과 겹치는지는 「참고 샘플 겹침」(§5.2) · 댓글 겹침 검사가 보지만, 사람이 다듬는 팩 파일(`tone.md` 등)에 샘플 문장을 옮기는 것은 막지 않는다

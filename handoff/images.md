@@ -5,7 +5,7 @@
 ## 이어 받는 법
 
 1. 읽는다 — `CLAUDE.md`, 이 파일 전체, `docs/DESIGN.md` §1 · §3.1 · §3.4 · §5.1 · §5.2 · §6.1 · §6.2 · §7.2 · §7.5(이미지 붙여넣기 · 「AI 활용 설정」) · §8.1 · §9.1 · §10
-2. 이 일의 조사 · 시험 · 판단은 한 세션에 있다 — 세션 ID `4fe3d7d7-59eb-46b3-af1c-8d726229bada`. 기록은 `~/.claude/projects/` 아래 이 저장소 폴더의 `<세션 ID>.jsonl` 이고 그 세션을 돌린 PC 에만 있다. 매우 길어 통째로 읽지 않고 필요한 대목(사용자 답 · `prompts_v5` · `prompts_v6` · `v7_compare` 등)을 찾아 읽는다. 시험 스크립트 · 그림은 그 세션 스크래치패드에 있어 남지 않는다 — 정한 프롬프트는 아래 「프롬프트」에 옮겼다
+2. 이 일의 조사 · 시험 · 판단은 한 세션에 있다 — 세션 ID `4fe3d7d7-59eb-46b3-af1c-8d726229bada`. 기록은 `~/.claude/projects/` 아래 이 저장소 폴더의 `<세션 ID>.jsonl` 이고 그 세션을 돌린 PC 에만 있다. 매우 길어 통째로 읽지 않고 필요한 대목(사용자 답 · `prompts_v5` · `prompts_v6` · `v7_compare` 등)을 찾아 읽는다. 시험 스크립트 · 그림은 그 세션 스크래치패드에 있어 남지 않는다 — 정한 프롬프트는 아래 「프롬프트」에 옮겼다. 2026-12-03 의 비싼 모델 조사 · 계정 6개 결정 · 키 저장은 세션 `1775acbd-fec9-4f1f-85ea-d56532524a6d`(같은 폴더)
 3. `git log --oneline -8` · `git status` — 커밋 안 된 변경이 있으면 무엇인지 알리고 멈춘다
 4. 아래 「단계」 표에서 첫 ⬜ · 🟨 를 고르고, 「다음은 ○○ 입니다. 진행할까요?」로 확인받은 뒤 착수한다
 
@@ -27,9 +27,26 @@
 
 ## 정한 것
 
+2026-12-03 사용자 — Cloudflare 무료 계정을 5개 더 만들어(기존 포함 6개) 비싼 모델을 다시 시험한다:
+
+- **Cloudflare 계정 6개를 돌려 쓴다** — 하루 무료 한도가 찬 계정(429 · 내부 코드 3036)은 건너뛰고 다음 계정으로. 기존 계정도 넣는다
+  - 약관 위험을 알리고 사용자가 정했다 — Self-Serve Subscription Agreement(2025-09-12 수정) §2.2.1(c) 「access or use the Services in a manner that violates or is intended to circumvent Service-specific usage limits, quotas, or other restrictions」, §8 「we may immediately Suspend or terminate all or part of your use of the Services」. 무료 한도를 늘리려고 계정을 돌려 쓰는 것은 «할당량 우회 의도»로 읽힐 수 있다. 「한 사람 한 계정」 문장은 그 문서 · 개발자 플랫폼 서비스 약관(2026-09-28)에 없었고, §2.2.1(e) 는 스크립트로 계정을 «만드는» 것이다. Claude 계정 여러 개와 같은 갈래(`docs/DESIGN.md` §3.5 마지막 줄) — 마무리 때 그 장치의 「왜」로 옮긴다
+- **비싼 모델 셋(FLUX.2 dev · Lucid Origin · Phoenix 1.0)을 다시 시험한다** — 아래 「비싼 모델은 쓰지 않는다」의 전제(계정 1개 · 하루 3 ~ 4장)가 바뀌었다. 6계정이면 하루 dev 18 · Lucid 18 · Phoenix 24장(단가로 계산)
+- **실사도 시험한다**(사용자 「둘다해보는것도 나쁘지 않을거 같아」) — 실사가 이기면 `docs/DESIGN.md` §1 을 고친다. 「실제 장소 · 인물 · 사건은 알아볼 수 있게 그리지 않는다」는 품질이 아닌 까닭(허위로 오인)이라 그대로
+- **시험은 2주제 × 실사 · 수채 × 3모델 + klein 기준 = 16장**(계정 4개 몫) — 남는 2계정으로 오늘 시험 임시저장. 비교표는 모델 이름을 보이게 둔다(사용자 「모델 이름 가리지 말것」)
+- **키는 `.env` 가 아니라 키 폴더 `~/.blog-auto/keys/cloudflare/<가입 이메일>`**(`scripts/save-cloudflare-key.sh`, `docs/SETUP.md` §12) — 계정 이름은 가입한 이메일(사용자 「그래야 내가 구분 가능해」). 이메일은 개인 값이라 전체 검사가 찾는다
+- **그림 확인 단계는 구현 초반에 `claude -p` 가 그림을 받는 길(도구 · 표준 입력)을 먼저 재서**, 되면 이번 구현에 넣고 안 되면 다음 단계로 미룬다 — 그동안은 발행 전에 사람이 그림을 본다
+  - `[실측] 2026-12-03` 표준 입력 길이 된다 — `--input-format stream-json` 으로 user 메시지에 base64 그림 블록 + 글 블록을 넣고 `--tools ""` · `--json-schema` 를 함께 썼다. Lucid 실사의 그릇 글자(「nicbve afto」)를 찾았고 dev 실사를 「방어회 … 글자 없음」으로 읽었다. 한 번에 2.7 ~ 3.7초 · 0.018 ~ 0.032 USD(opus, effort low) — 그래서 이번 구현에 넣는다
+
+시험(16장) 뒤 2026-12-03 사용자 — 「언급 없는 것은 추천대로」:
+
+- **모델은 FLUX.2 dev**(`@cf/black-forest-labs/flux-2-dev`, 20단계) — 글자 · 서명 결함 0/4, 음식이 가장 정확, 출력물 권리 근거가 가장 분명(「조사 기록」 시험). 아래 2026-12-02 의 klein 결정과 「비싼 모델은 쓰지 않는다」를 바꾼다
+- **그림체는 실사**(사용자 「실사로 진행」) — 아래 2026-12-02 의 「실사풍은 쓰지 않는다」 · 「모든 그림을 바로 수채로」와 `docs/DESIGN.md` §1 을 바꾼다. 실사를 안 쓰던 까닭 중 품질은 dev 로 사라졌고, 남은 위험(직접 찍은 사진 · 실제 장소로 오인)은 알리고 정했다 — 「실제 장소 · 인물 · 사건은 알아볼 수 있게 그리지 않는다」와 「AI 활용 설정」은 그대로
+- **Cloudflare 는 무료 한도를 넘어도 요청을 거부하지 않는다** — `[실측] 2026-12-03` 1번 계정 대시보드(사용자 캡처): 「Neurons used today: 39.98k/10k」, 「You have exceeded the Neuron limit of 10,000 for this today. Upgrade your plan」(Free 플랜). 모델별 lucid-origin 14.98k · phoenix-1.0 12.48k · flux-2-dev 12k · klein 521 — dev · klein 은 단가 계산과 같고, Leonardo 둘은 계산보다 약 30% 많았다. 그래서 계정 고르기는 3036 을 기다리지 않고 응답 머리 `cf-ai-neurons` 를 계정마다 UTC 하루치로 더해 한도에 닿기 전에 다음 계정으로 넘긴다
+
 2026-12-02 사용자(「추천대로」, 실사풍을 시험한 뒤 일러스트로 바꿈):
 
-- **생성 모델은 Cloudflare Workers AI 의 FLUX.2 klein 4B**(`@cf/black-forest-labs/flux-2-klein-4b`) — 하루 무료 10,000 뉴런(00:00 UTC = 한국 오전 9시에 다시 참), 1024² 한 장 104.2 뉴런(공식 단가 — 출력 512² 타일당 26.05 — 로 계산하면 하루 95장). 가중치 Apache 2.0, Cloudflare 약관상 출력물 권리는 사용자(「조사 기록」)
+- **생성 모델은 Cloudflare Workers AI 의 FLUX.2 klein 4B**(`@cf/black-forest-labs/flux-2-klein-4b`) — 2026-12-03 비싼 모델과 다시 견준다(위). 하루 무료 10,000 뉴런(00:00 UTC = 한국 오전 9시에 다시 참), 1024² 한 장 104.2 뉴런(공식 단가 — 출력 512² 타일당 26.05 — 로 계산하면 하루 95장). 가중치 Apache 2.0, Cloudflare 약관상 출력물 권리는 사용자(「조사 기록」)
   - 비싼 모델(Phoenix · Lucid Origin · FLUX.2 dev)은 하루 3 ~ 4장이라 쓰지 않는다 — 하루 2 ~ 3편 × 글당 2 ~ 3장을 채우지 못한다(사용자 「비싼모델 사용할 필요가 있을까?」). FLUX.1 schnell 은 싸지만(57.6 ~ 96 뉴런) 시험하지 않았다 — 사용자가 klein 만 보기로 했다
   - 이 맥에서 직접 생성(mflux · M4 16GB)은 Cloudflare 가 모자랄 때만 다시 본다(설치 승인 필요 — 이름이 비슷한 `mflux-streamlit` 0.0.3 · 0.0.4 가 2026-06 악성 코드였다)
   - 뺀 것: Pollinations(약관을 찾지 못함 · 생성물이 30일 공개), NVIDIA(무료는 시험 용도만), Gemini · OpenAI · Together · Hugging Face · Replicate(무료 없음 — 「조사 기록」)
@@ -76,31 +93,35 @@
 
 | # | 일 | 상태 | 메모 |
 | --- | --- | --- | --- |
-| 1 | 구현 계획 — 고칠 파일 · 단계 · 검증, 아래 「구현 때 정할 것」 | ⬜ | |
-| 2 | 구현 — Cloudflare 호출(주입 가능한 인터페이스 · 테스트는 가짜) · 작성 프롬프트의 그림 블록 · 그림 확인 AI · 실패 알림 · 「AI 활용 설정」 · 설정 · 테스트. 코드가 키 이름을 받은 직후 아래 「시험 키 옮기기」 | ⬜ | |
-| 3 | 시험 임시저장 1편 — 아직 쓰지 않은 키워드. 그림이 에디터에 올라갔는지, 「AI 활용 설정」, 저장 전 대조, 사람이 볼 것이 있었으면 실패 알림이 왔는지 사람에게 묻는다 | ⬜ | |
-| 4 | 다음 묶음 고르기 — 아래 「다음 묶음 후보」 | ⬜ | |
-| 5 | 마무리 — 장치 · 「왜」 · 실측을 `docs/DESIGN.md` §6.1 등으로 옮기고 이 파일을 지운다. 시험 키 파일이 남았으면 지운다 | ⬜ | |
+| 1 | 키 저장 — `scripts/save-cloudflare-key.sh` · 키 폴더 · 개인 값 검사, 기존 시험 키를 옮기고 사람이 새 5계정을 저장 (아래 「키 저장 · 정리」). 끝난 조건: 키 폴더에 6계정 · `~/.blog-auto/image-test.env` 가 없다 | ✅ | 2026-12-03 6계정 저장(권한 600 · 형식 통과), 시험 키는 옮긴 뒤 지움 |
+| 2 | 비싼 모델 시험 16장 — 시험 스크립트는 세션 스크래치패드, 키 폴더의 계정을 이름순으로 쓰고 3036 이면 다음 계정. 비교표(모델 이름 보임) · 장마다 판정 · 시간 · 오류 원문. 3036 응답 원문은 `docs/DESIGN.md` §10 용 `[실측]` 으로 남긴다 | ✅ | 결과는 아래 「조사 기록」 `[실측] 2026-12-03` 시험. 3036 은 나오지 않았다 — 1번 계정이 16장을 다 받았다 |
+| 3 | 모델 · 그림체 고르기 → 구현 계획 — 고칠 파일 · 단계 · 검증, 아래 「구현 때 정할 것」 | 🟨 | 모델 · 그림체 정함(위 「정한 것」 시험 뒤), 구현 계획 승인 대기 |
+| 4 | 구현 — Cloudflare 호출(주입 가능한 인터페이스 · 테스트는 가짜) · 계정 순환 · 작성 프롬프트의 그림 블록 · 그림 확인 AI(위 「정한 것」 2026-12-03) · 실패 알림 · 「AI 활용 설정」 · 설정 · 테스트 | ⬜ | |
+| 5 | 시험 임시저장 1편 — 아직 쓰지 않은 키워드. 그림이 에디터에 올라갔는지, 「AI 활용 설정」, 저장 전 대조, 사람이 볼 것이 있었으면 실패 알림이 왔는지 사람에게 묻는다 | ⬜ | |
+| 6 | 다음 묶음 고르기 — 아래 「다음 묶음 후보」 | ⬜ | |
+| 7 | 마무리 — 장치 · 「왜」 · 실측을 `docs/DESIGN.md` §6.1 등으로 옮기고 이 파일을 지운다 | ⬜ | |
 
 ## 구현 때 정할 것
 
 - 그림 프롬프트를 누가 쓰나 — 추천: 작성 AI 가 그림 블록에 영어 프롬프트를 쓴다(지금 일러스트 블록 `kind: "illustration"` 과 같은 길, `docs/DESIGN.md` §6.1). 위 「프롬프트」 규칙을 작성 프롬프트에 넣는다
-- 지금의 SVG 일러스트(`claude -p` 가 그림)를 생성 수채로 바꿀지 · 함께 둘지
+- 지금의 SVG 일러스트(`claude -p` 가 그리는 개념도, `illustration_max`)를 생성 그림으로 바꿀지 · 함께 둘지 · 글당 장수
 - 그림 확인 AI 의 모델 · 비용(재서 정한다) · 다시 만들기 상한. 그림을 보는 호출이라 `claude -p` 가 그림 파일을 읽는 길(도구 · 권한, `docs/DESIGN.md` §3.1 의 격리)을 먼저 확인한다
 - Cloudflare 가 실패하면(한도 · 인증 · 네트워크) 생성 그림만 빼고 저장하고 실패 알림 — 매번 부르는 API 라 로그와 텔레그램(`docs/DESIGN.md` §8.1 원칙). 무료 한도를 넘었을 때의 응답 모양은 미검증 — 실패 갈래(§10)에 어떻게 넣을지 그때 잰다
-- 키 이름(가안 `CLOUDFLARE_ACCOUNT_ID` · `CLOUDFLARE_API_TOKEN`)과 설정 키(모델 · 크기 · 글당 장수 · 다시 만들기 상한), `blog doctor` 의 키 점검, `docs/SETUP.md` 에 가입 · 토큰 안내
+- 설정 키(모델 · 크기 · 단계 수 · guidance · 글당 장수 · 다시 만들기 상한), `blog doctor` 의 키 점검(키 폴더의 계정 수 · 권한 · 형식). 키는 키 폴더에서 읽는다(`src/blog_auto/images/cloudflare_keys.py`) — 토큰을 마스킹 목록(`docs/DESIGN.md` §11)에 넣는다
+- Lucid Origin 은 크기를 꼭 적는다 — 기본 1120² 은 512 배수가 아니라 타일 세는 법이 문서에 없다(올림이면 9타일 · 5,724 뉴런)
+- 에디터 붙여넣기는 `image/png` 로 고정이다(`src/blog_auto/publisher/editor.py`) — Cloudflare 응답은 JPEG 라 PNG 로 바꿔 저장 경로를 그대로 두거나 MIME 을 파일에 맞춘다
 - 그림 속 핵심 내용은 본문 글자로도 쓴다(네이버 검색 가이드의 「읽기 쉬운 구조」 — 2차 정리로만 확인)
 
-## 시험 키 옮기기 · 정리 (반드시)
+## 키 저장 · 정리 (반드시)
 
-- 시험 키는 `~/.blog-auto/image-test.env`(권한 600, `CF_ACCOUNT_ID` · `CF_API_TOKEN` 두 줄). Cloudflare 토큰 이름 「blog-auto-image」, 권한은 Account · Workers AI 의 Read · Edit 뿐
-- 저장소 `.env` 로는 **코드가 키 이름을 받은 뒤에** 옮긴다 — 그 전에 넣으면 설정 검사가 「알 수 없는 키입니다」로 모든 `blog` 명령(밤의 예약 실행 포함)의 시작을 거부한다(`src/blog_auto/config.py`). 옮기는 한 줄(키 이름은 계획에서 정한 것으로 바꾼다) — 값은 화면에 나오지 않고, `2` 가 나온 뒤에만 시험 파일을 지운다:
+- 계정마다 `scripts/save-cloudflare-key.sh <가입 이메일>`(`docs/SETUP.md` §12) — 키 폴더 `~/.blog-auto/keys/cloudflare/` 에 권한 600, 꼴은 `CF_ACCOUNT_ID` · `CF_API_TOKEN` 두 줄. 저장 전에 Cloudflare 에 물어 받아들일 때만 쓴다
+- 기존 시험 키 `~/.blog-auto/image-test.env`(같은 두 줄, Cloudflare 토큰 이름 「blog-auto-image」)는 같은 스크립트에 파이프로 넣어 옮기고(값이 화면 · 명령 줄에 나오지 않음), 저장을 확인한 뒤에만 지운다:
   ```
-  ( set -e; . ~/.blog-auto/image-test.env; printf 'CLOUDFLARE_ACCOUNT_ID=%s\nCLOUDFLARE_API_TOKEN=%s\n' "$CF_ACCOUNT_ID" "$CF_API_TOKEN" >> .env ) && grep -c '^CLOUDFLARE_[A-Z_]*=.\+' .env && rm ~/.blog-auto/image-test.env
+  ( set -e; . ~/.blog-auto/image-test.env; printf '%s\n%s\n' "$CF_ACCOUNT_ID" "$CF_API_TOKEN" ) | scripts/save-cloudflare-key.sh <가입 이메일> && grep -c '^CF_[A-Z_]*=.\+' ~/.blog-auto/keys/cloudflare/<가입 이메일> && rm ~/.blog-auto/image-test.env
   ```
-- 생성 그림을 그만 쓰게 되면 키 파일 · `.env` 의 두 줄을 지우고, 사람이 Cloudflare 대시보드에서 토큰을 폐기(Revoke)한다
+- 생성 그림을 그만 쓰게 되면 키 폴더를 지우고, 사람이 Cloudflare 대시보드에서 계정마다 토큰을 폐기한다
 
-## 다음 묶음 후보 (단계 4)
+## 다음 묶음 후보 (단계 6)
 
 - GIF — 카드 프레임을 이어 붙인다. 먼저 볼 것: 에디터가 GIF 를 `File` 붙여넣기(`docs/DESIGN.md` §7.5)로 받아 움직이게 두는지, 크기 · 길이 상한, 영상으로 바뀌는지(모두 미검증 — 사람이 에디터에 한 장 붙여 보기). 책: 3 ~ 5초, 「길이가 길어지거나 용량이 커지면 블로그에 업로드되지 않는 경우도」. 만드는 도구는 Pillow — 지금은 matplotlib 을 거쳐 `uv.lock` 에만 있고 직접 쓰는 곳이 없어, 쓰려면 직접 의존성으로 들이는 것을 검토 항목과 함께 제안한다
 - 코드 카드 더하기 — 체크리스트 · 단계 · 비교(요약 · 일정 카드와 같은 길 `templates/card.html`)
@@ -117,5 +138,18 @@
   - [서비스 약관](https://www.cloudflare.com/service-specific-terms-developer-platform/)(2026-09-28): 「you retain all applicable intellectual property … in Inputs and Outputs」, 「Cloudflare does not use any Customer Content to train generative AI tools」, 모델은 제삼자 제품이라 제공사 약관이 걸릴 수 있다
 - 모델 라이선스(Hugging Face 모델 카드): [FLUX.1-schnell](https://huggingface.co/black-forest-labs/FLUX.1-schnell) · [FLUX.2-klein-4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) Apache 2.0(상업 이용 가능), [FLUX.2-klein-9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-9B) FLUX Non-Commercial License, [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) apache-2.0(메타데이터만). [BFL 약관](https://bfl.ai/legal/terms-of-service)(2026-08-01): 출력물 소유를 주장하지 않음, 오해를 부르는 사용 금지(1.3(m)), AI 표시를 지우지 말 것(1.3(p)). Leonardo 약관은 403 으로 열지 못했다(미검증)
 - 뺀 서비스 — [Gemini API 요금](https://aistudio.google.com/docs/pricing): 이미지 모델 무료 등급 「Not available」(Nano Banana 2 1K $0.067). [Together](https://docs.together.ai/docs/billing): 무료 체험 없음 · 처음 $15 이상 구매, 무료 FLUX 엔드포인트는 2025-12-23 지원 종료([목록](https://docs.together.ai/docs/deprecations)). [Hugging Face](https://huggingface.co/docs/inference-providers/pricing): 무료 회원 달마다 크레딧 「None」. [Replicate](https://replicate.com/pricing): 일부 모델만 잠깐 무료 뒤 결제 등록. [NVIDIA](https://forums.developer.nvidia.com/t/nvidia-nim-faq/300317): 「prototyping, research, development and testing purposes only」. [Pollinations](https://github.com/pollinations/pollinations): 키 없으면 401, 저장된 생성물은 「unlisted but publicly readable … retention is 30 days」, 약관 페이지를 찾지 못했다
+- `[실측] 2026-12-03` 비싼 모델 셋 — 공식 문서(조사 도구 · Context7)
+  - 모델 페이지([flux-2-dev](https://developers.cloudflare.com/workers-ai/models/flux-2-dev/) · [lucid-origin](https://developers.cloudflare.com/workers-ai/models/lucid-origin/) · [phoenix-1.0](https://developers.cloudflare.com/workers-ai/models/phoenix-1.0/)): 셋 다 「Partner」 · 「Zero data retention」, 유료 전용 표시 없음. FLUX.2 dev 「highly realistic and detailed images」 — multipart, `steps` · `guidance` · `width` · `height`(256 ~ 1920) · `seed`, 단계 기본값은 문서에 없음, 응답 base64 `image`. Lucid Origin 「most adaptable and prompt-responsive model」 — JSON, `guidance` 기본 4.5(0 ~ 10) · `num_steps`(1 ~ 40, 기본값 없음) · 크기 기본 1120, 부정 프롬프트 없음, 응답 base64 `image`. Phoenix 1.0 「exceptional prompt adherence and coherent text」 — JSON, `guidance` 기본 2(2 ~ 10) · `num_steps` 기본 25(1 ~ 50) · `negative_prompt` 있음
+  - [Cloudflare 블로그](https://blog.cloudflare.com/workers-ai-partner-models/)(2025-08-27): Phoenix 「excelling at things like text rendering and prompt coherence」, Lucid Origin 「great at generating photorealistic images」, 25단계 1024² 에 4.89초 · 4.38초
+  - 단가([가격](https://developers.cloudflare.com/workers-ai/platform/pricing/)): FLUX.2 dev 출력 512² 타일 · 단계마다 37.50, Lucid Origin 타일 636 + 단계 12, Phoenix 타일 530 + 단계 10 → 1024² 한 장 dev 20단계 3,000 · Lucid 25단계 2,844 · Phoenix 25단계 2,370. 시험 한 조합(주제 × 그림체)의 셋 + klein 하나 = 8,318 로 계정 하나
+  - [오류](https://developers.cloudflare.com/workers-ai/platform/errors/): 한도 소진은 HTTP 429 · 내부 코드 3036 「You have used up your daily free allocation of 10,000 neurons」, 같은 429 인 3040 은 「Capacity temporarily exceeded」 — 내부 코드로 가른다. 유료 전용 모델은 403 · 5035
+  - 출력물 권리: FLUX.2 dev 모델 페이지는 klein 과 같은 BFL 약관을 걸고, 가중치 라이선스([FLUX Non-Commercial License](https://huggingface.co/black-forest-labs/FLUX.2-dev/blob/main/LICENSE.md)) §2(d) 「You may use Output for any purpose (including for commercial purposes)」 — §4(a) 의 상업 «실행» 금지는 직접 돌리는 경우이고 Workers AI 는 Cloudflare 가 「host the licensed version」(추정). Leonardo 약관은 다시 403(미검증). [Leonardo 도움말](https://intercom.help/leonardo-ai/en/articles/8044018-commercial-usage)(2026-08-25)은 무료 사용자 예시에도 「download their own generations for commercial usage」, 공개된 그림은 「Leonardo.Ai … retain worldwide perpetual rights」 — Leonardo 앱 이야기다. Cloudflare 서비스 약관 Workers AI 1항은 「you retain all applicable intellectual property … in Inputs and Outputs」, 3항은 모델 제공사 약관이 걸릴 수 있다
+  - 프롬프트: [BFL FLUX.2 가이드](https://docs.bfl.ai/guides/prompting_guide_flux2)(pro · max 용) 「For photorealism, specify camera models, lenses, and film stocks」, hex 색은 물건에 묶을 때 듣는다, JSON 프롬프트도 산문과 같게 이해한다. Leonardo 문서([Phoenix](https://docs.leonardo.ai/docs/phoenix.md) · [Lucid Origin](https://docs.leonardo.ai/docs/lucid-origin.md))는 자체 API 파라미터(그림체 프리셋 · contrast · mode)뿐이고 Workers AI 에는 없다 — 프롬프트 작성 안내는 찾지 못했다
+  - 키 확인 주소: 기존 시험 키로 `GET /accounts/{id}/ai/models/search` 200 · `/user/tokens/verify` 200(사용자 토큰) · `/accounts/{id}/tokens/verify` 401 — 계정 ID 와 Workers AI 읽기 권한을 함께 보는 첫째를 쓴다. 쓰기(Edit) 권한은 보지 않는다 — 대시보드 템플릿 토큰은 Read · Edit 둘이고, 빠졌으면 첫 생성이 거부로 드러낸다(그 응답 모양은 미검증). 토큰은 53자 영문 · 숫자 · `_` · `-`(값은 보지 않고 일치 개수로)
+- `[실측] 2026-12-03` 비싼 모델 시험 16장(2주제 × 수채 · 실사 × klein · dev · Lucid · Phoenix, 1024², dev 20단계 · Lucid 25 · Phoenix 25, seed 42, Phoenix 에만 부정 프롬프트) — 16번 모두 200, 장당 klein 6.7 ~ 9.1초 · dev 11.5 ~ 12.2 · Lucid 6.1 ~ 6.6 · Phoenix 3.6 ~ 4.2초. 그림과 비교표는 그 세션 스크래치패드에만 있다
+  - 글자 · 서명 결함: dev 0/4. klein 1/4(실사 꿀병 라벨의 깨진 글자). Lucid 4/4(수채에 「© 2012 …」 같은 저작권 글자 · 음식 그림에 가짜 한글 문단 · 실사 병 · 그릇 글자). Phoenix 3/4(수채 둘에 구석 서명 낙서, 실사 병 라벨의 가짜 한글) — 부정 프롬프트에 text · signature · label 을 넣어도 나왔다
+  - 내용: 「plain unlabeled glass jar」를 지킨 것은 dev 실사뿐. 방어회는 dev 가 수채 · 실사 모두 가장 방어다웠고(분홍빛 살 · 검붉은 띠 · 깻잎 · 초장 · 김치 · 밥), klein 도 어제와 달리 생선으로 나왔다. Lucid 는 햄 · 광어 같았고, Phoenix 수채는 케이크 · 햄 같은 덩어리, Phoenix 실사는 띠 하나가 모든 조각을 가로질렀다. 「dried persimmons」는 Phoenix 수채 · klein 실사만 말린 감에 가까웠다
+  - 그림체: dev 수채는 깔끔하고 부드러운 수채(붓 자국은 klein 보다 덜함), Lucid 수채는 평면 일러스트에 가깝고, Phoenix 수채는 스케치풍에 배경이 복잡해졌다
+  - 한도: 1번 계정이 16장(단가로 약 33,000 뉴런)과 확인용 1장을 모두 200 으로 받았다 — 3036 은 나오지 않았다. 응답 머리 `cf-ai-neurons` 에 그 요청의 뉴런이 온다(klein 512² 한 장에 「104.20」 — 1024² 와 같다). 한도를 늦게 거는지, 그 계정이 Free 가 아닌지는 대시보드로만 가린다(미검증)
 - 무료 사진 API 는 쓰지 않는다(2026-11-29 조사) — 픽사베이는 내려받아 쓰기는 되지만 영구 핫링크 · 대량 자동 다운로드를 금지하고, 언스플래쉬는 API 가이드라인이 핫링크(다시 올리기 금지)와 사진가 표시를 요구해 네이버에 올리는 자동화와 맞지 않는다
 - 프롬프트 가이드(BFL): [FLUX.2](https://docs.bfl.ai/guides/prompting_guide_flux2)(중요한 것을 앞에 · 30 ~ 80단어), [부정 프롬프트](https://docs.bfl.ai/guides/prompting_guide_t2i_negative)(「FLUX models don't support negative prompts」), [스타일](https://docs.bfl.ai/guides/prompting_unified_style) · [작성](https://docs.bfl.ai/guides/prompting_unified_building)(「highly detailed」 같은 품질 낱말 대신 구체적으로). klein 전용 가이드 페이지는 404 였다
