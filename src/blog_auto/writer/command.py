@@ -22,6 +22,7 @@ from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_cal
 from blog_auto.fileio import write_json
 from blog_auto.gates.banned import load_banned_rules
 from blog_auto.gates.sources import LINK_CHECK_AGENT, UrlChecker
+from blog_auto.images.photo import PhotoMakerFactory, cloudflare_photo_maker
 from blog_auto.masking import mask_secrets
 from blog_auto.models import SelectResult
 from blog_auto.publisher.save import (
@@ -93,6 +94,7 @@ def run_write(
     trigger_type: Trigger,
     caller_factory: CallerFactory | None = None,
     painter_factory: PainterFactory | None = None,
+    photo_factory: PhotoMakerFactory | None = None,
     driver_factory: DriverFactory | None = None,
     transport: httpx.BaseTransport | None = None,
     api_transport: httpx.BaseTransport | None = None,
@@ -127,6 +129,7 @@ def run_write(
                 outcome,
                 caller_factory=caller_factory,
                 painter_factory=painter_factory,
+                photo_factory=photo_factory,
                 driver_factory=driver_factory,
                 transport=transport,
                 api_transport=api_transport,
@@ -159,6 +162,7 @@ def write_in_run(
     *,
     caller_factory: CallerFactory | None = None,
     painter_factory: PainterFactory | None = None,
+    photo_factory: PhotoMakerFactory | None = None,
     driver_factory: DriverFactory | None = None,
     transport: httpx.BaseTransport | None = None,
     api_transport: httpx.BaseTransport | None = None,
@@ -180,6 +184,7 @@ def write_in_run(
                 run_log=run_log,
                 make_caller=make_caller,
                 painter=painter,
+                photo_factory=photo_factory or cloudflare_photo_maker,
                 transport=transport,
                 api_transport=api_transport,
                 now=now,
@@ -226,6 +231,7 @@ def _write(
     run_log: RunLog,
     make_caller: CallerFactory,
     painter: Painter,
+    photo_factory: PhotoMakerFactory,
     transport: httpx.BaseTransport | None,
     api_transport: httpx.BaseTransport | None,
     now: Callable[[], datetime],
@@ -282,6 +288,7 @@ def _write(
             title_search=blog_title_search(
                 settings, api_client, connection=connection, run_id=run_id, run_log=run_log, now=now
             ),
+            photo_maker=photo_factory(settings, connection, run_id, run_log, now),
         )
         for number, pick in enumerate(picks, start=1):
             keyword_id = pick.candidate.keyword_id or ensure_keyword(

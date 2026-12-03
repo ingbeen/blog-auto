@@ -114,6 +114,8 @@ def write_variables(
         "sticker_emotions": json.dumps(list(style.sticker_emotions), ensure_ascii=False),
         "chart_data_json": json.dumps([asdict(chart) for chart in charts], ensure_ascii=False, indent=1),
         "illustration_max": writer.illustration_max,
+        "photo_min": writer.photo_min,
+        "photo_max": writer.photo_max,
         "banned_md": banned_md,
         "length_min": writer.length_min,
         "length_max": writer.length_max,

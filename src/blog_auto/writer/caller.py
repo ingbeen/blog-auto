@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -19,11 +20,12 @@ def call_with_retry[T: BaseModel](
     post_id: int | None,
     max_retries: int,
     log: EventLog,
+    images: Sequence[Path] = (),
 ) -> tuple[T, str]:
     attempt = 0
     while True:
         try:
-            return caller.call(step_name, step, prompt, output_model, raw_dir=raw_dir, post_id=post_id)
+            return caller.call(step_name, step, prompt, output_model, raw_dir=raw_dir, post_id=post_id, images=images)
         except AgentStepError as exc:
             if exc.kind is not FailureKind.OTHER or attempt >= max_retries:
                 raise

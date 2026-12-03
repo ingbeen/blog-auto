@@ -118,6 +118,8 @@ def db_values(db_file: Path) -> list[PrivateValue]:
         values += [PrivateValue(MY_COMMENT, row[0]) for row in _column(connection, "COMMENT", "comments")]
         if _has_table(connection, "buddy_requests"):
             values += [PrivateValue(MY_COMMENT, row[0]) for row in _column(connection, "MESSAGE", "buddy_requests")]
+        if _has_table(connection, "photo_calls"):
+            values += [PrivateValue(CLOUDFLARE_EMAIL, row[0]) for row in _column(connection, "ACCOUNT", "photo_calls")]
     finally:
         connection.close()
     return values

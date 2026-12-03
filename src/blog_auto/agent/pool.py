@@ -64,6 +64,7 @@ class PooledCaller:
         *,
         raw_dir: Path,
         post_id: int | None = None,
+        images: Sequence[Path] = (),
     ) -> tuple[T, str]:
         if not self._started or post_id != self._post_id:
             self._choose(step_name, post_id, "실행 시작" if not self._started else "글 시작")
@@ -72,7 +73,9 @@ class PooledCaller:
             name = self._current
             account = self._accounts[name]
             try:
-                result = account.caller.call(step_name, step, prompt, output_model, raw_dir=raw_dir, post_id=post_id)
+                result = account.caller.call(
+                    step_name, step, prompt, output_model, raw_dir=raw_dir, post_id=post_id, images=images
+                )
             except AgentStepError as exc:
                 self._remember(name)
                 if exc.kind is not FailureKind.LIMIT:

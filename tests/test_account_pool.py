@@ -44,6 +44,7 @@ class FakeAccount:
         *,
         raw_dir: Path,
         post_id: int | None = None,
+        images: Sequence[Path] = (),
     ) -> tuple[T, str]:
         self.calls.append((self.name, step_name, post_id))
         refused = self.five >= 1.0
@@ -183,6 +184,7 @@ def test_account_refused_while_its_rates_look_fine_is_not_chosen_again() -> None
             *,
             raw_dir: Path,
             post_id: int | None = None,
+            images: Sequence[Path] = (),
         ) -> tuple[T, str]:
             if step_name != "WRITE":
                 return super().call(step_name, step, prompt, output_model, raw_dir=raw_dir, post_id=post_id)
@@ -243,6 +245,7 @@ def test_other_failures_are_not_moved_to_another_account() -> None:
             *,
             raw_dir: Path,
             post_id: int | None = None,
+            images: Sequence[Path] = (),
         ) -> tuple[T, str]:
             if step_name == STEP_USAGE_CHECK:
                 return super().call(step_name, step, prompt, output_model, raw_dir=raw_dir, post_id=post_id)

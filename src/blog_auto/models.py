@@ -8,6 +8,7 @@ from blog_auto.text import reader_lines
 TITLE_CARD_KEY = "title_card"
 CardKind = Literal["summary", "schedule"]
 CARD_KINDS: frozenset[str] = frozenset(get_args(CardKind))
+AI_IMAGE_KINDS: frozenset[str] = frozenset({"illustration", "photo"})
 
 
 class Source(BaseModel):
@@ -100,7 +101,7 @@ class TableBlock(BaseModel):
 
 class ImageBlock(BaseModel):
     type: Literal["image"]
-    kind: Literal["chart", "illustration", CardKind]
+    kind: Literal["chart", "illustration", "photo", CardKind]
     spec: str
     alt: str
     caption: str | None
@@ -182,6 +183,22 @@ class SelectResult(BaseModel):
 class Illustration(BaseModel):
     svg: str
     alt: str
+
+
+PhotoProblemCode = Literal["text", "mismatch", "anatomy", "food", "real", "other"]
+
+
+class PhotoProblem(BaseModel):
+    code: PhotoProblemCode
+    detail: str
+
+
+class PhotoCheck(BaseModel):
+    verdict: Literal["pass", "redo"]
+    problems: list[PhotoProblem]
+
+    def passed(self) -> bool:
+        return self.verdict == "pass" and not self.problems
 
 
 CommentSkipReason = Literal["heavy", "thin"]

@@ -103,6 +103,8 @@ def _builders() -> dict[str, dict[str, Any]]:
                 keyword_count_min=3,
                 keyword_count_max=5,
                 illustration_max=1,
+                photo_min=2,
+                photo_max=3,
                 line_chars_max=50,
                 block_lines_max=5,
                 thumbnail_line_chars_max=10,

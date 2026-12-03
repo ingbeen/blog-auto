@@ -20,6 +20,7 @@ from blog_auto.db.connection import connect
 from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.db.season import StoredEvent, upsert_events, written_signatures
+from blog_auto.images.photo import Photo, PhotoError
 from blog_auto.models import (
     CardKind,
     DisclaimerBlock,
@@ -33,6 +34,8 @@ from blog_auto.models import (
     ImageBlock,
     NumberReview,
     ParagraphBlock,
+    PhotoCheck,
+    PhotoProblem,
     PostDraft,
     PostPackage,
     Research,
@@ -57,6 +60,7 @@ Response = BaseModel | AgentStepError
 class FakeCaller:
     responses: dict[str, list[Response]]
     calls: list[tuple[str, str, Path, int | None]] = field(default_factory=list)
+    images: list[tuple[str, tuple[Path, ...]]] = field(default_factory=list)
 
     def call[T: BaseModel](
         self,
@@ -67,8 +71,11 @@ class FakeCaller:
         *,
         raw_dir: Path,
         post_id: int | None = None,
+        images: Sequence[Path] = (),
     ) -> tuple[T, str]:
         self.calls.append((step_name, prompt, raw_dir, post_id))
+        if images:
+            self.images.append((step_name, tuple(images)))
         queue = self.responses.get(step_name, [])
         if not queue:
             raise AssertionError(f"{step_name} 에 줄 응답이 더 없습니다")
@@ -84,6 +91,21 @@ class FakeCaller:
 
     def prompts(self, step_name: str) -> list[str]:
         return [call[1] for call in self.calls if call[0] == step_name]
+
+
+@dataclass
+class FakePhotoMaker:
+    results: list[Photo | PhotoError] = field(default_factory=list)
+    made: list[tuple[str, int, int | None]] = field(default_factory=list)
+
+    def make(self, prompt: str, *, seed: int, post_id: int | None) -> Photo:
+        self.made.append((prompt, seed, post_id))
+        if not self.results:
+            raise AssertionError("사진을 더 만들 응답이 없습니다")
+        item = self.results.pop(0)
+        if isinstance(item, PhotoError):
+            raise item
+        return item
 
 
 @dataclass
@@ -286,6 +308,7 @@ def _run(
     driver: FakeDriver | None = None,
     rng: random.Random | None = None,
     api: Callable[[httpx.Request], httpx.Response] | None = None,
+    photos: FakePhotoMaker | None = None,
 ) -> WriteOutcome:
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404 if str(request.url) in dead else 200)
@@ -303,6 +326,7 @@ def _run(
         trigger_type="MANUAL",
         caller_factory=lambda connection, run_id, run_log: caller,
         painter_factory=lambda settings, connection: used_painter,
+        photo_factory=lambda *_: photos or FakePhotoMaker(),
         driver_factory=open_driver,
         transport=httpx.MockTransport(respond),
         api_transport=None if api is None else httpx.MockTransport(api),
@@ -1335,6 +1359,119 @@ def test_gate_failed_post_has_no_package(settings: Settings) -> None:
     assert outcome.posts[0].status == "GATE_FAILED"
     assert not (post_dir / "post.json").exists()
     assert painter.drawn == []
+
+
+SCENE = "a smiling Korean woman in her thirties opening a small gift box at a wooden kitchen table."
+
+
+def _photo(tag: bytes = b"one", seed: int = 1) -> Photo:
+    return Photo(data=b"\xff\xd8\xff" + tag, suffix=".jpg", account="a@example.com", neurons=2250.0, seed=seed)
+
+
+def _verdict(*codes: str) -> PhotoCheck:
+    problems = [PhotoProblem.model_validate({"code": code, "detail": "보임"}) for code in codes]
+    return PhotoCheck(verdict="redo" if codes else "pass", problems=problems)
+
+
+def _photo_caller(*checks: Response, draft: PostDraft | None = None) -> FakeCaller:
+    return FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research()],
+            "WRITE": [draft or _with_image("photo", SCENE)],
+            "FACTCHECK": [PASS],
+            "PHOTO_CHECK": list(checks),
+        }
+    )
+
+
+def test_photo_is_made_from_the_scene_checked_with_the_image_and_saved_under_its_block_number(
+    settings: Settings,
+) -> None:
+    caller = _photo_caller(_verdict())
+    photos = FakePhotoMaker([_photo(b"made")])
+
+    outcome = _run(settings, caller, photos=photos)
+
+    package = _package(outcome)
+    post_dir = outcome.posts[0].post_dir
+    assert package.images["1"] == "images/block-1-photo.jpg"
+    assert (post_dir / "images" / "block-1-photo.jpg").read_bytes() == b"\xff\xd8\xffmade"
+    assert photos.made[0][0].startswith(f"A candid documentary-style photograph of {SCENE} Shot on a 35mm lens")
+    assert caller.images == [("PHOTO_CHECK", (post_dir / "images" / "photo-1-1.jpg",))]
+    assert not [note for note in outcome.posts[0].notes if "생성 사진" in note]
+
+
+def test_photo_that_fails_the_check_is_made_again_with_a_new_seed_and_the_passing_one_is_used(
+    settings: Settings,
+) -> None:
+    caller = _photo_caller(_verdict("text"), _verdict())
+    photos = FakePhotoMaker([_photo(b"first"), _photo(b"second")])
+
+    outcome = _run(settings, caller, photos=photos)
+
+    post_dir = outcome.posts[0].post_dir
+    assert (post_dir / "images" / "block-1-photo.jpg").read_bytes() == b"\xff\xd8\xffsecond"
+    assert photos.made[0][1] != photos.made[1][1]
+    assert [len(entry["attempts"]) for entry in _gate(outcome)["photos"]] == [2]
+
+
+def test_photo_failing_every_check_is_omitted_and_reported_where_it_was(settings: Settings) -> None:
+    caller = _photo_caller(_verdict("text"), _verdict("text", "food"), _verdict("text"))
+    photos = FakePhotoMaker([_photo(b"1"), _photo(b"2"), _photo(b"3")])
+
+    outcome = _run(settings, caller, photos=photos)
+
+    package = _package(outcome)
+    assert outcome.posts[0].status == "DRAFTED"
+    assert not any(isinstance(block, ImageBlock) and block.kind == "photo" for block in package.blocks)
+    assert "생성 사진 1장 뺌(도입부) — 확인을 3번 통과하지 못함(글자 · 로고 · 음식 생김새)" in outcome.posts[0].notes
+    assert _gate(outcome)["omitted"] == [
+        "블록 1(image) 뺌 — 생성 사진 확인을 3번 통과하지 못함(글자 · 로고 · 음식 생김새)"
+    ]
+
+
+def test_photo_error_that_stops_the_run_omits_the_later_photos_without_trying_them(settings: Settings) -> None:
+    draft = _with_image("photo", SCENE)
+    second = draft.blocks[1].model_copy()
+    blocks = [*draft.blocks[:4], second, *draft.blocks[4:]]
+    caller = _photo_caller(draft=draft.model_copy(update={"blocks": blocks}))
+    photos = FakePhotoMaker([PhotoError("오늘 쓸 수 있는 Cloudflare 계정이 없습니다", stops_run=True)])
+
+    outcome = _run(settings, caller, photos=photos)
+
+    package = _package(outcome)
+    notes = [note for note in outcome.posts[0].notes if note.startswith("생성 사진")]
+    assert len(photos.made) == 1
+    assert not any(isinstance(block, ImageBlock) and block.kind == "photo" for block in package.blocks)
+    assert len(notes) == 2
+    assert all("오늘 쓸 수 있는 Cloudflare 계정이 없습니다" in note for note in notes)
+    assert [note.split(") — ", 1)[1] for note in notes] == [
+        "만들지 못함 — 오늘 쓸 수 있는 Cloudflare 계정이 없습니다"
+    ] * 2
+
+
+def test_a_post_skipped_after_a_photo_was_dropped_carries_no_photo_note(settings: Settings) -> None:
+    draft = _with_image("photo", SCENE)
+    blocks = [*draft.blocks[:4], draft.blocks[1].model_copy(), *draft.blocks[4:]]
+    limit = AgentStepError("PHOTO_CHECK", FailureKind.LIMIT, "5-hour limit")
+    caller = _photo_caller(*[_verdict("text")] * 3, limit, draft=draft.model_copy(update={"blocks": blocks}))
+    photos = FakePhotoMaker([_photo(b"1"), _photo(b"2"), _photo(b"3"), _photo(b"4")])
+
+    outcome = _run(settings, caller, photos=photos)
+
+    assert outcome.posts[0].status == "SKIPPED"
+    assert not [note for note in outcome.posts[0].notes if note.startswith("생성 사진")]
+
+
+def test_photo_whose_check_cannot_run_is_kept_and_a_human_is_asked_to_look(settings: Settings) -> None:
+    caller = _photo_caller(*[AgentStepError("PHOTO_CHECK", FailureKind.OTHER, "x")] * 3)
+    photos = FakePhotoMaker([_photo(b"kept")])
+
+    outcome = _run(settings, caller, photos=photos)
+
+    assert _package(outcome).images["1"] == "images/block-1-photo.jpg"
+    assert "생성 사진 1장은 확인하지 못했습니다(도입부) — 발행 전에 보세요" in outcome.posts[0].notes
 
 
 def _first_post(settings: Settings) -> Path:

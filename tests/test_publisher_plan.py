@@ -224,6 +224,17 @@ def test_pictures_without_enter_or_blank_and_finishing_steps_last() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("kind", "ai"), [("photo", True), ("illustration", True), ("chart", False), ("summary", False)]
+)
+def test_ai_use_label_is_set_only_on_pictures_ai_made(kind: str, ai: bool) -> None:
+    plan = plan_editor(TITLE, [_p("앞"), _image(kind), _p("뒤")], accent_color=ACCENT)
+
+    assert plan.expected is not None
+    assert plan.expected.images[1].ai is ai
+    assert (MarkAi(1) in plan.actions) is ai
+
+
 def _quote(text: str, style: str) -> QuoteBlock:
     return QuoteBlock.model_validate({"type": "quote", "text": text, "source_ids": [], "style": style})
 

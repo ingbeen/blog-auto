@@ -25,6 +25,7 @@ class StepCaller(Protocol):
         *,
         raw_dir: Path,
         post_id: int | None = None,
+        images: Sequence[Path] = (),
     ) -> tuple[T, str]: ...
 
 
@@ -69,6 +70,7 @@ class AgentCaller:
         *,
         raw_dir: Path,
         post_id: int | None = None,
+        images: Sequence[Path] = (),
     ) -> tuple[T, str]:
         if not raw_dir.is_relative_to(self._runs_dir):
             raise ValueError(f"원문 폴더가 runs 폴더({self._runs_dir}) 밖입니다: {raw_dir}")
@@ -76,7 +78,7 @@ class AgentCaller:
         raw_path = raw_dir / f"{step_name.lower()}-{session_id}.json"
         started = time.monotonic()
         result = invoke(
-            AgentRequest(prompt=prompt, step=step, session_id=session_id, raw_path=raw_path),
+            AgentRequest(prompt=prompt, step=step, session_id=session_id, raw_path=raw_path, images=tuple(images)),
             output_model,
             agent=self._agent,
             environ=self._environ,

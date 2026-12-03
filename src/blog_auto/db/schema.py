@@ -282,6 +282,31 @@ _V14_STATEMENTS = (
 )
 
 
+_V15_STATEMENTS = (
+    """
+    CREATE TABLE photo_calls (
+        ID INTEGER PRIMARY KEY,
+        RUN_ID INTEGER REFERENCES runs (ID),
+        POST_ID INTEGER REFERENCES posts (ID),
+        ACCOUNT TEXT NOT NULL,
+        MODEL TEXT NOT NULL,
+        WIDTH INTEGER,
+        HEIGHT INTEGER,
+        STEPS INTEGER,
+        SEED INTEGER,
+        HTTP_STATUS INTEGER,
+        ERROR_CODES TEXT,
+        NEURONS REAL,
+        ELAPSED_SECONDS REAL,
+        RESULT TEXT NOT NULL,
+        USAGE_DAY TEXT NOT NULL,
+        CREATED_AT TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX idx_photo_calls_account_day ON photo_calls (ACCOUNT, USAGE_DAY)",
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -297,6 +322,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V12_STATEMENTS,
     _V13_STATEMENTS,
     _V14_STATEMENTS,
+    _V15_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

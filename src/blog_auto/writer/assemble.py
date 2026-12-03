@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from blog_auto.config import ImagesConfig, Settings, TitleCardPalette, Topic
 from blog_auto.db.indicators import series_points
-from blog_auto.fileio import write_text_atomic
+from blog_auto.fileio import write_bytes_atomic, write_text_atomic
 from blog_auto.gates.structure import schedule_row
 from blog_auto.images.chart import ecos_chart_data, render_chart
 from blog_auto.images.render import (
@@ -184,6 +184,7 @@ def assemble(
     variation: dict[str, str],
     title_card_palette: TitleCardPalette,
     svgs: Mapping[int, str],
+    photos: Mapping[int, Path],
     omitted: Mapping[int, str],
     painter: Painter,
     post_dir: Path,
@@ -209,6 +210,12 @@ def assemble(
         elif isinstance(block, ImageBlock) and is_card_kind(block.kind):
             out = images_dir / f"block-{new_index}-{block.kind}.png"
             painter.card(kind=block.kind, lines=block.card_lines(), palette=title_card_palette, out=out)
+        elif isinstance(block, ImageBlock) and block.kind == "photo":
+            source = photos.get(old_index)
+            if source is None:
+                raise RuntimeError(f"내부 불변조건 위반: 만든 사진도, 뺄 사유도 없는 사진 블록 {old_index}")
+            out = images_dir / f"block-{new_index}-photo{source.suffix}"
+            write_bytes_atomic(out, source.read_bytes())
         elif isinstance(block, ImageBlock):
             svg = svgs.get(old_index)
             if svg is None:

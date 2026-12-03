@@ -26,15 +26,27 @@ from blog_auto.db.posts import (
     update_post,
 )
 from blog_auto.db.season import link_keyword
-from blog_auto.fileio import write_json, write_text_atomic
+from blog_auto.fileio import write_bytes_atomic, write_json, write_text_atomic
 from blog_auto.gates.banned import Rule, banned_md
+from blog_auto.gates.location import block_location
 from blog_auto.gates.numbers import NumberFlag, allowed_values, flag_numbers
 from blog_auto.gates.readability import readability_notes
 from blog_auto.gates.research import check_research
 from blog_auto.gates.sources import UrlChecker
 from blog_auto.gates.svg import check_svg
+from blog_auto.images.photo import PhotoError, PhotoMaker, photo_prompt
 from blog_auto.images.render import RenderError
-from blog_auto.models import Decision, FactCheck, FinalDraft, Finding, Illustration, ImageBlock, PostDraft, Research
+from blog_auto.models import (
+    Decision,
+    FactCheck,
+    FinalDraft,
+    Finding,
+    Illustration,
+    ImageBlock,
+    PhotoCheck,
+    PostDraft,
+    Research,
+)
 from blog_auto.runlog import RunLog
 from blog_auto.writer.assemble import (
     STEP_ILLUSTRATION,
@@ -75,6 +87,16 @@ from blog_auto.writer.select import Pick
 from blog_auto.writer.titles import TitleSearch
 
 STOP_KINDS = frozenset({FailureKind.LIMIT, FailureKind.AUTH})
+STEP_PHOTO_CHECK = "PHOTO_CHECK"
+PHOTO_SEED_LIMIT = 2**31
+PHOTO_PROBLEM_NAMES = {
+    "text": "글자 · 로고",
+    "mismatch": "장면 다름",
+    "anatomy": "손 · 얼굴 · 몸",
+    "food": "음식 생김새",
+    "real": "실제 대상으로 보임",
+    "other": "기타",
+}
 KEYWORD_FAULT_KINDS = frozenset({FailureKind.QUALITY, FailureKind.BUDGET})
 ResumeFrom = Literal["research", "draft"]
 
@@ -98,6 +120,8 @@ class WriteRun:
     topic_policy: str
     painter: Painter
     title_search: TitleSearch
+    photo_maker: PhotoMaker
+    photo_stop: str | None = None
     title_card_backgrounds: list[str] = field(default_factory=list)
     written_titles: list[tuple[str, str]] = field(default_factory=list)
 
@@ -127,6 +151,7 @@ class _Record:
     research: list[dict[str, Any]] = field(default_factory=list)
     rounds: list[dict[str, Any]] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
+    photos: list[dict[str, Any]] = field(default_factory=list)
     emphasis_dropped: list[str] = field(default_factory=list)
     title_search: dict[str, Any] | None = None
     finalize: dict[str, Any] | None = None
@@ -181,6 +206,7 @@ class _PostFlow:
         self._resume_from: ResumeFrom | None = None
         self._top_titles: tuple[str, ...] = ()
         self._title_search_problem: str | None = None
+        self._photo_notes: list[str] = []
 
     def run(self) -> tuple[PostDraft, Review]:
         research = self._research()
@@ -368,6 +394,7 @@ class _PostFlow:
             rules=run.rules,
             limits=DraftLimits(
                 illustration_max=settings.writer.illustration_max,
+                photo_max=settings.writer.photo_max,
                 length_min=settings.writer.length_min,
                 length_max=settings.writer.length_max,
                 keyword_count_min=settings.writer.keyword_count_min,
@@ -447,6 +474,7 @@ class _PostFlow:
     def _package(self, draft: PostDraft, review: Review, research: Research) -> None:
         run, pick = self._run, self._pick
         draft, svgs, omitted = self._illustrate(draft)
+        photos = self._photograph(draft, omitted)
         writer = run.settings.writer
         limits = EmphasisLimits(writer.emphasis_bold_max, writer.emphasis_accent_max, writer.emphasis_accent_chars_max)
         blocks, self._record.emphasis_dropped = accept_emphasis(draft.blocks, limits)
@@ -464,6 +492,7 @@ class _PostFlow:
             variation=self._record.variation,
             title_card_palette=palette,
             svgs=svgs,
+            photos=photos,
             omitted=omitted,
             painter=run.painter,
             post_dir=self._dir,
@@ -500,7 +529,75 @@ class _PostFlow:
             blocks[index] = block.model_copy(update={"alt": result.alt})
         return draft.model_copy(update={"blocks": blocks}), svgs, omitted
 
-    def _call[T: BaseModel](self, step_name: str, step: StepConfig, prompt: str, model: type[T]) -> tuple[T, str]:
+    def _photograph(self, draft: PostDraft, omitted: dict[int, str]) -> dict[int, Path]:
+        run = self._run
+        photos: dict[int, Path] = {}
+        unchecked: list[str] = []
+        for index, block in enumerate(draft.blocks):
+            if not (isinstance(block, ImageBlock) and block.kind == "photo"):
+                continue
+            where = block_location(draft.blocks, index)
+            if run.photo_stop is not None:
+                problem = f"만들지 못함 — {run.photo_stop}"
+                omitted[index] = f"생성 사진 {problem}"
+                self._photo_notes.append(f"생성 사진 1장 뺌({where}) — {problem}")
+                continue
+            path, problem, checked = self._make_photo(index, block)
+            if path is None:
+                omitted[index] = f"생성 사진 {problem}"
+                self._photo_notes.append(f"생성 사진 1장 뺌({where}) — {problem}")
+                continue
+            photos[index] = path
+            if not checked:
+                unchecked.append(where)
+        if unchecked:
+            places = " · ".join(unchecked)
+            self._photo_notes.append(f"생성 사진 {len(unchecked)}장은 확인하지 못했습니다({places}) — 발행 전에 보세요")
+        return photos
+
+    def _make_photo(self, index: int, block: ImageBlock) -> tuple[Path | None, str, bool]:
+        run = self._run
+        settings = run.settings
+        prompt = photo_prompt(block.spec)
+        attempts: list[dict[str, Any]] = []
+        self._record.photos.append({"block": index, "prompt": prompt, "attempts": attempts})
+        problems: list[str] = []
+        for number in range(1, settings.images.photo_regenerate_max + 2):
+            seed = run.rng.randrange(PHOTO_SEED_LIMIT)
+            try:
+                photo = run.photo_maker.make(prompt, seed=seed, post_id=self._post_id)
+            except PhotoError as exc:
+                attempts.append({"seed": seed, "error": str(exc)})
+                if exc.stops_run:
+                    run.photo_stop = str(exc)
+                return None, f"만들지 못함 — {exc}", True
+            path = self._dir / "images" / f"photo-{index}-{number}{photo.suffix}"
+            write_bytes_atomic(path, photo.data)
+            attempt: dict[str, Any] = {"seed": seed, "file": path.name, "neurons": photo.neurons}
+            attempts.append(attempt)
+            try:
+                check, _ = self._call(
+                    STEP_PHOTO_CHECK,
+                    settings.agent.steps.photo_check,
+                    render_prompt("photo_check.md", scene=block.spec),
+                    PhotoCheck,
+                    images=(path,),
+                )
+            except AgentStepError as exc:
+                if exc.kind in STOP_KINDS:
+                    raise
+                attempt["check_error"] = str(exc)
+                return path, "", False
+            attempt["check"] = check.model_dump(mode="json")
+            if check.passed():
+                return path, "", True
+            problems += [PHOTO_PROBLEM_NAMES[problem.code] for problem in check.problems] or ["판정이 다시"]
+        names = " · ".join(dict.fromkeys(problems))
+        return None, f"확인을 {len(attempts)}번 통과하지 못함({names})", True
+
+    def _call[T: BaseModel](
+        self, step_name: str, step: StepConfig, prompt: str, model: type[T], *, images: tuple[Path, ...] = ()
+    ) -> tuple[T, str]:
         return call_with_retry(
             self._run.caller,
             step_name,
@@ -511,6 +608,7 @@ class _PostFlow:
             post_id=self._post_id,
             max_retries=self._run.settings.writer.other_max_retries,
             log=self._run.run_log,
+            images=images,
         )
 
     def finish(
@@ -550,6 +648,7 @@ class _PostFlow:
             rewrites=self._rewrites,
             notes=(
                 *(() if self._title_search_problem is None else (self._title_search_problem,)),
+                *(self._photo_notes if status == STATUS_DRAFTED else ()),
                 *(() if last is None else last.notes),
             ),
             revised_reviews=self._revised,
@@ -566,6 +665,7 @@ class _PostFlow:
                 "research": self._record.research,
                 "rounds": self._record.rounds,
                 "omitted": self._record.omitted,
+                "photos": self._record.photos,
                 "emphasis_dropped": self._record.emphasis_dropped,
                 "title_search": self._record.title_search,
                 "finalize": self._record.finalize,

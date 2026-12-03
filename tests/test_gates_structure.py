@@ -59,6 +59,7 @@ def _draft(blocks: list[Block], thumbnail: tuple[str, ...] = ("근로장려금",
 def _check(draft: PostDraft, fmt: Topic = "policy", **overrides: Any) -> list[str]:
     options: dict[str, Any] = {
         "illustration_max": 1,
+        "photo_max": 3,
         "chart_series": ("base_rate",),
         "sticker_emotions": (),
         "length_min": 1,
@@ -167,6 +168,13 @@ def test_illustrations_pass_up_to_the_limit_and_fail_above_it() -> None:
 
     assert _check(draft, illustration_max=2) == []
     assert any("일러스트가 2개" in reason for reason in _check(draft, illustration_max=1))
+
+
+def test_photos_pass_up_to_the_limit_and_fail_above_it() -> None:
+    draft = _draft([_p(), _image("photo", "a bowl of rice."), _p(), _image("photo", "a mug."), _p()])
+
+    assert _check(draft, photo_max=2) == []
+    assert any("생성 사진이 2장" in reason for reason in _check(draft, photo_max=1))
 
 
 def test_chart_must_use_offered_series() -> None:

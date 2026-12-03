@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -10,6 +11,7 @@ from blog_auto.publisher.editor import (
     EditorError,
     check_paste,
     compare,
+    paste_type,
     read_body_fonts,
     snapshot_from_components,
     wait_for_match,
@@ -91,6 +93,19 @@ def test_paste_the_editor_did_not_take_stops(result: dict[str, Any], word: str) 
         check_paste(result, "붙여넣기")
 
 
+@pytest.mark.parametrize(
+    ("name", "media_type"),
+    [("block-1-photo.jpg", "image/jpeg"), ("photo.JPEG", "image/jpeg"), ("title-card.png", "image/png")],
+)
+def test_a_picture_is_pasted_with_the_type_of_its_file(name: str, media_type: str) -> None:
+    assert paste_type(Path(name)) == media_type
+
+
+def test_a_picture_that_is_not_png_or_jpg_is_refused_before_pasting() -> None:
+    with pytest.raises(EditorError, match="png · jpg"):
+        paste_type(Path("anim.gif"))
+
+
 def test_editor_as_planned_has_no_differences() -> None:
     assert compare(_expected(), snapshot_from_components(_editor())) == []
 
@@ -113,10 +128,10 @@ def test_ai_mark_on_title_card_is_caught() -> None:
     off_illustration = _editor(illustration=_image(caption="설명", ai=False))
 
     assert compare(_expected(), snapshot_from_components(on_card)) == [
-        "이미지 0 「AI 활용 설정」이 켜져 있습니다 — 일러스트만 켭니다"
+        "이미지 0 「AI 활용 설정」이 켜져 있습니다 — 일러스트 · 생성 사진만 켭니다"
     ]
     assert compare(_expected(), snapshot_from_components(off_illustration)) == [
-        "이미지 1 「AI 활용 설정」이 꺼져 있습니다 — 일러스트만 켭니다"
+        "이미지 1 「AI 활용 설정」이 꺼져 있습니다 — 일러스트 · 생성 사진만 켭니다"
     ]
 
 

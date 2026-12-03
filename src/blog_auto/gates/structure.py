@@ -41,6 +41,7 @@ def check_structure(
     fmt: Topic,
     fmt_config: FormatConfig,
     illustration_max: int,
+    photo_max: int,
     chart_series: Collection[str],
     sticker_emotions: Collection[str],
     length_min: int,
@@ -62,6 +63,9 @@ def check_structure(
     illustrations = sum(isinstance(block, ImageBlock) and block.kind == "illustration" for block in draft.blocks)
     if illustrations > illustration_max:
         reasons.append(f"일러스트가 {illustrations}개입니다 — 최대 {illustration_max}개")
+    photos = sum(isinstance(block, ImageBlock) and block.kind == "photo" for block in draft.blocks)
+    if photos > photo_max:
+        reasons.append(f"생성 사진이 {photos}장입니다 — 최대 {photo_max}장. 이해를 가장 돕는 자리만 남기세요")
     for index, block in enumerate(draft.blocks):
         if isinstance(block, ImageBlock) and block.kind == "chart" and block.spec not in chart_series:
             reasons.append(

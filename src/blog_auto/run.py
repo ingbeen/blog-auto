@@ -23,6 +23,7 @@ from blog_auto.db.connection import DatabaseError, connect
 from blog_auto.db.maintenance import backup, backup_path, has_backup_on
 from blog_auto.db.runs import Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.doctor import Status, check_key_file
+from blog_auto.images.photo import PhotoMakerFactory
 from blog_auto.lock import LockError, lock_path, run_lock
 from blog_auto.masking import mask_secrets
 from blog_auto.notify.message import (
@@ -73,6 +74,7 @@ class RunDeps:
     keyword_agent_factory: AgentFactory | None = None
     caller_factory: CallerFactory | None = None
     painter_factory: PainterFactory | None = None
+    photo_factory: PhotoMakerFactory | None = None
     driver_factory: DriverFactory | None = None
     comment_driver_factory: CommentDriverFactory | None = None
     chrome_quitter: ChromeQuitter = quit_running
@@ -188,6 +190,7 @@ def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | N
                 write,
                 caller_factory=deps.caller_factory,
                 painter_factory=deps.painter_factory,
+                photo_factory=deps.photo_factory,
                 driver_factory=deps.driver_factory,
                 transport=deps.link_transport,
                 api_transport=deps.collect_transport,

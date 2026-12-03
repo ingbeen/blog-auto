@@ -11,6 +11,14 @@ from blog_auto.agent.billing_guard import BillingGuardError, ensure_no_api_key
 from blog_auto.agent.isolation import ProbeReport
 from blog_auto.config import ConfigError, Settings
 from blog_auto.fileio import PRIVATE_FILE_MODE
+from blog_auto.images.cloudflare_keys import (
+    ACCOUNT_EMAIL,
+    SETUP_HINT,
+    CloudflareKeyError,
+    key_files,
+    keys_dir,
+    read_key,
+)
 
 PRIVATE_DIR_MODE = 0o700
 VERSION_TIMEOUT_SECONDS = 10
@@ -49,6 +57,7 @@ def run_checks(
         ("크롬 프로필", lambda s: _check_private_dir(s.browser.profile_dir)),
         ("키 폴더", lambda s: _check_private_dir(s.agent.token_file.parent)),
         ("키 파일", lambda s: check_key_file(s.agent.token_file)),
+        ("Cloudflare 키", lambda s: check_cloudflare_keys(s.agent.token_file)),
         ("크롬", lambda s: _check_chrome(s.browser.chrome_path)),
         ("claude", lambda s: _check_claude(s.agent.claude_bin, environ, read_version)),
         ("Claude 인증·격리", lambda s: _check_isolation(s, probe_isolation)),
@@ -114,6 +123,30 @@ def check_key_file(path: Path) -> Outcome:
     if path.stat().st_size == 0:
         return Status.FAIL, f"키 파일이 비어 있습니다: {path} → docs/SETUP.md §3 대로 다시 저장하세요"
     return _check_mode(path, PRIVATE_FILE_MODE)
+
+
+def check_cloudflare_keys(token_file: Path) -> Outcome:
+    folder = keys_dir(token_file)
+    if not folder.is_dir():
+        return Status.FAIL, f"Cloudflare 키 폴더가 없습니다: {folder} → scripts/save-cloudflare-key.sh ({SETUP_HINT})"
+    status, detail = _check_mode(folder, PRIVATE_DIR_MODE)
+    if status is Status.FAIL:
+        return status, detail
+    files = key_files(token_file)
+    if not files:
+        return Status.FAIL, f"저장된 Cloudflare 계정이 없습니다 → scripts/save-cloudflare-key.sh ({SETUP_HINT})"
+    problems: list[str] = []
+    for path in files:
+        if not ACCOUNT_EMAIL.fullmatch(path.name):
+            problems.append(f"{path.name}: 이름이 가입 이메일(영문 소문자)이 아닙니다")
+            continue
+        try:
+            read_key(path)
+        except CloudflareKeyError as exc:
+            problems.append(f"{path.name}: {exc}")
+    if problems:
+        return Status.FAIL, "\n".join(problems)
+    return Status.OK, f"계정 {len(files)}개 — 이름 · 권한 · 형식 정상 ({folder})"
 
 
 def _check_mode(path: Path, expected: int) -> Outcome:

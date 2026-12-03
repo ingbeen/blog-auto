@@ -15,6 +15,8 @@ WriteConfig = Callable[[dict[str, str]], Path]
 FAKE_VERSION = "9.9.9 (Claude Code)"
 EXAMPLE_CHROME_LINE = 'chrome_path = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"'
 ISOLATION = "Claude 인증·격리"
+CLOUDFLARE = "Cloudflare 키"
+CLOUDFLARE_KEY = f"CF_ACCOUNT_ID={'a' * 32}\nCF_API_TOKEN={'t' * 40}\n"
 
 
 def _fake_version(_: Path) -> str:
@@ -42,6 +44,10 @@ class Machine:
     @property
     def key_file(self) -> Path:
         return self.blog_home / "keys" / "claude-oauth-token"
+
+    @property
+    def cloudflare_dir(self) -> Path:
+        return self.blog_home / "keys" / "cloudflare"
 
     def check(
         self,
@@ -73,6 +79,10 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_config: Write
     key_file = home / ".blog-auto" / "keys" / "claude-oauth-token"
     key_file.write_text("not-a-real-token", encoding="utf-8")
     key_file.chmod(0o600)
+    cloudflare = home / ".blog-auto" / "keys" / "cloudflare"
+    cloudflare.mkdir(mode=0o700)
+    (cloudflare / "cf-user@example.com").write_text(CLOUDFLARE_KEY, encoding="utf-8")
+    (cloudflare / "cf-user@example.com").chmod(0o600)
     chrome = tmp_path / "chrome"
     _make_executable(chrome)
     bin_dir = tmp_path / "bin"
@@ -102,6 +112,7 @@ def test_prepared_machine_passes_every_check(machine: Machine) -> None:
         "크롬 프로필": Status.OK,
         "키 폴더": Status.OK,
         "키 파일": Status.OK,
+        CLOUDFLARE: Status.OK,
         "크롬": Status.OK,
         "claude": Status.OK,
         ISOLATION: Status.OK,
@@ -129,6 +140,39 @@ def test_key_file_problems_fail(machine: Machine, problem: str) -> None:
     results = machine.check()
 
     assert results["키 파일"].status is Status.FAIL
+
+
+@pytest.mark.parametrize(
+    ("problem", "word"),
+    [
+        ("no_folder", "키 폴더가 없습니다"),
+        ("folder_755", "권한이 755"),
+        ("no_account", "저장된 Cloudflare 계정이 없습니다"),
+        ("not_email", "가입 이메일"),
+        ("key_644", "권한이 644"),
+        ("bad_format", "계정 ID"),
+    ],
+)
+def test_cloudflare_key_problems_fail_naming_the_problem(machine: Machine, problem: str, word: str) -> None:
+    key = machine.cloudflare_dir / "cf-user@example.com"
+    if problem == "no_folder":
+        key.unlink()
+        machine.cloudflare_dir.rmdir()
+    elif problem == "folder_755":
+        machine.cloudflare_dir.chmod(0o755)
+    elif problem == "no_account":
+        key.unlink()
+    elif problem == "not_email":
+        (machine.cloudflare_dir / "notes.txt").write_text("x", encoding="utf-8")
+    elif problem == "key_644":
+        key.chmod(0o644)
+    else:
+        key.write_text("CF_ACCOUNT_ID=short\nCF_API_TOKEN=" + "t" * 40 + "\n", encoding="utf-8")
+
+    results = machine.check()
+
+    assert results[CLOUDFLARE].status is Status.FAIL
+    assert word in results[CLOUDFLARE].detail
 
 
 @pytest.mark.parametrize("problem", ["missing", "mode_755"])
@@ -194,6 +238,7 @@ def test_config_failure_skips_dependent_checks(machine: Machine) -> None:
         "크롬 프로필",
         "키 폴더",
         "키 파일",
+        CLOUDFLARE,
         "크롬",
         "claude",
         ISOLATION,

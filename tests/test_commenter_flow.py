@@ -1,7 +1,7 @@
 import contextlib
 import random
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -189,6 +189,7 @@ class FakeCaller:
         *,
         raw_dir: Path,
         post_id: int | None = None,
+        images: Sequence[Path] = (),
     ) -> tuple[T, str]:
         self.prompts.append(prompt)
         number = len(self.prompts)

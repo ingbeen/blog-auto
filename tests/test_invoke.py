@@ -1,3 +1,4 @@
+import base64
 import json
 import sys
 import uuid
@@ -241,6 +242,75 @@ def test_prompt_goes_to_stdin_and_cwd_is_agent_folder(machine: Machine) -> None:
     assert all(PROMPT not in arg for arg in call.args)
     assert call.cwd == machine.agent.cwd
     assert call.timeout_seconds == machine.agent.timeout_seconds
+
+
+def _invoke_with_images(machine: Machine, runner: FakeRunner, images: tuple[Path, ...]) -> AgentResult[Answer]:
+    request = AgentRequest(
+        prompt=PROMPT, step=machine.select, session_id=SESSION_ID, raw_path=machine.raw_path, images=images
+    )
+    return invoke(
+        request, Answer, agent=machine.agent, environ=machine.environ, known_secrets=[KNOWN_SECRET], runner=runner
+    )
+
+
+def test_a_text_request_has_no_input_format_option(machine: Machine) -> None:
+    runner = _ok_runner(structured_output={"title": "t", "count": 1})
+
+    machine.invoke(runner)
+
+    assert "--input-format" not in runner.calls[0].args
+
+
+def test_an_image_request_sends_one_stream_json_message_with_the_images_before_the_prompt(
+    machine: Machine, tmp_path: Path
+) -> None:
+    photo, chart = tmp_path / "photo.JPG", tmp_path / "chart.png"
+    photo.write_bytes(b"\xff\xd8\xff jpeg bytes")
+    chart.write_bytes(b"\x89PNG png bytes")
+    runner = _ok_runner(structured_output={"title": "t", "count": 1})
+
+    result = _invoke_with_images(machine, runner, (photo, chart))
+
+    call = runner.calls[0]
+    assert result.output == Answer(title="t", count=1)
+    assert call.args[1:4] == ["-p", "--input-format", "stream-json"]
+    lines = call.stdin.splitlines()
+    message = json.loads(lines[0])
+    content = message["message"]["content"]
+    assert (len(lines), message["type"], message["message"]["role"]) == (1, "user", "user")
+    assert [(block["source"]["media_type"], base64.b64decode(block["source"]["data"])) for block in content[:2]] == [
+        ("image/jpeg", photo.read_bytes()),
+        ("image/png", chart.read_bytes()),
+    ]
+    assert content[2] == {"type": "text", "text": PROMPT}
+
+
+def test_an_image_request_records_the_image_paths_but_not_the_image_bytes(machine: Machine, tmp_path: Path) -> None:
+    photo = tmp_path / "photo.jpg"
+    photo.write_bytes(b"\xff\xd8\xff jpeg bytes")
+
+    _invoke_with_images(machine, _ok_runner(structured_output={"title": "t", "count": 1}), (photo,))
+
+    record = json.loads(machine.raw_path.read_text(encoding="utf-8"))
+    assert record["images"] == [str(photo)]
+    assert record["prompt"] == PROMPT
+    assert base64.b64encode(photo.read_bytes()).decode() not in machine.raw_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["missing.jpg", "anim.gif"], ids=["missing", "not_jpg_or_png"])
+def test_an_image_that_cannot_be_sent_fails_as_other_without_running_claude(
+    machine: Machine, tmp_path: Path, name: str
+) -> None:
+    image = tmp_path / name
+    if name.endswith(".gif"):
+        image.write_bytes(b"GIF89a")
+    runner = _ok_runner(structured_output={"title": "t", "count": 1})
+
+    result = _invoke_with_images(machine, runner, (image,))
+
+    assert result.failure is FailureKind.OTHER
+    assert "그림을 읽지 못했습니다" in result.detail
+    assert runner.calls == []
 
 
 def test_build_env_has_exactly_the_whitelist() -> None:

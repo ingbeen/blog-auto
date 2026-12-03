@@ -129,6 +129,7 @@ class AgentStepsConfig(_Section):
     factcheck: StepConfig
     finalize: StepConfig
     illustration: StepConfig
+    photo_check: StepConfig
     news_keywords: StepConfig
     keyword_review: StepConfig
     comment: StepConfig
@@ -258,6 +259,8 @@ class WriterConfig(_Section):
     keyword_count_min: PositiveInt
     keyword_count_max: PositiveInt
     illustration_max: NonNegativeInt
+    photo_min: NonNegativeInt
+    photo_max: NonNegativeInt
     line_chars_max: PositiveInt
     block_lines_max: PositiveInt
     thumbnail_line_chars_max: PositiveInt
@@ -295,6 +298,11 @@ class WriterConfig(_Section):
     @model_validator(mode="after")
     def _check_card_lines_range(self) -> Self:
         _require_not_greater(self.card_lines_min, self.card_lines_max, "card_lines_min", "card_lines_max")
+        return self
+
+    @model_validator(mode="after")
+    def _check_photo_range(self) -> Self:
+        _require_not_greater(self.photo_min, self.photo_max, "photo_min", "photo_max")
         return self
 
     @field_validator("emphasis_accent_color")
@@ -362,6 +370,16 @@ class ImagesConfig(_Section):
     title_card_palettes: tuple[TitleCardPalette, ...]
     title_card_text_color: HexColor
     title_card_avoid_recent_count: NonNegativeInt
+    photo_model: str
+    photo_width: PositiveInt
+    photo_height: PositiveInt
+    photo_steps: PositiveInt
+    photo_neurons_per_image: PositiveFloat
+    photo_daily_neurons: PositiveFloat
+    photo_regenerate_max: NonNegativeInt
+    photo_timeout_seconds: PositiveInt
+    photo_capacity_retries: NonNegativeInt
+    photo_capacity_wait_seconds: PositiveInt
 
     @field_validator("palette")
     @classmethod
@@ -382,6 +400,13 @@ class ImagesConfig(_Section):
                 palette.accent, palette.background, f"{palette.background} 배경의 강조색 {palette.accent}"
             )
         return value
+
+    @model_validator(mode="after")
+    def _check_photo_neurons(self) -> Self:
+        _require_not_greater(
+            self.photo_neurons_per_image, self.photo_daily_neurons, "photo_neurons_per_image", "photo_daily_neurons"
+        )
+        return self
 
     @model_validator(mode="after")
     def _require_readable_title_card_text(self) -> Self:

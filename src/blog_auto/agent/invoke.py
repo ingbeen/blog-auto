@@ -1,3 +1,4 @@
+import base64
 import json
 import shutil
 import subprocess
@@ -30,12 +31,16 @@ FIXED_ENV = {
 }
 
 
+IMAGE_MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+
+
 @dataclass(frozen=True)
 class AgentRequest:
     prompt: str
     step: StepConfig
     session_id: uuid.UUID
     raw_path: Path
+    images: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -96,11 +101,13 @@ def build_args(
     claude_path: Path,
     schema: Mapping[str, Any],
     session_id: uuid.UUID,
+    image_input: bool = False,
 ) -> list[str]:
     tools = ",".join(step.tools)
     args = [
         str(claude_path),
         "-p",
+        *(["--input-format", "stream-json"] if image_input else []),
         "--output-format",
         "stream-json",
         "--verbose",
@@ -169,6 +176,21 @@ def prepare_launch(agent: AgentConfig, environ: Mapping[str, str]) -> Launch | L
     claude_path = Path(found)
     env = build_env(claude_path=claude_path, home=Path.home(), config_dir=agent.config_dir, token=token)
     return Launch(claude_path=claude_path, token=token, env=env)
+
+
+def build_stdin(prompt: str, images: Sequence[Path]) -> str:
+    if not images:
+        return prompt
+    blocks: list[dict[str, Any]] = []
+    for image in images:
+        media_type = IMAGE_MEDIA_TYPES.get(image.suffix.lower())
+        if media_type is None:
+            raise ValueError(f"그림 파일 형식이 아닙니다(jpg · png 만): {image}")
+        data = base64.b64encode(image.read_bytes()).decode("ascii")
+        blocks.append({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}})
+    blocks.append({"type": "text", "text": prompt})
+    message = {"type": "user", "message": {"role": "user", "content": blocks}}
+    return json.dumps(message, ensure_ascii=False) + "\n"
 
 
 def build_env(*, claude_path: Path, home: Path, config_dir: Path, token: str) -> dict[str, str]:
@@ -277,10 +299,15 @@ def _attempt[T: BaseModel](
         claude_path=launch.claude_path,
         schema=output_model.model_json_schema(),
         session_id=request.session_id,
+        image_input=bool(request.images),
     )
+    try:
+        stdin = build_stdin(request.prompt, request.images)
+    except (OSError, ValueError) as exc:
+        return _Attempt(failure=FailureKind.OTHER, token=token, args=args, detail=f"그림을 읽지 못했습니다: {exc}")
     started = time.monotonic()
     try:
-        run = runner(args, env=launch.env, stdin=request.prompt, cwd=agent.cwd, timeout_seconds=agent.timeout_seconds)
+        run = runner(args, env=launch.env, stdin=stdin, cwd=agent.cwd, timeout_seconds=agent.timeout_seconds)
     except OSError as exc:
         return _Attempt(
             failure=FailureKind.OTHER, token=token, args=args, detail=f"claude 를 실행하지 못했습니다: {exc}"
@@ -415,6 +442,7 @@ def _write_raw_record(request: AgentRequest, attempt: _Attempt[Any], secrets: Se
     record = {
         "session_id": str(request.session_id),
         "prompt": mask(request.prompt),
+        "images": [str(image) for image in request.images],
         "args": None if attempt.args is None else [mask(arg) for arg in attempt.args],
         "returncode": None if run is None else run.returncode,
         "timed_out": run is not None and run.returncode is None,

@@ -85,6 +85,7 @@ class FakeCaller:
         *,
         raw_dir: Path,
         post_id: int | None = None,
+        images: Sequence[Path] = (),
     ) -> tuple[T, str]:
         self.steps.append(step_name)
         item = self.responses[step_name].pop(0)

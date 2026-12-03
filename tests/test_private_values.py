@@ -163,6 +163,21 @@ def test_db_values_take_accounts_my_titles_and_the_posts_i_commented_on(tmp_path
     }
 
 
+def test_db_values_take_the_cloudflare_accounts_that_made_photos(tmp_path: Path) -> None:
+    db_file = tmp_path / "blog.db"
+    connection = connect(db_file)
+    connection.execute(
+        "INSERT INTO photo_calls (ACCOUNT, MODEL, RESULT, USAGE_DAY, CREATED_AT)"
+        " VALUES ('cf-user@example.com', 'm', 'OK', '2026-12-03', 't')"
+    )
+    connection.commit()
+    connection.close()
+
+    values = {(value.kind, value.value) for value in db_values(db_file)}
+
+    assert values == {(CLOUDFLARE_EMAIL, "cf-user@example.com")}
+
+
 def test_db_values_of_a_db_from_before_the_request_table_are_still_read(tmp_path: Path) -> None:
     db_file = tmp_path / "blog.db"
     connection = connect(db_file)

@@ -86,6 +86,7 @@ UPLOADED_IMAGE = 'img.se-image-resource[src^="https://blogfiles.pstatic.net/"]'
 CAPTION_PLACEHOLDER = "사진 설명을 입력하세요."
 STICKER_OPEN = "스티커 추가"
 SIDEBAR_CLOSE = "팝업 닫기"
+FINISHING_ACTIONS = (FillCaption, MarkAi, AlignPicture, BubbleQuote)
 PACK_TAB_STRIP = ".se-panel-tab-sticker"
 PACK_TAB_PREV = "이전"
 PACK_TAB_NEXT = "다음"
@@ -127,7 +128,9 @@ PASTE_JS = """([html, text]) => {
   return {defaultPrevented: !target.dispatchEvent(event)};
 }"""
 
-PASTE_FILE_JS = """([b64, name]) => {
+PASTE_MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+
+PASTE_FILE_JS = """([b64, name, type]) => {
   const frame = document.activeElement;
   if (!frame || frame.tagName !== 'IFRAME' || !frame.id.startsWith('input_buffer')) {
     return {error: 'active element is not the input buffer', active: frame ? frame.tagName + '#' + frame.id : null};
@@ -136,7 +139,7 @@ PASTE_FILE_JS = """([b64, name]) => {
   const target = doc.activeElement || doc.body;
   const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   const data = new DataTransfer();
-  data.items.add(new File([bytes], name, {type: 'image/png'}));
+  data.items.add(new File([bytes], name, {type}));
   const event = new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true});
   return {defaultPrevented: !target.dispatchEvent(event)};
 }"""
@@ -225,7 +228,11 @@ class Editor:
         return missing
 
     def write(self, plan: EditorPlan, images: Mapping[str, Path], stickers: Mapping[int, StickerChoice]) -> None:
+        finishing = False
         for action in plan.actions:
+            if not finishing and isinstance(action, FINISHING_ACTIONS):
+                finishing = True
+                self._close_sidebar()
             if isinstance(action, TypeTitle):
                 self._click_text(TITLE_PLACEHOLDER)
                 self._type(action.text)
@@ -329,10 +336,11 @@ class Editor:
         self._ensure_typing_target()
         self._pause()
         payload = base64.b64encode(path.read_bytes()).decode("ascii")
-        check_paste(self._page.evaluate(PASTE_FILE_JS, [payload, path.name]), f"이미지 {key}")
-        uploaded = self._page.locator(f"{IMAGE_COMPONENTS} {UPLOADED_IMAGE}")
+        media_type = paste_type(path)
+        check_paste(self._page.evaluate(PASTE_FILE_JS, [payload, path.name, media_type]), f"이미지 {key}")
+        pasted = self._page.locator(IMAGE_COMPONENTS).nth(before).locator(UPLOADED_IMAGE)
         self._wait(
-            lambda: self._count(IMAGE) == before + 1 and uploaded.count() == before + 1,
+            lambda: self._count(IMAGE) == before + 1 and pasted.count() == 1,
             UPLOAD_TIMEOUT_SECONDS,
             f"이미지 {key} 업로드",
         )
@@ -464,6 +472,10 @@ class Editor:
         self._pause()
         safe_click(self._page, label, self._rules)
 
+    def _close_sidebar(self) -> None:
+        if self._buttons(SIDEBAR_CLOSE) == 1:
+            self._click(SIDEBAR_CLOSE)
+
     def _click_text(self, text: str) -> None:
         self._pause()
         safe_click_text(self._page, text, self._rules)
@@ -514,6 +526,13 @@ class Editor:
     def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> None:
         if not self._appears(ready, timeout):
             raise EditorError(f"{what} — {timeout:g}초 안에 되지 않았습니다")
+
+
+def paste_type(path: Path) -> str:
+    media_type = PASTE_MEDIA_TYPES.get(path.suffix.lower())
+    if media_type is None:
+        raise EditorError(f"붙여넣을 수 없는 그림 형식입니다(png · jpg 만): {path.name}")
+    return media_type
 
 
 def check_paste(result: dict[str, Any], what: str) -> None:
@@ -668,7 +687,7 @@ def _image_problems(expected: Expected, snapshot: Snapshot) -> list[str]:
             )
         if wanted.ai != found.ai:
             state = "켜져" if found.ai else "꺼져"
-            problems.append(f"이미지 {ordinal} 「AI 활용 설정」이 {state} 있습니다 — 일러스트만 켭니다")
+            problems.append(f"이미지 {ordinal} 「AI 활용 설정」이 {state} 있습니다 — 일러스트 · 생성 사진만 켭니다")
     representatives = [ordinal for ordinal, found in enumerate(snapshot.images) if found.representative]
     if snapshot.images and representatives != [0]:
         problems.append(f"대표 이미지가 제목 카드(0)가 아닙니다 — 대표 {representatives}")

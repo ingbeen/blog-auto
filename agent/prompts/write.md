@@ -10,6 +10,7 @@
   sticker_emotions  쓸 수 있는 스티커 감정 키 목록 (비어 있으면 스티커를 쓰지 않는다)
   chart_data_json   쓸 수 있는 차트 데이터 [{series_id, title, unit, first_period, last_period, points}]
   illustration_max  일러스트 최대 개수
+  photo_min, photo_max   생성 사진의 글당 장수 범위
   banned_md         agent/rules/banned_phrases.toml 을 사람이 읽기 좋게 펼친 목록
   length_min, length_max   본문 글자 수 범위 (공백 제외)
   keyword_count_min, keyword_count_max   본문에 키워드를 넣을 횟수 범위 (공백 무시)
@@ -156,7 +157,7 @@
 | `table` | 비교·요약 (에디터 표) — 아래 「표」 |
 | `quote` | 세 가지로만 쓴다. ① 공식 안내 문구를 짧게 인용 (`source_ids` 필수, 한 문장 이내) — 앞뒤 문장에서 어느 기관의 안내인지 밝힌다, `style: "default"`(따옴표) ② 글의 핵심을 짧게 짚는 한 줄 — **글당 하나**, 첫 문단 바로 뒤 도입부 근처, 숫자가 있으면 `source_ids`, `style: "bubble"`(말풍선) ③ 큰 절이 바뀌는 곳에서 앞 절의 핵심이나 다음 절이 답할 질문을 짚는 한 줄 — 구성 변주의 「절 사이 인용구」가 정한 수만큼, 숫자가 있으면 `source_ids`, `style: "default"`(따옴표) |
 | `divider` | 큰 흐름이 바뀌는 곳 |
-| `image` | `kind: "chart"` 는 아래 차트 데이터가 글과 직접 관련 있을 때만 — `spec` 에 목록의 `series_id` 그대로. `kind: "illustration"` 은 그림이 이해를 크게 돕는 자리에만, 최대 {{ illustration_max }}개 — `spec` 에 그릴 내용 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지). `kind: "summary"` · `"schedule"` 은 아래 「카드」. 제목 카드는 프로그램이 넣는다 |
+| `image` | `kind: "chart"` 는 아래 차트 데이터가 글과 직접 관련 있을 때만 — `spec` 에 목록의 `series_id` 그대로. `kind: "illustration"` 은 그림이 이해를 크게 돕는 자리에만, 최대 {{ illustration_max }}개 — `spec` 에 그릴 내용 (평면 아이콘·개념도 수준, 로고·인물·캐릭터 금지). `kind: "photo"` 는 아래 「생성 사진」. `kind: "summary"` · `"schedule"` 은 아래 「카드」. 제목 카드는 프로그램이 넣는다 |
 | `sticker` | `emotion` 은 {{ sticker_emotions }} 중에서만. 비어 있으면 쓰지 않는다 |
 | `disclaimer` | 형식 문서가 고지문을 정했으면 마지막에 필수 |
 
@@ -167,6 +168,21 @@
 - `kind: "summary"` 요약 카드 — **글마다 정확히 1개**, 마무리 정리의 문단 바로 뒤. 항목은 그 정리와 같은 내용을 짧게 줄인 말 (예: 카드 제목 「한눈에 정리」, 항목 「신청은 정부24 에서」)
 - `kind: "schedule"` 일정 카드 — 날짜가 핵심인 글(신청 기간 · 개봉 · 행사 기간 등)에만, 많아도 1개, 도입 끝(첫 소제목 앞) 문단 바로 뒤. 항목은 「라벨 · 값」 꼴 — 라벨은 「신청」 · 「기간」 · 「장소」처럼 짧게 (예: 「신청 · 12월 1일 ~ 15일」). 「D-7」처럼 오늘에 따라 바뀌는 말은 쓰지 않는다 — 발행일은 사람이 정한다
 - 카드의 숫자 · 날짜는 리서치에 있고 **본문 글에도 있어야** 한다 — 그림 속 글자는 검색이 읽지 못한다
+
+### 생성 사진 — 장면 문장
+
+프로그램이 `spec` 의 장면 문장으로 실사 사진을 만들어 넣는다. 글마다 {{ photo_min }} ~ {{ photo_max }}장, 큰 절의 첫 문단 바로 뒤처럼 글의 흐름을 쉬어 가는 자리에 — 독자가 그 절의 상황을 떠올리게 하는 장면으로.
+
+- `spec` 은 **영어 산문 한두 문장, 30 ~ 80단어**. 소문자 관사로 시작해 마침표로 끝나는 장면 묘사다 (예: `a smiling Korean woman in her thirties with shoulder-length black hair, wearing a coral knit sweater, opening a small gift box of dried persimmons at a wooden kitchen table.`) — 앞에 「사진」이라는 말과 뒤의 촬영 · 색감 문구는 프로그램이 붙이므로 쓰지 않는다
+- 순서: 주제 · 동작 → 장소 → 빛 → 구도. 중요한 것을 앞에
+- 사람에게 한국 단서를 적는다(`Korean woman in her thirties`, `Korean couple`). 사람 수를 정확히 적고(`a young Korean couple`, `a mother and her young daughter`), 동작은 구체적으로(`walking hand in hand with her mother` — 「holding a parent's hand」 같은 말은 허공에 손이 뜬다)
+- 상차림 · 풍경에도 한국 단서를 적는다(밥 · 김치 · 초장 · 보자기에 싼 선물 · 낮은 산 · 논)
+- 글자가 생기는 물건(달력 · 서류 · 표 · 화면 글자 · 간판 · 포장 · 지폐 · 동전 앞면)은 넣지 않는다. 꼭 필요하면 `plain unprinted` · `blank` 로. 상표가 붙는 물건(병 · 차 · 비행기 · 가방 · 옷)은 `plain unlabeled glass jar` · `plain all-white airplane with an unmarked tail` 처럼 무늬 없는 것으로
+- 원하지 않는 것을 부정문으로 쓰지 않는다(「no text」 · 「without logo」 — 오히려 그것이 생긴다). 원하는 모습을 쓴다(`clean surfaces`, `plain`)
+- **실제 장소 · 건물 · 인물 · 사건 · 상표를 알아볼 수 있게 쓰지 않는다** — 축제 글도 그 장소가 아니라 가까운 장면(등불 · 손잡은 가족 · 음식). 영화 · OTT 글은 작품(포스터 · 장면 · 배우 · 로고)이 아니라 보는 장면과 장르 분위기 — 극장 좌석과 화면의 장르 풍경, 집 소파와 TV
+- 숫자는 영어 낱말로(`two mugs`) — 아라비아 숫자를 쓰지 않는다
+- `alt` 는 사진 내용을 한국어 한 줄로, `caption` 은 `null`
+- 글의 숫자 · 날짜 · 제도 내용을 사진으로 설명하지 않는다 — 사진은 분위기 · 상황이고, 정보는 본문 · 카드가 맡는다
 
 ### 강조 — 중요한 곳만
 

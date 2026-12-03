@@ -5,6 +5,7 @@ from typing import Literal
 
 from blog_auto.gates.structure import is_picture, left_paragraph, order_problems
 from blog_auto.models import (
+    AI_IMAGE_KINDS,
     TITLE_CARD_KEY,
     Block,
     DisclaimerBlock,
@@ -218,7 +219,7 @@ class _Builder:
             self.stickers += 1
         elif isinstance(block, ImageBlock):
             self.actions.append(PasteImage(str(index)))
-            self._image(str(index), caption=" ".join(block.text_lines()), ai=block.kind == "illustration")
+            self._image(str(index), caption=" ".join(block.text_lines()), ai=block.kind in AI_IMAGE_KINDS)
         else:
             raise RuntimeError(f"내부 불변조건 위반: 그림이 아닌 블록 {index}({block.type})")
         self.cursor = "fresh"

@@ -149,6 +149,13 @@ tools = []
 budget_usd = 0.5
 max_turns = 3
 
+[agent.steps.photo_check]                       # 생성 사진 확인 — 그림을 보고 통과 · 다시
+model = "claude-opus-5-5"
+effort = "low"
+tools = []
+budget_usd = 0.5
+max_turns = 3
+
 [agent.steps.news_keywords]                     # 뉴스 제목에서 검색어 고르기 — 수집
 model = "claude-opus-5-5"
 effort = "low"
@@ -277,6 +284,8 @@ length_max = 2000
 keyword_count_min = 3                           # 본문에 키워드를 넣을 횟수(공백 무시) — 이보다 적거나 도입에 없으면 재작성
 keyword_count_max = 5                           # 작성 프롬프트에만 쓴다 — 넘어도 검사하지 않는다
 illustration_max = 1
+photo_min = 2                                   # 생성 사진 — 글당 장수(작성 프롬프트에만)
+photo_max = 3                                   # 생성 사진 — 글당 상한, 넘으면 재작성
 line_chars_max = 50                             # 문단 한 줄(공백 포함) 상한 — 넘으면 알림만
 block_lines_max = 5                             # 문단 블록 하나의 줄 수 상한 — 넘으면 알림만
 thumbnail_line_chars_max = 10                   # 대표 이미지 썸네일 문구 한 줄(공백 포함) 상한 — 넘으면 재작성
@@ -337,6 +346,16 @@ title_card_palettes = [                         # 대표 이미지 · 카드 색
 ]
 title_card_text_color = "#1E2A24"               # 대표 이미지 · 카드의 글자색 — 배경마다 대비 4.5 이상
 title_card_avoid_recent_count = 3               # 최근 이만큼의 내 글이 쓴 배경은 고르지 않는다
+photo_model = "@cf/black-forest-labs/flux-2-dev"  # 생성 사진 — Cloudflare Workers AI 모델 ID
+photo_width = 1024                              # 생성 사진 크기(px)
+photo_height = 768
+photo_steps = 20                                # 생성 단계 수
+photo_neurons_per_image = 2250                  # 한 장의 뉴런 — 계정 한도를 볼 때와, 쓴 양을 응답으로 모를 때 센다
+photo_daily_neurons = 10000                     # 계정마다 하루(UTC) 무료 뉴런 — 이 안에서만 쓴다
+photo_regenerate_max = 2                        # 확인에 걸린 사진을 다시 만드는 횟수 — 다 쓰면 그 사진만 뺀다
+photo_timeout_seconds = 180                     # 생성 요청 하나의 시간 초과(초)
+photo_capacity_retries = 2                      # Cloudflare 가 바쁨(3040)이면 같은 계정으로 다시 하는 횟수
+photo_capacity_wait_seconds = 10                # 그 사이 기다리는 시간(초)
 
 # ---------------------------------------------------------------- 브라우저·임시저장
 [browser]

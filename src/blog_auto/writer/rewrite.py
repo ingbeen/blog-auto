@@ -2,7 +2,7 @@ import json
 import random
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +13,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from blog_auto.agent.calls import StepCaller
 from blog_auto.clock import now_kst
 from blog_auto.config import Settings, StepConfig, Topic
+from blog_auto.images.photo import PhotoMakerFactory
 from blog_auto.models import PostDraft, PostPackage, Research, SelectedTopic, SelectResult
 from blog_auto.publisher.save import DriverFactory
 from blog_auto.runlog import RunLog
@@ -142,10 +143,13 @@ class ReplayCaller:
         *,
         raw_dir: Path,
         post_id: int | None = None,
+        images: Sequence[Path] = (),
     ) -> tuple[T, str]:
         stored = self._stored.get(step_name)
         if stored is None:
-            return self._real.call(step_name, step, prompt, output_model, raw_dir=raw_dir, post_id=post_id)
+            return self._real.call(
+                step_name, step, prompt, output_model, raw_dir=raw_dir, post_id=post_id, images=images
+            )
         return output_model.model_validate(stored.model_dump(mode="json")), REPLAYED_SESSIONS[step_name]
 
 
@@ -158,6 +162,7 @@ def run_rewrite(
     keep_draft: bool = False,
     caller_factory: CallerFactory | None = None,
     painter_factory: PainterFactory | None = None,
+    photo_factory: PhotoMakerFactory | None = None,
     driver_factory: DriverFactory | None = None,
     transport: httpx.BaseTransport | None = None,
     api_transport: httpx.BaseTransport | None = None,
@@ -181,6 +186,7 @@ def run_rewrite(
         trigger_type="MANUAL",
         caller_factory=replay,
         painter_factory=painter_factory,
+        photo_factory=photo_factory,
         driver_factory=driver_factory,
         transport=transport,
         api_transport=api_transport,
