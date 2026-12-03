@@ -300,7 +300,12 @@ def test_the_api_token_never_appears_in_errors_or_run_events(bench: Bench) -> No
 
 @pytest.mark.parametrize(
     ("setup", "word"),
-    [("no_folder", "저장된 Cloudflare 계정이 없습니다"), ("not_email", "이메일이 아닌 이름"), ("bad_key", "계정 ID")],
+    [
+        ("no_folder", "저장된 Cloudflare 계정이 없습니다"),
+        ("unreadable_folder", "키 폴더를 읽지 못했습니다"),
+        ("not_email", "이메일이 아닌 이름"),
+        ("bad_key", "계정 ID"),
+    ],
 )
 def test_key_folder_problems_stop_the_run_before_any_request(bench: Bench, setup: str, word: str) -> None:
     folder = bench.token_file.parent / "cloudflare"
@@ -308,6 +313,8 @@ def test_key_folder_problems_stop_the_run_before_any_request(bench: Bench, setup
         for path in folder.iterdir():
             path.unlink()
         folder.rmdir()
+    elif setup == "unreadable_folder":
+        folder.chmod(0o600)
     elif setup == "not_email":
         (folder / "notes.txt").write_text("x", encoding="utf-8")
     else:

@@ -501,6 +501,29 @@ def test_banned_phrase_triggers_one_rewrite_with_the_reason(settings: Settings, 
     assert (outcome.posts[0].post_dir / "draft-rewrite-1.json").is_file()
 
 
+def test_writing_date_as_basis_triggers_one_rewrite_with_the_reason(settings: Settings) -> None:
+    checked_today = Fact(
+        claim="지급액 안내는 오늘 확인", value=None, unit=None, as_of=NOW.date().isoformat(), source_ids=["s1"]
+    )
+    dated = _draft("근로장려금은 일하는 가구를 돕는 제도예요. 2026년 11월 18일 기준 최대 330만 원까지 받을 수 있어요.")
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1")],
+            "RESEARCH": [_research(facts=[*FACTS, checked_today])],
+            "WRITE": [dated],
+            "REWRITE": [_draft()],
+            "FACTCHECK": [PASS, PASS],
+        }
+    )
+
+    outcome = _run(settings, caller)
+
+    rewrite_prompt = caller.prompts("REWRITE")[0]
+    assert caller.steps() == ["SELECT", "RESEARCH", "WRITE", "FACTCHECK", "REWRITE", "FACTCHECK"]
+    assert "쓴 날의 날짜를 기준일로 씀 1건: 「2026년 11월 18일 기준」" in rewrite_prompt
+    assert (outcome.posts[0].status, outcome.posts[0].rewrites) == ("DRAFTED", 1)
+
+
 def test_sentence_copied_from_reference_sample_triggers_rewrite(settings: Settings, reference_packs: Path) -> None:
     directory = samples_dir(reference_packs, "ref1")
     directory.mkdir(parents=True)

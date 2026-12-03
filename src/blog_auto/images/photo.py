@@ -147,7 +147,15 @@ class CloudflarePhotoMaker:
         if self._accounts is not None:
             return self._accounts
         accounts: list[tuple[str, CloudflareKey]] = []
-        for path in key_files(self._token_file):
+        try:
+            paths = key_files(self._token_file)
+        except OSError as exc:
+            raise PhotoError(
+                f"Cloudflare 키 폴더를 읽지 못했습니다 ({type(exc).__name__}: {exc.filename})"
+                f" → 폴더 권한을 chmod 700 으로 맞추세요 ({SETUP_HINT})",
+                stops_run=True,
+            ) from exc
+        for path in paths:
             if not ACCOUNT_EMAIL.fullmatch(path.name):
                 raise PhotoError(
                     f"Cloudflare 키 폴더에 이메일이 아닌 이름의 파일이 있습니다: {path} → 지우거나"

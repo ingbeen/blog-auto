@@ -2,12 +2,22 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 from blog_auto.config import REPO_ROOT
 
 BANNED_FILE = REPO_ROOT / "agent" / "rules" / "banned_phrases.toml"
+BASIS_PARTICLES = "으로|로|이에요|이예요|예요|입니다|이고|이며|이라|이다|이죠|이었|였|의|에서|에|은|는|까지|부터"
+DATE_AS_BASIS = re.compile(
+    r"(?:(?:(?P<year>\d{4})[^\S\n]*년[^\S\n]*)?(?<!\d)(?P<month>\d{1,2})[^\S\n]*월[^\S\n]*(?P<day>\d{1,2})[^\S\n]*일"
+    r"|(?<!\d)(?P<dot_year>\d{4})[^\S\n]*[./-][^\S\n]*(?P<dot_month>\d{1,2})[^\S\n]*[./-][^\S\n]*"
+    r"(?P<dot_day>\d{1,2})(?!\d)\.?)"
+    r"(?:[^\S\n]*\([^\S\n]*[월화수목금토일](?:요일)?[^\S\n]*\))?"
+    r"[^\S\n]*(?:에[^\S\n]*)?(?:확인[^\S\n]*(?:한[^\S\n]*)?)?(?:기준|현재)"
+    rf"(?:(?={BASIS_PARTICLES})|(?![가-힣]))"
+)
 
 
 @dataclass(frozen=True)
@@ -65,6 +75,24 @@ def check_banned(text: str, rules: tuple[Rule, ...]) -> list[str]:
                     f"{rule.description} {len(hits)}개 (상한 {rule.max_count}): {_quoted(hits)} → 다른 말로 바꾸세요"
                 )
     return reasons
+
+
+def check_written_date(text: str, today: date) -> list[str]:
+    hits = [match.group(0) for match in DATE_AS_BASIS.finditer(text) if _is_written_date(match, today)]
+    if not hits:
+        return []
+    return [
+        f"쓴 날의 날짜를 기준일로 씀 {len(hits)}건: {_quoted(hits)} → 사람은 다른 날 발행합니다. "
+        f"「{today.year}년 {today.month}월 기준」처럼 월까지만 쓰고, 자료 자체의 날짜면 "
+        "그 날짜가 무엇의 날짜인지(발표 · 보도 · 마감 · 시각) 출처에 맞는 말을 붙여 쓰세요"
+    ]
+
+
+def _is_written_date(match: re.Match[str], today: date) -> bool:
+    year = match.group("year") or match.group("dot_year")
+    month = int(match.group("month") or match.group("dot_month"))
+    day = int(match.group("day") or match.group("dot_day"))
+    return (month, day) == (today.month, today.day) and (year is None or int(year) == today.year)
 
 
 def _quoted(hits: list[str]) -> str:

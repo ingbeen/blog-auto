@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from blog_auto.config import FormatConfig, Topic
-from blog_auto.gates.banned import Rule, check_banned
+from blog_auto.gates.banned import Rule, check_banned, check_written_date
 from blog_auto.gates.keyword import check_keyword
 from blog_auto.gates.location import block_location
 from blog_auto.gates.numbers import NumberFlag, card_numbers_outside_body
@@ -62,6 +62,7 @@ def body_text(draft: PostDraft) -> str:
 def mechanical_failures(
     draft: PostDraft,
     *,
+    today: date,
     keyword: str,
     research: Research,
     fmt: Topic,
@@ -107,6 +108,7 @@ def mechanical_failures(
         max_similarity=limits.title_similarity_max,
     )
     reasons += check_banned(published_text(draft), rules)
+    reasons += check_written_date(published_text(draft), today)
     reasons += check_block_sources(draft, {source.id for source in research.sources}, allowed)
     reasons += check_similarity(body_text(draft), recent_bodies, limits.similarity_max)
     reasons += check_reference_overlap(published_text(draft), references, limits.reference_overlap_min_chars)

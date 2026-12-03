@@ -310,7 +310,7 @@ factcheck_samples = 2                           # 검사 회차마다 AI 검증 
 finalize_max_rounds = 3                         # AI 마무리 횟수 상한 — 마무리 원고가 자동 검사에 걸리면 그 사유만 고쳐 다시
 max_research_reruns = 1                         # 리서치 검사 실패 시 리서치 재실행 횟수
 other_max_retries = 2                           # 'other' 실패 재시도 횟수
-candidate_multiplier = 3                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값
+candidate_multiplier = 4                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값
 season_posts_max = 1                            # 한 실행에서 쓰는 시즌 글 상한 — 0 이면 시즌 글을 고르지 않는다
 
 [gates]

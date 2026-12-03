@@ -386,6 +386,7 @@ class _PostFlow:
         settings = run.settings
         return mechanical_failures(
             draft,
+            today=run.today,
             keyword=pick.candidate.keyword,
             research=research,
             fmt=pick.format,
