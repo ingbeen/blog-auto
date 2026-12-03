@@ -15,10 +15,7 @@ style_packs/<이름>/
 ├── tone.md              말투 규칙 (필수 — tone 으로 쓸 팩)
 ├── sticker_map.json     감정 → 스티커 (선택)
 ├── formats/             글 구조 (선택 — format_pack 으로 쓸 팩)
-│   ├── policy.md        형식마다 「꼭 담을 정보」 + 구성 원칙 (순서 · 소제목 문구는 고정하지 않는다)
-│   ├── economy.md
-│   ├── finance.md
-│   ├── realestate.md
+│   ├── <형식>.md        형식마다 하나(형식 목록은 src/blog_auto/config.py 의 Topic) — 「꼭 담을 정보」 + 구성 원칙 (순서 · 소제목 문구는 고정하지 않는다)
 │   └── variations.toml  구성 변주 — 글마다 축마다 하나씩 무작위로 골라 작성 프롬프트에 넣는다 (`docs/DESIGN.md` §5.1)
 ├── profile.json         `blog style analyze` 결과 (근거 자료)
 └── samples/             `blog style extract` 결과 — git 제외, 로컬에만

@@ -9,12 +9,28 @@ LOCAL_ONLY = {DEFAULT_LOCAL_FILE.relative_to(REPO_ROOT).as_posix()}
 INDEX = REPO_ROOT / "CLAUDE.md"
 SETUP = REPO_ROOT / "docs" / "SETUP.md"
 DOCS = sorted((REPO_ROOT / "docs").glob("*.md"))
-DOCS_WITH_LINKS = [INDEX, REPO_ROOT / "README.md", *DOCS]
+RULES = sorted((REPO_ROOT / ".claude" / "rules").glob("*.md"))
+DOCS_WITH_LINKS = [
+    INDEX,
+    REPO_ROOT / "README.md",
+    *DOCS,
+    *RULES,
+    REPO_ROOT / "style_packs" / "_template" / "README.md",
+    REPO_ROOT / "assets" / "fonts" / "README.md",
+]
+HANDOFFS = sorted((REPO_ROOT / "handoff").glob("*.md"))
 MESSAGE_SOURCES = [*sorted((REPO_ROOT / "src").rglob("*.py")), *sorted((REPO_ROOT / "scripts").glob("*.sh"))]
 INDEX_ROW = re.compile(r"^\| `(docs/[\w-]+\.md)` \|", re.M)
 REPO_PATH = re.compile(
-    r"(?<![\w/~.])(?:docs|src|agent|config|scripts|style_packs|templates|tests|prompts|handoff)/[\w./-]*\w\.(?:md|py|toml|sh|json|html)"
+    r"(?<![\w/~.])(?:\.claude/rules|docs|src|agent|config|scripts|style_packs|templates|tests|prompts|handoff|assets)"
+    r"/[\w./-]*\w\.(?:md|py|toml|sh|json|html)"
 )
+TITLE_POINTER = re.compile(
+    r"`?((?:\.claude/rules|docs|agent|style_packs|handoff)/[\w./-]*\w\.md|CLAUDE\.md|README\.md)`?\s?「([^」\n]+)」"
+)
+FENCED_BLOCK = re.compile(r"^```.*?^```", re.M | re.S)
+HEADING = re.compile(r"^#{1,6} (?:\d+(?:\.\d+)*(?:~\d+)?\.? )?(.+?)\s*$", re.M)
+TABLE_FIRST_CELL = re.compile(r"^\| ([^|\n]+?) \|", re.M)
 SETUP_POINTER = re.compile(r"docs/SETUP\.md`? (?:§(\d+)(?: ~ (\d+))?|「([^」]+)」)")
 SETUP_HEADING = re.compile(r"^#{2,3} (?:(\d+)(?:~(\d+))?\. )?(.+)$", re.M)
 DESIGN = REPO_ROOT / "docs" / "DESIGN.md"
@@ -33,6 +49,7 @@ REPO_TEXTS = [
     *sorted((REPO_ROOT / "style_packs").glob("*/profile.json")),
     *sorted((REPO_ROOT / "templates").glob("*.html")),
     *sorted((REPO_ROOT / "tests").glob("*.py")),
+    *HANDOFFS,
 ]
 
 
@@ -50,6 +67,16 @@ def setup_sections() -> tuple[set[int], set[str]]:
     return numbers, titles
 
 
+def has_title(doc: Path, title: str) -> bool:
+    if not doc.is_file():
+        return False
+    text = FENCED_BLOCK.sub("", doc.read_text(encoding="utf-8"))
+    terms = {part.strip() for cell in TABLE_FIRST_CELL.findall(text) for part in cell.split("·")}
+    return title in terms or any(
+        heading == title or heading.startswith(f"{title} ") for heading in HEADING.findall(text)
+    )
+
+
 def test_index_lists_exactly_the_docs_in_the_docs_folder() -> None:
     indexed = set(INDEX_ROW.findall(index_section()))
 
@@ -57,12 +84,27 @@ def test_index_lists_exactly_the_docs_in_the_docs_folder() -> None:
     assert indexed == {f"docs/{path.name}" for path in DOCS}
 
 
-@pytest.mark.parametrize("doc", DOCS_WITH_LINKS, ids=[path.name for path in DOCS_WITH_LINKS])
+@pytest.mark.parametrize(
+    "doc", DOCS_WITH_LINKS, ids=[path.relative_to(REPO_ROOT).as_posix() for path in DOCS_WITH_LINKS]
+)
 def test_repo_paths_named_in_a_doc_exist(doc: Path) -> None:
     named = set(REPO_PATH.findall(doc.read_text(encoding="utf-8")))
 
     missing = sorted(path for path in named - LOCAL_ONLY if not (REPO_ROOT / path).exists())
 
+    assert missing == []
+
+
+def test_titles_named_after_a_doc_path_exist_in_that_doc() -> None:
+    pointers = [
+        (source.relative_to(REPO_ROOT).as_posix(), target, title)
+        for source in [*DOCS_WITH_LINKS, *HANDOFFS, *MESSAGE_SOURCES]
+        for target, title in TITLE_POINTER.findall(source.read_text(encoding="utf-8"))
+    ]
+
+    missing = [pointer for pointer in pointers if not has_title(REPO_ROOT / pointer[1], pointer[2])]
+
+    assert pointers
     assert missing == []
 
 
