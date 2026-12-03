@@ -16,7 +16,7 @@ style_packs/<이름>/
 ├── sticker_map.json     감정 → 스티커 (선택)
 ├── formats/             글 구조 (선택 — format_pack 으로 쓸 팩)
 │   ├── <형식>.md        형식마다 하나(형식 목록은 src/blog_auto/config.py 의 Topic) — 「꼭 담을 정보」 + 구성 원칙 (순서 · 소제목 문구는 고정하지 않는다)
-│   └── variations.toml  구성 변주 — 글마다 축마다 하나씩 무작위로 골라 작성 프롬프트에 넣는다 (`docs/DESIGN.md` §5.1)
+│   └── variations.toml  구성 변주 — 글마다 축마다 하나씩 무작위로 골라 작성 프롬프트에 넣는다 (`.claude/rules/writer.md` 「글의 모양」)
 ├── profile.json         `blog style analyze` 결과 (근거 자료)
 └── samples/             `blog style extract` 결과 — git 제외, 로컬에만
 ```
@@ -64,7 +64,7 @@ style_packs/<이름>/
 }
 ```
 
-- `pack` 은 에디터 스티커 패널의 팩 탭 이름표, `item` 은 스티커 이름표 `<팩>-<순번>` 이다 (`docs/DESIGN.md` §7.5) — 형식이 틀리면 읽을 때 거부한다
+- `pack` 은 에디터 스티커 패널의 팩 탭 이름표, `item` 은 스티커 이름표 `<팩>-<순번>` 이다 (`.claude/rules/naver-editor.md` 「이름표」) — 형식이 틀리면 읽을 때 거부한다
 - 한 감정에 여럿이면 임시저장이 무작위로 하나를 고른다
 - `map` 에 없는 감정 · 패널에서 찾지 못한 스티커는 그 스티커만 생략한다
 
