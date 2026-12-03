@@ -24,3 +24,6 @@ agent/.claude/settings.local.json
 
 # macOS
 .DS_Store
+
+# Visual Studio Code related
+.vscode/
