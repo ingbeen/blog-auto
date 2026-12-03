@@ -1,8 +1,8 @@
 # 설계
 
-> 장치마다 «어떻게»의 요점과 「왜」를 둔다 — 「왜」는 되돌리면 무엇이 깨지는지가 보이게 쓴다. 설정 값은 키 이름만 적는다(값은 `config/config.toml`).
+> 범위 · 원칙(하는 일 · 하지 않는 일과 그 까닭), 전체 흐름, 저장소 밖 폴더만 둔다. 모듈마다의 «어떻게» · 「왜」 · 외부 시스템 사실은 그 모듈의 규칙 파일(`.claude/rules/` — 목록은 `CLAUDE.md` 「문서 색인」)에 있다. 설정 값은 키 이름만 적는다(값은 `config/config.toml`).
 
-## 1. 범위 · 원칙
+## 범위 · 원칙
 
 | 하는 일 | 하지 않는 일 |
 | --- | --- |
@@ -36,7 +36,7 @@
 - **매매일지 · 퀀트 글은 범위 밖** — 사람이 직접 쓴다
 - **생성 그림은 실사(생성 사진)로 그리되, 실제 장소 · 인물 · 사건 · 상표를 알아볼 수 있게 그리지 않고 에디터 「AI 활용 설정」을 켠다**(`.claude/rules/photo.md` 「생성 사진」). 왜 실사인가: `[실측] 2026-12-03` FLUX.2 dev 의 실사는 품질이 좋았다(사용자 「실사로 진행」) — `[실측] 2026-12-02` klein 4B 의 실사는 품질이 낮아 그때는 수채 일러스트로 했다. 남은 위험은 «직접 찍은 사진» · «실제 장소»로 오인되는 것이라 — 알아볼 수 있는 대상을 그리지 않고 AI 표시를 켠다. 꾸민 경험 금지(아래)와 같은 까닭이다
 
-## 2. 전체 흐름
+## 전체 흐름
 
 ```
 launchd (설정 시각) ─┐
@@ -60,26 +60,7 @@ blog run · post ─────┴─▶ [사전 점검] ─▶ [트렌드 수�
 
 수동 경로: `blog write --keyword ...` 는 수집을 건너뛰고, 선정 단계를 그 키워드 하나로 돌려 형식 · 검색 의도를 정한 뒤(주제 정책도 이때 본다, `.claude/rules/select.md` 「선정」) 리서치부터 한다. `blog write --pick N` 은 수집된 후보에서 선정 단계가 N편을 고른다. `blog rewrite --post-dir` 는 글 폴더에 남은 선정 · 리서치로 작성부터 다시 한다(`.claude/rules/cli.md` 「명령」). `blog post` 는 위 흐름에서 댓글을 뺀 것, `blog comment` 는 댓글만이다(`.claude/rules/run.md` 「`blog run` · `blog post`」).
 
-### 2.1 저장소
-
-```
-blog-auto/
-├── CLAUDE.md                 개발 세션 규칙 · 문서 색인
-├── config/config.toml        설정 — git 으로 추적, 비밀값 · 개인 값 없음 (테스트는 tests/fixtures/config.toml)
-├── config/local.toml         (git 제외) 블로그 ID · 계정 우선순위 (`.claude/rules/config.md`)
-├── src/blog_auto/            프로그램 — 패키지가 맡는 일은 각 절의 제목 옆
-├── agent/                    파이프라인 `claude -p` 의 작업 폴더(cwd) — prompts/(단계별 프롬프트) · rules/(금지 표현 · 주제 정책)
-├── style_packs/              말투 · 글 구조 팩 (`.claude/rules/style.md`) — samples/ 는 git 제외
-├── templates/                이미지용 HTML 템플릿 (제목 카드)
-├── assets/fonts/             번들 폰트 (OFL)
-├── scripts/                  보조 스크립트 (`check.sh` — 전체 검사, `save-claude-token.sh` — 계정마다 토큰 저장, `save-cloudflare-key.sh` — Cloudflare 계정마다 키 저장)
-├── tests/
-├── docs/                     문서 — 색인은 CLAUDE.md
-├── data/                     (git 제외) blog.db, 백업
-└── runs/                     (git 제외) 실행 기록
-```
-
-저장소 밖:
+## 저장소 밖 폴더
 
 ```
 ~/.blog-auto/
@@ -92,39 +73,3 @@ blog-auto/
 ~/Library/Logs/blog-auto/     launchd 표준출력 · 에러 (run.out.log · run.err.log)
 ~/Library/LaunchAgents/local.blog-auto.run.plist
 ```
-
-## 3. 에이전트 실행과 격리 · 계정 고르기 (`src/blog_auto/agent/`)
-
-호출 · 격리 · 응답 처리 · 격리 검증 · AI 를 쓰는 자리 · 실패 처리는 `.claude/rules/agent.md`, 계정 고르기 · 사용률 재기 · 계정 명령은 `.claude/rules/accounts.md` 에 있다.
-
-## 4. 수집 (`src/blog_auto/collector/`)
-
-수집의 원칙 · 흐름 · 호출 상한 · 외부 API 사실은 `.claude/rules/collector.md`, 시즌 달력은 `.claude/rules/season.md` 에 있다.
-
-## 5. 작성 · 검사
-
-선정은 `.claude/rules/select.md`, 리서치 · 작성 · 검사 회차는 `.claude/rules/writer.md`, 기계 검사는 `.claude/rules/gates.md`, 말투 팩 · 스타일 추출은 `.claude/rules/style.md` 에 있다.
-
-## 6. 이미지 · 조립
-
-이미지는 `.claude/rules/images.md`, 생성 사진은 `.claude/rules/photo.md`, 조립과 글 패키지 모델은 `.claude/rules/package.md` 에 있다.
-
-## 7. 임시저장 · 댓글
-
-브라우저는 `.claude/rules/browser.md`, 동작 계획은 `.claude/rules/publisher.md`, 저장 순서는 `.claude/rules/save.md`, 클릭 가드는 `.claude/rules/guard.md`, 네이버 에디터 사실은 `.claude/rules/naver-editor.md` · `.claude/rules/naver-editor-input.md`, 이웃 글 댓글 · 공감은 `.claude/rules/commenter.md` · `.claude/rules/comment-drafting.md` · `.claude/rules/buddy.md`, 네이버 글 화면 사실은 `.claude/rules/naver-post-page.md` 에 있다.
-
-## 8. 알림 · 실행 · 예약
-
-알림은 `.claude/rules/notify.md`, 실행 · 예약은 `.claude/rules/run.md`, 명령은 `.claude/rules/cli.md` 에 있다.
-
-## 9. 데이터
-
-SQLite 는 `.claude/rules/db.md`, 실행 폴더는 `.claude/rules/runs.md` 에 있다.
-
-### 9.1 설정 (`src/blog_auto/config.py`)
-
-설정 파일 · 읽는 법 · 키 이름은 `.claude/rules/config.md` 에 있다.
-
-## 11. 안전 · 보안
-
-비밀값 가리기 · 개인 값 검사는 `.claude/rules/private-values.md` 에 있다. 기준은 `CLAUDE.md` 의 절대 규칙 표다.

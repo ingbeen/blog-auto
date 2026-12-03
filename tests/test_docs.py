@@ -33,16 +33,17 @@ HEADING = re.compile(r"^#{1,6} (?:\d+(?:\.\d+)*(?:~\d+)?\.? )?(.+?)\s*$", re.M)
 TABLE_FIRST_CELL = re.compile(r"^\| ([^|\n]+?) \|", re.M)
 SETUP_POINTER = re.compile(r"docs/SETUP\.md`? (?:§(\d+)(?: ~ (\d+))?|「([^」]+)」)")
 SETUP_HEADING = re.compile(r"^#{2,3} (?:(\d+)(?:~(\d+))?\. )?(.+)$", re.M)
-DESIGN = REPO_ROOT / "docs" / "DESIGN.md"
-DESIGN_HEADING = re.compile(r"^#{2,3} (\d+(?:\.\d+)?)\.? ", re.M)
-SECTION_IN_DESIGN = re.compile(r"(SETUP(?:\.md)?`?\s*)?§\s*(\d+(?:\.\d+)?)")
 DESIGN_POINTER = re.compile(r"DESIGN(?:\.md)?`?\s*§\s*(\d+(?:\.\d+)?)")
 OLD_NUMBER = re.compile(r"\b(?:D\d{2,3}|P\d{1,2})\b")
 DECISION_DATE = re.compile(r"\d{4}-\d{2}-\d{2} 확정")
 REPO_TEXTS = [
     *DOCS_WITH_LINKS,
     REPO_ROOT / ".gitignore",
+    REPO_ROOT / "pyproject.toml",
     REPO_ROOT / "config" / "config.toml",
+    REPO_ROOT / "tests" / "fixtures" / "config.toml",
+    *sorted((REPO_ROOT / "agent").rglob("*.toml")),
+    *sorted((REPO_ROOT / "style_packs").rglob("*.toml")),
     *MESSAGE_SOURCES,
     *sorted((REPO_ROOT / "agent").rglob("*.md")),
     *sorted((REPO_ROOT / "style_packs").rglob("*.md")),
@@ -152,16 +153,11 @@ def test_no_decision_dates_are_left_in_the_repo() -> None:
     assert found == []
 
 
-def test_design_sections_pointed_to_exist() -> None:
-    design = DESIGN.read_text(encoding="utf-8")
-    sections = set(DESIGN_HEADING.findall(design))
-    pointed = {section for other, section in SECTION_IN_DESIGN.findall(design) if not other} | {
-        section
+def test_design_is_pointed_to_by_title_not_section_number() -> None:
+    found = [
+        (path.relative_to(REPO_ROOT).as_posix(), section)
         for path in REPO_TEXTS
-        if path != DESIGN
         for section in DESIGN_POINTER.findall(path.read_text(encoding="utf-8"))
-    }
+    ]
 
-    assert sections
-    assert pointed
-    assert sorted(pointed - sections) == []
+    assert found == []

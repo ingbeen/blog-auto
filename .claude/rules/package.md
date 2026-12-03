@@ -11,7 +11,7 @@ paths:
 
 다루는 것 — 검사를 통과한 원고를 임시저장의 유일한 입력(글 패키지, `post.json`)으로 조립하는 규칙(강조 · 뺀 블록 · 그림 번호 · 출처 · 사람에게 보이는 위치)과, 응답 · 패키지 모델에서 코드만 봐서는 알 수 없는 계약.
 
-여기 없는 것 — 모델의 칸은 `src/blog_auto/models.py`(`--json-schema` 의 정본), 이미지를 그리는 법은 `.claude/rules/images.md` · `.claude/rules/photo.md`, 임시저장은 `docs/DESIGN.md` 「임시저장 · 댓글」, 기준 값은 `config/config.toml` 의 `[writer]`.
+여기 없는 것 — 모델의 칸은 `src/blog_auto/models.py`(`--json-schema` 의 정본), 이미지를 그리는 법은 `.claude/rules/images.md` · `.claude/rules/photo.md`, 임시저장은 `.claude/rules/save.md` 「저장 순서」, 기준 값은 `config/config.toml` 의 `[writer]`.
 
 ## 조립
 

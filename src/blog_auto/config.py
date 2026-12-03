@@ -620,7 +620,7 @@ def _merge_local(data: dict[str, Any], local: dict[str, Any], local_file: Path) 
             if key in target:
                 raise ConfigError(
                     f"{section}.{key} 가 config.toml 과 {LOCAL_CONFIG_NAME} 에 다 있습니다\n"
-                    f"→ config.toml 에서 지우고 {LOCAL_CONFIG_NAME} 에만 두세요 (docs/DESIGN.md §9.1)"
+                    f"→ config.toml 에서 지우고 {LOCAL_CONFIG_NAME} 에만 두세요 (docs/SETUP.md §5)"
                 )
             target[key] = value
 

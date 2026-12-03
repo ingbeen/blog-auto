@@ -23,7 +23,7 @@
 
 2026-12-03 사용자(1 · 2단계 보고에 「추천대로」):
 
-- **«왜»는 문서에 둔다** — 코드 주석 0 · 설정 주석은 뜻 · 단위만(전역 「주석」 · `CLAUDE.md` 「코드 규칙」)은 그대로
+- **«왜»는 문서에 둔다** — 코드 주석 0 · 설정 주석은 뜻 · 단위만(전역 「주석」 · `.claude/rules/code.md` · `.claude/rules/config.md` 「설정 파일과 읽는 법」)은 그대로
 - **결정 기록 파일을 두지 않는다** — 결정의 «왜»는 그 장치 옆 한 줄. 결정 번호 · 「확정」 날짜 금지 테스트(`tests/test_docs.py`)는 그대로
 - **참조는 `경로 「제목」`** — 절 번호(§)로 가리키지 않는다. 코드의 사용자 문구가 `docs/SETUP.md §N` 을 가리키는 것은 그대로 둔다. 테스트는 제목이 있는지 본다
 - **모듈 지식의 자리는 `.claude/rules/<이름>.md` + `paths`** — 폴더 `CLAUDE.md` 는 쓰지 않는다
@@ -31,7 +31,7 @@
 - **실행 폴더 트리(옮기기 전 DESIGN 의 §9.3, 지금 `.claude/rules/runs.md`)는 남기고**, 트리의 파일 이름이 코드에 있는지 테스트로 묶는다
 - **GLOSSARY 는 `docs/` 에 두고 뜻 · 피할 말만** — 동작 설명은 규칙 파일로 옮기고 가리킨다(경로 규칙 안의 `@import` 는 실리지 않아 — 아래 「실측」 — 색인으로만 가리킨다)
 - **지운다(G)** — 옮기기 전 DESIGN 의 §9.4(지금 `.claude/rules/package.md` 「글 패키지 모델」) 이행 기록 두 건의 숫자 · 원본 백업 경로(«호환을 지우기 전에 옮긴다 — `load_recent` 가 읽지 못한 글을 조용히 건너뛰므로»는 남김), `assets/fonts/README.md` 의 옛 결정 번호
-- **`CLAUDE.md` 「코드 규칙」은 `.claude/rules/code.md`(`src/**` · `tests/**` · `scripts/**`)로 옮긴다**
+- **`CLAUDE.md` 의 코드 규칙 절은 `.claude/rules/code.md`(`src/**` · `tests/**` · `scripts/**`)로 옮긴다**
 - **AI 검증은 `claude -p` 새 세션 4개로 정리 전 · 후를 잰다**(아래 「AI 검증」)
 
 2026-12-03 사용자(5단계 `agent.md` 보고에 「추천대로」):
@@ -44,9 +44,16 @@
 - **파이프라인 격리 실측**(아래 「실측」 첫 두 줄)은 `.claude/rules/agent.md` 「호출」 에도 둔다 — 이 문서를 지워도 남게
 - **「꼴」 · 「머리」 같은 말을 쓰지 않는다** — 전역 실무 용어 대조표대로(데이터 · 주소의 「꼴」은 형식, 「머리」는 헤더). 옮기는 글에 있으면 옮길 때 바꾼다
 
+2026-12-03 사용자(6단계 물음 셋에 「추천대로」, 계획 승인):
+
+- **새 팩 만드는 법(`style_packs/_template/README.md`)은 `style.md` 에 합치지 않는다** — 새 팩을 만들 사람이 그 폴더에서 보고, README 를 열면 `style.md` 가 실리며 `style.md` 가 README 를 가리킨다
+- **에디터 위 막대(「저장」 · 「발행」이 있는 줄)는 「에디터 헤더」** — 「머리줄」을 쓰지 않는다. 전역 실무 용어 대조표의 「헤더」 줄에 화면 뜻을 더했다. 「도구 막대」는 서식 막대와 겹쳐 쓰지 않는다
+- **옛 결정 번호는 `.toml` 주석에서도 지운다** — 파이프라인이 읽는 두 파일(`agent/rules/banned_phrases.toml` · `style_packs/default/formats/variations.toml`)도 주석의 번호만 지웠다. 둘은 `tomllib` 로 읽혀 주석이 AI 에 가지 않고(`src/blog_auto/writer/drafting.py` 의 `pick_variation` · `src/blog_auto/gates/banned.py`), `Read` 도구를 가진 단계도 없다. 결정 번호 · 날짜 검사가 지금 추적 중인 `.toml` 여섯을 모두 본다(목록은 `tests/test_docs.py` 의 `REPO_TEXTS` — 다른 폴더에 `.toml` 을 두면 거기에 더한다)
+- **GLOSSARY 에 남기는 «뜻»의 경계** — 남기는 것: 그 말이 가리키는 것, 그 말을 정하는 설정 키, 화면 · 알림의 이름표와 값을 읽는 법(어림 · 단위), 피할 말. 빼는 것: 순서 · 우선, 멈춤 · 다시 찾기, 어디에 보이는지 · 무엇을 보내는지, 종료 코드, 외부 시스템 사실 — 규칙 파일에 이미 있으면 지우고 줄 끝 괄호로 가리키고, 없으면 옮긴다
+
 ## 지킬 것
 
-- 파이프라인이 읽는 파일(`agent/prompts/` · `agent/rules/` · `style_packs/` 의 `tone.md` · `formats/`)은 고치지 않는다 — 문서가 그 내용을 베꼈는지만 본다
+- 파이프라인이 읽는 파일(`agent/prompts/` · `agent/rules/` · `style_packs/` 의 `tone.md` · `formats/`)은 고치지 않는다 — 문서가 그 내용을 베꼈는지만 본다(주석의 옛 결정 번호만 6단계에 지웠다 — 「정한 것」)
 - **`agent/` 아래에 `CLAUDE.md` · `.claude/` 를 두지 않는다** — 파이프라인 `claude -p` 의 cwd 다. 그 폴더의 `.claude/settings.json` 은 파이프라인이 읽고, `CLAUDE.md` · 규칙 파일은 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` 하나만이 막는다(아래 「실측」)
 - 옮길 때 «왜» · 사용자 결정 · 버린 대안 · `[실측]`(날짜 그대로)을 잃지 않는다. 지우는 것은 코드가 정본인 «무엇»과 G 뿐
 - 절 하나씩 옮긴다 — 옮긴 절은 같은 변경에서 `docs/DESIGN.md` 에서 지우고, 그 절을 가리키던 `§` 참조를 `경로 「제목」` 으로 바꾼다. 끝날 때마다 `scripts/check.sh` 와 「이동표」
@@ -65,7 +72,7 @@
 | 3 | 참조 테스트 넓힘 — `경로 「제목」` 이 있는 제목(또는 표의 용어)을 가리키는지, 검사 범위에 `.claude/rules/` · `handoff/` · 템플릿 · 폰트 README | ✅ 코드 리뷰는 단계 6 끝에 |
 | 4 | 경로 규칙 안 `@import` 시험 | ✅ 실리지 않음 — GLOSSARY 는 색인으로만 |
 | 5 | `docs/DESIGN.md` 절 → `.claude/rules/` — 「배치표」 위에서부터 절 하나씩 | ✅ 배치표의 §3 ~ §11 을 규칙 파일 28개로 — 파일마다는 「이동표」 |
-| 6 | GLOSSARY 를 뜻만으로 · `CLAUDE.md`(코드 규칙 → `code.md`, 색인에 규칙 목록) · `docs/DESIGN.md` 를 개요(범위 · 원칙 · 흐름 · 저장소 밖 폴더)로 · DESIGN 을 가리키는 코드 문구 두 곳(`src/blog_auto/config.py` · `src/blog_auto/private_values.py`) — 바꾸면 DESIGN 에 남겨 둔 `### 9.1` · `## 11.` 제목을 지운다 · 사람에게 물을 것: `style_packs/_template/README.md` 를 `style.md` 에 합칠지(추천 합치지 않음 — 새 팩을 만들 사람이 그 폴더에서 보고, README 를 열면 `style.md` 가 실리며 `style.md` 가 README 를 가리킨다), 「머리줄」(에디터 위 막대 — `CLAUDE.md` 절대 규칙 · GLOSSARY 「발행 창」 · `guard.md` · `naver-editor.md` · 코드 문구 `src/blog_auto/publisher/guard.py`)을 무엇으로 바꿀지(추천 「헤더」 — 전역 실무 용어 대조표), `style_packs/default/formats/variations.toml` 주석 둘째 줄 끝의 옛 결정 번호(「D」 + 두 자리)를 지울지(파이프라인이 읽는 파일이라 고치지 않았고, 결정 번호 검사는 `.toml` 을 보지 않는다) | ⬜ |
+| 6 | GLOSSARY 를 뜻만으로 · `CLAUDE.md`(코드 규칙 → `code.md`, 색인에 규칙 목록) · `docs/DESIGN.md` 를 개요(범위 · 원칙 · 흐름 · 저장소 밖 폴더)로 · DESIGN 을 가리키는 코드 문구 두 곳(`src/blog_auto/config.py` · `src/blog_auto/private_values.py`) — 바꾸면 DESIGN 에 남겨 둔 `### 9.1` · `## 11.` 제목을 지운다 · 사람에게 물을 것: `style_packs/_template/README.md` 를 `style.md` 에 합칠지(추천 합치지 않음 — 새 팩을 만들 사람이 그 폴더에서 보고, README 를 열면 `style.md` 가 실리며 `style.md` 가 README 를 가리킨다), 「머리줄」(에디터 위 막대 — `CLAUDE.md` 절대 규칙 · GLOSSARY 「발행 창」 · `guard.md` · `naver-editor.md` · 코드 문구 `src/blog_auto/publisher/guard.py`)을 무엇으로 바꿀지(추천 「헤더」 — 전역 실무 용어 대조표), `style_packs/default/formats/variations.toml` 주석 둘째 줄 끝의 옛 결정 번호(「D」 + 두 자리)를 지울지(파이프라인이 읽는 파일이라 고치지 않았고, 결정 번호 검사는 `.toml` 을 보지 않는다) | ✅ 2026-12-03 — 「이동표」의 「단계 6」 |
 | 7 | AI 검증 다시 재기 · 기준선과 비교 — 못 찾은 것은 배치 · 색인을 고쳐 다시 잰다 | ⬜ |
 | 8 | 규칙 굳히기 — `CLAUDE.md` 에 문서 규칙(무엇을 어디에 · 상한 · 쓰는 법 · 새 문서는 색인에), 테스트(상한 · 규칙 파일의 시작(frontmatter `paths` · 두 줄) · `paths` 마다 맞는 파일이 하나 이상(git 제외 폴더 — `runs.md` 의 `runs/**` — 는 새 복제본에 파일이 없어 뺀다) · 색인과 `.claude/rules/` 일치 · `agent/` 아래 지침 파일 금지 · `§` 참조 금지 · 실행 폴더 트리) | ⬜ |
 | 9 | 끝 — 이 파일 지움 | ⬜ |
@@ -96,7 +103,7 @@
 | §9.2 (8.9천) | `db.md` — `db/**` | 칸 열거 → `schema.py`(뜻은 남김) |
 | §9.3 (3.4천) | `runs.md` — `runlog.py`, `runs/**` | 트리는 남김 |
 | §11 (4.4천) | `private-values.md` — `private_values.py` · `masking.py` | |
-| `CLAUDE.md` 「코드 규칙」 | `code.md` — `src/**` · `tests/**` · `scripts/**` | |
+| `CLAUDE.md` 의 코드 규칙 절 | `code.md` — `src/**` · `tests/**` · `scripts/**` | |
 | §1 · §2 · 저장소 밖 폴더 | `docs/DESIGN.md` 개요로 남김 | 저장소 트리 |
 
 ## 이동표
@@ -169,10 +176,27 @@
 | 옮기기 전 DESIGN 의 §7.7 → `naver-post-page.md` | 지운 «무엇» 없음. 굵은 글씨 소제목을 제목으로 — 「(답방, …)」 · 「(이웃 찾기, …)」 꼬리는 「쓰는 곳은 …」으로 바꿔 `commenter.md` 「답방」 · 「이웃 찾기」, `buddy.md` 를 좁게 가리킨다. 메시지 대조 · «신청 중»을 가리키던 둘도 `buddy.md` 로. 「글 머리」 넷 → 「글 헤더」, 「꼴」 하나 → 「형식」. `paths` 는 `page.py` · 그 테스트(배치표대로) | 원문 대조: 빠진 것은 절 번호뿐. 참조: `guard.md` 1 |
 | 옮기기 전 DESIGN 의 §8.1 → `notify.md` | 「알림 형식 열거」(배치표) 가운데 순수한 나열 두 줄만 지웠다 — 실행 요약 첫 두 줄 · 꼬리표 목록(꼬리표가 붙는 경우는 `message.py` 가 정본, GLOSSARY 에는 줄이 없다), 「그 밖의 묶음」 목록(뜻은 GLOSSARY 「한도 사용률」 · 「실패 갈래」에 있다). 규칙 · «왜» · 사용자 결정이 붙은 줄(글 묶음 · 사용량 · 댓글 묶음 · 사람이 볼 것 · 보내는 때 표)과 파일 표(실행을 멈추지 않는다 같은 규칙이 있어)는 남겼다. 「메시지 종류」 머리에 «무엇은 `message.py` 가 정본, 여기는 규칙 · 까닭만» 한 줄. 알림 첫 줄을 뜻하는 「머리줄」(코드에 없음)은 「첫 줄」로 — GLOSSARY 「실패 알림」도 | 원문 대조: 빠진 것은 지운 두 줄의 묶음 · 꼬리표 이름과 절 번호뿐, 「왜」 9 · 9. 참조: `CLAUDE.md` 코드 규칙의 「내부 번호로 가리키지 않는다 (§8.1)」은 근거가 블록 번호 줄이라 `package.md` 「조립」으로, GLOSSARY 1 · 규칙 파일 4 |
 | 옮기기 전 DESIGN 의 §8.2 + §8.4 → `run.md`, §8.3 → `cli.md` | 지운 «무엇» 없음. `cli.md` 의 «여기 없는 것» 줄이 `blog usage` · `blog account` 를 `accounts.md` 로 가리킨다(`accounts.md` 차례에 정한 것). §8.4 의 「알림 머리줄」 → 「알림 첫 줄」. DESIGN 의 `## 8.` 에 옮긴 곳을 가리키는 한 줄. `paths` — `run.md` 는 `run.py` · `lock.py` · `schedule.py` · 테스트 셋, `cli.md` 는 `cli.py` · `doctor.py` · 테스트 둘 | 원문 대조: 빠진 것은 절 번호 · 제목 옆 파일 표기뿐, 「왜」 5 · 5 와 3 · 3. 참조: DESIGN 5 · `CLAUDE.md` 1 · 규칙 파일 7 |
-| 옮기기 전 DESIGN 의 §9.1 + §1 「형식은 수집 주제를 포함한다」 → `config.md` | 지운 «무엇» 없음. §1 의 그 줄은 옮긴 곳을 가리키는 한 줄로 남겼다(§1 은 6단계에 개요로 남는다). DESIGN 의 `### 9.1` 제목은 남겼다 — 코드 문구(`src/blog_auto/config.py` 의 「docs/DESIGN.md §9.1」)가 가리켜, 그 문구를 바꾸는 6단계까지. 「꼴」 하나 → 「같은 형식」. `paths` 는 `config.py` · `config/config.toml` · 테스트 설정 · `style_packs/*/formats/**` · `test_config.py` | 원문 대조: 빠진 것 없음, 「왜」 10 · 10. 참조: DESIGN 2 · SETUP 1 · `.gitignore` 주석 1 |
+| 옮기기 전 DESIGN 의 §9.1 + §1 「형식은 수집 주제를 포함한다」 → `config.md` | 지운 «무엇» 없음. §1 의 그 줄은 옮긴 곳을 가리키는 한 줄로 남겼다(§1 은 6단계에 개요로 남는다). DESIGN 의 `### 9.1` 제목은 남겼다 — 코드 문구(`src/blog_auto/config.py` 의 DESIGN 절 번호 9.1)가 가리켜, 그 문구를 바꾸는 6단계까지. 「꼴」 하나 → 「같은 형식」. `paths` 는 `config.py` · `config/config.toml` · 테스트 설정 · `style_packs/*/formats/**` · `test_config.py` | 원문 대조: 빠진 것 없음, 「왜」 10 · 10. 참조: DESIGN 2 · SETUP 1 · `.gitignore` 주석 1 |
 | 옮기기 전 DESIGN 의 §9.2 → `db.md` | 「칸 열거 → `schema.py`(뜻은 남김)」(배치표)대로 테이블 표를 다시 썼다 — 줄마다 칸 이름 나열을 빼고 상태 값 · NULL 의 뜻 · 세는 규칙 · 누르기 직전 커밋 · 외래 키가 없는 까닭은 남겼다. 표 머리에 «칸 목록의 정본은 `schema.py`» 한 줄. `buddy_requests` 줄은 `buddy.md` 를 가리킨다. `keyword_snapshots` 칸의 뜻은 그대로. `paths` 는 `db/**` · `tests/test_db*.py` | 원문 대조: 빠진 것은 지운 칸 이름(`COMMAND` · 사용률 칸 · 「저장」 · 「등록」 누른 시각 등)과 절 번호뿐, 「왜」 2 · 2. 참조: 규칙 파일 11(「SQLite」) |
 | 옮기기 전 DESIGN 의 §9.3 → `runs.md` | 트리는 남겼다(정한 것). 「gzip 머리」 → 「gzip 헤더」. `paths` 는 `runlog.py` · `test_runlog.py` · `runs/**`(git 제외 폴더라 새 복제본에는 맞는 파일이 없다 — 8단계 «`paths` 마다 맞는 파일» 테스트는 git 제외 폴더를 빼고 본다) | 원문 대조: 빠진 것은 절 번호뿐. 참조: 규칙 파일 3(「실행 폴더」), 이 인계 문서 「정한 것」의 트리 줄 |
-| 옮기기 전 DESIGN 의 §11 → `private-values.md` | 지운 «무엇» 없음. DESIGN 의 `## 11.` 제목은 남겼다 — 코드 문구(`src/blog_auto/private_values.py` 의 「docs/DESIGN.md §11」)가 가리켜, 6단계까지. 「토큰 꼴」 → 「토큰 형식」. `paths` 는 `private_values.py` · `masking.py` · 그 테스트 둘 | 원문 대조: 빠진 것 없음, 「왜」 3 · 3. 참조: DESIGN 1 · GLOSSARY 1 · SETUP 2 · 규칙 파일 2(「안전 · 보안」) |
+| 옮기기 전 DESIGN 의 §11 → `private-values.md` | 지운 «무엇» 없음. DESIGN 의 `## 11.` 제목은 남겼다 — 코드 문구(`src/blog_auto/private_values.py` 의 DESIGN 절 번호 11)가 가리켜, 6단계까지. 「토큰 꼴」 → 「토큰 형식」. `paths` 는 `private_values.py` · `masking.py` · 그 테스트 둘 | 원문 대조: 빠진 것 없음, 「왜」 3 · 3. 참조: DESIGN 1 · GLOSSARY 1 · SETUP 2 · 규칙 파일 2(「안전 · 보안」) |
+
+### 단계 6 (2026-12-03)
+
+| 지운 · 바꾼 것 | 대신 말하는 곳 · 까닭 |
+| --- | --- |
+| 옛 결정 번호 셋 — `pyproject.toml`(「D」 + 두 자리) · `agent/rules/banned_phrases.toml`(「D」 + 세 자리) · `style_packs/default/formats/variations.toml`(「D」 + 두 자리) | 번호만 지우고 문장은 그대로. 인계 문서가 적은 것은 하나였고 검사를 넓혀 둘을 더 찾았다. 세 파일 모두 `tomllib` 로 읽은 값이 HEAD 와 같음을 대조했다 |
+| 테스트(`tests/test_docs.py`) | `REPO_TEXTS` 에 추적 중인 `.toml` 다섯(`pyproject.toml` · 테스트 설정 · `agent/**` · `style_packs/**`) — 넓힌 검사가 번호 셋으로 실패하는 것을 보고 지웠다. `test_design_sections_pointed_to_exist` → `test_design_is_pointed_to_by_title_not_section_number`(DESIGN 에 절 번호가 없어져, `docs/DESIGN.md` 처럼 DESIGN 바로 뒤에 `§` 가 붙은 참조가 0 인지 본다 — 「DESIGN 의 §3」 같은 다른 모양과 규칙 파일의 `§` 는 8단계의 «§ 참조 금지»가 맡는다) — 바꾼 검사가 아래 여섯 곳으로 실패하는 것을 보고 고쳤다. 쓰지 않게 된 `DESIGN` · `DESIGN_HEADING` · `SECTION_IN_DESIGN` 을 지웠다 |
+| DESIGN 을 `§` 로 가리키던 여섯 곳 | 코드 문구 `src/blog_auto/config.py` → `docs/SETUP.md` 5절(같은 규칙을 적은 사람 문서 — 바로 아래 형제 문구와 같은 자리, 코드 리뷰 뒤 고침), `src/blog_auto/private_values.py` → `.claude/rules/private-values.md` 「안전 · 보안」(바꾸어 DESIGN 의 `### 9.1` · `## 11.` 을 지웠다), `docs/COMMANDS.md` 의 «동작은 §8» → `.claude/rules/cli.md` 「명령」 · `.claude/rules/run.md` 「실행 · 예약」(§8 은 이미 안내 줄뿐이었다) · «§1» → `docs/DESIGN.md` 「범위 · 원칙」, 이 문서 이동표의 지난 기록 둘(절 번호를 풀어 씀) |
+| DESIGN 을 개요로 — 절 번호, 저장소 트리, §3 ~ §11 의 «옮긴 곳» 안내 줄 | 남긴 것: 「범위 · 원칙」 · 「전체 흐름」(수동 경로 포함) · 「저장소 밖 폴더」, 머리말은 «무엇만 두고 모듈 지식은 규칙 파일». 안내 줄 → `CLAUDE.md` 「문서 색인」의 규칙 파일 표. 저장소 트리의 «무엇» → 저장소 자체와 그 폴더의 규칙 파일(`config.md` · `agent.md` · `style.md` · `db.md` · `runs.md`) — 트리의 「패키지가 맡는 일은 각 절의 제목 옆」은 5단계 뒤 이미 낡았었다. 9,802 → 7,559자 |
+| DESIGN 을 가리키던 낡은 곳 | `package.md` 의 「임시저장 · 댓글」(없어진 절) → `.claude/rules/save.md` 「저장 순서」, `docs/BACKLOG.md` 머리말의 «「왜」는 장치 옆(DESIGN)» → 그 모듈의 규칙 파일, `CLAUDE.md` 「단계를 마칠 때」 → 규칙 파일(범위 · 원칙이면 DESIGN), 색인의 DESIGN 줄 |
+| `CLAUDE.md` 의 코드 규칙 절 → `.claude/rules/code.md` | 11줄 중 9줄은 그대로 옮겼다. 「새 의존성은 이유를 커밋 메시지에」 → `CLAUDE.md` 「스택」(`pyproject.toml` 은 `code.md` 의 `paths` 밖), 「설정 파일 주석은 뜻 · 단위만」 → `.claude/rules/config.md` 「설정 파일과 읽는 법」(`config.toml` 을 열 때 실림). 「외부 시스템 사실 · 「왜」는 DESIGN 에」 → 「그 모듈의 규칙 파일에」(5단계 뒤 사실과 달랐다). 이 문서의 「코드 규칙」 제목 참조 셋은 옮긴 곳으로 |
+| `CLAUDE.md` 색인 | 규칙 파일 표(영역 9 · 파일 29, 파일마다 다루는 것 한마디)와 «언제 여는가» 한 문장 — 옮기기 전 DESIGN 줄의 «언제 연다»를 옮겼다. `CLAUDE.md` 6,068 → 5,992자(상한 6,000) — 8단계에 문서 규칙을 더하면 넘으므로 그때 나눈다 |
+| GLOSSARY 의 동작 설명(37곳) — 규칙 파일에 이미 있어 지운 것 | 실패 알림에 무엇을 보내는지 → `notify.md` 「알림」 · 대표 이미지 색 돌려 쓰기 → `images.md` 「제목 카드」 · 카드 숫자 → 「요약 · 일정 카드」 · 생성 사진 확인 · 뺌 · AI 표시 → `photo.md` 「확인」 · `images.md` · 형식이 들어오는 길 → `config.md` 「형식」 · 카테고리 번호 → `save.md` 「저장 순서」 · 뜨는 후보 · 급한 시즌 글감을 먼저 → `select.md` 「선정」 · 시즌 갱신 때 · 손 표 → `season.md` 「갱신과 저장」 · 상태가 선정에 가는 것 · 작성됨 → 「후보 표」 · 특일 연휴 · 연례 행사 다시 찾기 → 「출처」 · 제목 유사율 → `gates.md` · 반드시 고칠 것 · 검토 항목 · 재작성 → `writer.md` 「검증과 검사 회차」 · 「AI 마무리」 · 강조 → `package.md` 「조립」 · 발행 창 열기만 → `guard.md` · 가독성 → `writer.md` 「가독성」 · 개인 값 검사 → `private-values.md` · 보관본 「취소」 → `naver-editor.md` 「진입」 · `save.md` · 계정 우선순위 → `accounts.md` · Cloudflare 키 · 이름순 → `photo.md` 「Cloudflare 계정 고르기」 · DESIGN 「저장소 밖 폴더」 · 답방 대상 · 순서 → `commenter.md` 「답방」 · 이웃 찾기 다시 찾지 않음 → 「이웃 찾기」 · 서로이웃 메시지 → `comment-drafting.md` 「댓글 글」 · 공감 표시 → 「중복을 막는 세 겹」 · 댓글 결과의 멈춤 횟수 → 「멈춤」(횟수는 상수가 정본) · 서로이웃 상한 · 이 실행의 수 → 「상한」 · 댓글 안 함의 종료 코드 → `run.md` · `notify.md`. 줄마다 끝 괄호가 가리킨다 |
+| GLOSSARY — 규칙 파일에 없어 옮긴 것 | AI 마무리 화면 표시 · 등록됨 화면 표시 → `cli.md`(둘 다 `cli.py` 가 그린다). AI 마무리 줄의 「`blog write` 화면에만」은 코드(`_print_write` 를 `write` · `rewrite` · `run` · `post` 가 부름)와 달라 옮기며 고쳤다 |
+| GLOSSARY — 고치고 남긴 것 | 보관본 팝업의 인용 「작성 중인 글이 있습니다」 → 「… 작성중이던 내용이 있습니다」(`naver-editor.md` 「진입」의 실측 문구). 화면 · 알림의 값과 이름표를 읽는 줄(한도 사용률 · 글 사용량 · 여유 기준 · 쉬는 계정 · 건너뜀 사유 · 신청 결과)은 뜻이라 그대로. 머리말에 «뜻 · 피할 말만» 한 문장. 10,543 → 9,618자 |
+| 「머리줄」(에디터 위 막대) 6곳 → 「에디터 헤더」 | `CLAUDE.md` 절대 규칙 · GLOSSARY 「발행 창」 · `guard.md` · `naver-editor.md` 2 · 코드 문구 `src/blog_auto/publisher/guard.py`(이 문구를 단언하는 테스트 없음). 전역 대조표 「헤더」 줄에 화면 뜻 · 피할 말 「머리줄」 |
+| 코드 리뷰(`/code-review xhigh` 1회차 — 발견 9 · 버그 0, 전역 대조표는 서브에이전트 리뷰 — 발견 2 · 버그 0) 뒤 사용자가 고른 7건 | 같은 모양을 찾아 함께 고쳤다 — 같은 파일 안의 «아래 「제목」»이 옮겨 간 절을 가리킴 1곳(`commenter.md` 의 「댓글 글」 → `comment-drafting.md`), GLOSSARY 에서 지운 알림 문구가 어느 문서에도 없게 됨 2곳(「생성 사진 1장 뺌(위치) — 까닭」 · 「오늘 신청 상한 N건에 닿아 멈춤」을 이름표 읽는 법으로 되살림), 사람이 보는 오류 문구가 사람 문서 대신 규칙 파일을 가리킴 1곳(`config.py` → SETUP 5절 — `private_values.py` 는 사람 문서에 그 검사 설명이 없어 그대로), 이 문서가 검사 범위를 넓게 말함 2곳(`.toml` 여섯 · DESIGN 바로 뒤 `§` 만), GLOSSARY 줄 끝 괄호가 이동표에 적은 자리를 가리키지 않음 5곳(뜨는 후보 → `select.md` · 생성 사진의 AI 표시 → `images.md` · 보관본 → `naver-editor.md` 「진입」 · Cloudflare 키 자리 → DESIGN · 댓글 안 함 → `notify.md`), 전역 대조표 「헤더」 줄의 «메뉴 막대»와 `<header>` 근거 문구. 버린 4건: 새 파일 `code.md` 를 커밋에 넣는 일(사람이 커밋할 때), 색인 이름 검사 · `§` 검사 넓히기 · SETUP 절 번호 8곳(8단계) |
 
 ## 실측
 

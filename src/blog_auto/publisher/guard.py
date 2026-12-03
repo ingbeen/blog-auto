@@ -90,7 +90,7 @@ def safe_open_publish_layer(
     buttons.click()
     if not _publish_layer_settled(page, buttons, timeout_seconds):
         raise PublishGuardError(
-            "머리줄 「발행」을 눌렀지만 발행 창이 예상한 모양(태그 칸 · 「발행」 2개)으로 열리지 않았습니다"
+            "에디터 헤더의 「발행」을 눌렀지만 발행 창이 예상한 모양(태그 칸 · 「발행」 2개)으로 열리지 않았습니다"
             " — 무엇이 열렸는지 몰라 멈춥니다"
         )
 

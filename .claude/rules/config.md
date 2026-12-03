@@ -16,6 +16,7 @@ paths:
 ## 설정 파일과 읽는 법
 
 - `config/config.toml` (git 으로 추적 — 비밀값(`.env` · 키 파일)과 블로그 · 계정의 값(`config/local.toml`)을 빼 공개 저장소에 두고, 설정 변경을 이력에 남긴다) — 그 밖의 값. 테스트는 `tests/fixtures/config.toml` 을 고쳐 쓴다 — 크롬 프로필은 늘 임시 폴더 (`tests/conftest.py`)
+  - 설정 파일(`config/config.toml`) 주석은 뜻 · 단위만 둔다
 - `config/local.toml` (git 제외) — `[blog] blog_id` · `name`(블로그명) · `[agent] accounts` 만(`LOCAL_KEYS`). 읽을 때 `config.toml` 옆의 이 파일을 그 표에 합친다 — 다른 키와 두 파일에 다 있는 키는 거부하고, 이 파일이 없으면 그 키들이 «값이 없습니다»로 시작을 거부한다. 왜: 공개 저장소에 계정 · 블로그와 이어지는 값을 올리지 않으면서, `.env` 와 달리 Claude 가 읽고 고칠 수 있어 계정 순서를 말로 부탁하는 설정 변경(`docs/COMMANDS.md`)이 그대로 된다. 거부는 아래 환경변수와 같은 까닭 — 파일에 보이는 값이 실행되는 값이 되게. 대가: 계정 순서를 바꾼 이력은 git 에 남지 않는다
 - `.env` (git 제외) — API 키, 텔레그램 토큰
 - Claude 토큰은 `.env` 가 아니라 **키 파일**에서 읽는다 (경로만 설정에). 계정 우선순위(`[agent] accounts`)가 있으면 계정마다 `<키 폴더>/claude/<이름>` 을 읽는다 (`.claude/rules/accounts.md` 「계정 고르기」)

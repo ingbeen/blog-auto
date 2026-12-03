@@ -24,4 +24,6 @@ paths:
 - `blog usage` · `blog account use` · `blog account list` — `.claude/rules/accounts.md` 「사용률 재기」 · 「토큰 파일과 계정 전환」
 - `blog doctor` — 점검 항목은 `src/blog_auto/doctor.py` 의 `run_checks`. 실제 호출은 Claude 인증 · 격리(`.claude/rules/agent.md` 「격리 검증」 — 짧은 실제 호출 1번)뿐이고, Claude 키 파일은 내용을 읽지 않는다. 하나라도 정상이 아니면 종료 코드 1. `doctor.py` 는 결과만 만들고 표는 `cli.py` 가 그린다
 - `blog schedule status` — 상태에 문제가 있으면 종료 코드 1
+- AI 마무리 — 글 결과 화면(`blog write` · `rewrite` · `run` · `post`)에만 「AI 마무리 — 고친 지적 N건 · 그대로 둔 검토 M건」, 판정 전문은 `gate.json` 의 `finalize` — 알림에는 넣지 않는다
+- 등록됨 · 등록 확인 못 함 — 화면(`blog comment` · `blog run`)에는 둘 다 댓글 전문을 함께 보이고, 알림 「댓글」 묶음에는 수만 싣는다
 - 화면 문구는 rich `Text` 로 넘긴다 — 문자열을 그대로 넘기면 `[browser]` 같은 대괄호가 rich 마크업으로 읽혀 사라진다

@@ -249,7 +249,7 @@ def main() -> int:
     if hits:
         print(
             f"개인 값 {len(values)}개 중 git 에 올라갈 파일에 든 것이 있습니다{note}"
-            " → 위 파일에서 그 값을 지어낸 값으로 바꾸세요 (docs/DESIGN.md §11)"
+            " → 위 파일에서 그 값을 지어낸 값으로 바꾸세요 (.claude/rules/private-values.md 「안전 · 보안」)"
         )
         return 1
     staged = sum(1 for path, _ in files if path.endswith(STAGED_SUFFIX))
