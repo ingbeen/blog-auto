@@ -207,6 +207,31 @@ def test_every_format_needs_a_category_number(write_config: WriteConfig, tmp_pat
         load_settings(config_file, tmp_path / ".env")
 
 
+def test_every_format_needs_a_theme_list(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({"finance = []\n": ""})
+
+    with pytest.raises(ConfigError, match=r"blog\.themes: .*finance"):
+        load_settings(config_file, tmp_path / ".env")
+
+
+@pytest.mark.parametrize(
+    ("festival", "message"),
+    [
+        ('["국내여행", "공연 · 전시"]', r"blog\.themes: .*아닌 이름.*「공연 · 전시」"),
+        ('["국내여행", "축제"]', r"blog\.themes: .*아닌 이름.*「축제」"),
+        ('["국내여행", "국내여행"]', r"blog\.themes: .*두 번.*「국내여행」"),
+    ],
+    ids=["spaced_middle_dot", "not_a_naver_theme", "duplicate"],
+)
+def test_themes_must_be_distinct_naver_theme_labels(
+    write_config: WriteConfig, tmp_path: Path, festival: str, message: str
+) -> None:
+    config_file = write_config({'festival = ["국내여행", "공연·전시", "음악"]': f"festival = {festival}"})
+
+    with pytest.raises(ConfigError, match=message):
+        load_settings(config_file, tmp_path / ".env")
+
+
 @pytest.mark.parametrize(
     ("old", "new", "location"),
     [

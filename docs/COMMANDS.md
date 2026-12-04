@@ -23,6 +23,7 @@ uv run blog comment           # 댓글만 — 답방 → 이웃 찾기(주제별
 | --- | --- | --- |
 | 예약 시각 | `[run] schedule_time` | `uv run blog schedule install` 로 다시 등록한다(plist 를 보이고 y 를 받는다). 안 하면 `blog schedule status` 가 「설정과 다릅니다」 |
 | 하루 편수 | `[run] daily_posts` | 다음 예약 실행부터. 0 이면 예약 실행이 시작하지 않고 그 까닭을 알린다 |
+| 시즌 · 일정 글의 글 주제 후보 | `[blog.themes]` — 형식마다 목록, 첫째가 기본 · 비우면 카테고리의 주제분류 그대로. 이름은 발행 창 「주제 설정」의 글자 그대로(가운데점 붙여 씀 — 틀리면 시작을 거부한다) | 다음 실행부터 (이미 만든 글 패키지는 그 글의 글 주제로 저장) |
 | 한 실행의 시즌 글 상한 · 급함 기준 | `[writer] season_posts_max`(0 이면 시즌 글을 고르지 않음) · `[season] urgent_days` | 다음 실행부터 (`blog write --pick` 포함) |
 | 계정 우선순위 | `local.toml` 의 `[agent] accounts` 순서 | 다음 실행부터 — 앞 계정부터 여유 기준 안인지 본다 |
 | 계정 쉬게 하기 · 다시 쓰기 | `local.toml` 의 `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |

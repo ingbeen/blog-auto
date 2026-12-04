@@ -8,6 +8,7 @@
   recent_posts_json  최근 내 글 — [{title, keyword, format, search_intent, created_at}]
   topic_policy       agent/rules/topic_policy.md 내용
   formats            형식 목록과 한 줄 설명
+  themes             형식마다 고를 수 있는 글 주제 — 목록이 있는 형식이 없으면 빈 글자
   format_rule        형식이 정해져 있으면 그 지시 한 줄, 아니면 빈 글자
   reasons            고르지 않은 사유 코드와 뜻 (마크다운 표)
 출력: SelectResult
@@ -38,7 +39,12 @@
 
 ## 출력
 
-- `selected`: 고른 후보마다 `{id, format, search_intent, reason, keyword}` — `id` 는 후보의 `id` 그대로. 최대 {{ count }}개 (고를 수 있는 것이 모자라면 그만큼만)
+- `selected`: 고른 후보마다 `{id, format, search_intent, reason, keyword, theme}` — `id` 는 후보의 `id` 그대로. 최대 {{ count }}개 (고를 수 있는 것이 모자라면 그만큼만)
+{%- if themes %}
+- `theme`: 그 글의 `format` 이 아래 「글 주제」에 있으면 무엇을 다루는 글인지(영화 · 드라마 · 축제 · 전시 · 제철 음식 · 나들이 …)에 맞는 것 하나를 목록의 글자 그대로 적는다. 목록에 없는 형식이면 null
+{%- else %}
+- `theme`: 언제나 null
+{%- endif %}
 - `rejected`: 검토했지만 아래 사유로 고르지 않은 후보만 `{id, reason, note}` — `reason` 은 아래 코드 중 하나, `note` 는 30자 이내 한국어. 뜨는 후보가 아니거나 늘어난 검색수가 작아서 안 고른 후보는 넣지 않는다
 - 한 `id` 를 `selected` 와 `rejected` 에 같이 넣지 않는다. 입력에 없는 `id` 를 만들지 않는다
 
@@ -53,6 +59,14 @@
 ## 형식
 
 {{ formats }}
+{%- if themes %}
+
+## 글 주제
+
+네이버 블로그가 글을 나누는 분류(블로그 홈의 주제별 보기)다. 형식마다 고를 수 있는 것:
+
+{{ themes }}
+{%- endif %}
 
 ## 후보
 

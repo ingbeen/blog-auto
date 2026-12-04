@@ -38,6 +38,7 @@ class RewriteSource:
     keyword: str
     format: Topic
     search_intent: str
+    theme: str | None
     research: Research
     draft: PostDraft | None
     recent_key: str | None
@@ -47,17 +48,17 @@ def load_rewrite_source(post_dir: Path, runs_dir: Path) -> RewriteSource:
     research = _read(post_dir / "research.json", Research)
     if (post_dir / "post.json").exists():
         package = _read(post_dir / "post.json", PostPackage)
-        keyword, fmt, search_intent = package.keyword, package.format, package.search_intent
+        keyword, fmt, search_intent, theme = package.keyword, package.format, package.search_intent, package.theme
         draft: PostDraft | None = PostDraft.model_validate(package.model_dump(mode="json"))
     else:
         pick = _selected_pick(post_dir)
-        keyword, fmt, search_intent = pick.candidate.keyword, pick.format, pick.search_intent
+        keyword, fmt, search_intent, theme = pick.candidate.keyword, pick.format, pick.search_intent, pick.theme
         draft = _last_draft(post_dir)
     try:
         recent_key: str | None = post_dir.resolve().relative_to(runs_dir.resolve()).as_posix()
     except ValueError:
         recent_key = None
-    return RewriteSource(post_dir.resolve(), keyword, fmt, search_intent, research, draft, recent_key)
+    return RewriteSource(post_dir.resolve(), keyword, fmt, search_intent, theme, research, draft, recent_key)
 
 
 def _selected_pick(post_dir: Path) -> Pick:
@@ -116,6 +117,11 @@ def _read[T: BaseModel](path: Path, model: type[T]) -> T:
         raise RewriteSourceError(f"{path} 를 읽지 못했습니다\n→ {exc}") from exc
 
 
+def _with_saved_theme(settings: Settings, source: RewriteSource) -> Settings:
+    themes = {**settings.blog.themes, source.format: () if source.theme is None else (source.theme,)}
+    return settings.model_copy(update={"blog": settings.blog.model_copy(update={"themes": themes})})
+
+
 class ReplayCaller:
     def __init__(self, real: StepCaller, source: RewriteSource, *, keep_draft: bool = False) -> None:
         self._real = real
@@ -124,6 +130,7 @@ class ReplayCaller:
             format=source.format,
             search_intent=source.search_intent,
             reason="저장된 리서치로 다시 쓰기",
+            theme=source.theme,
         )
         self._stored: dict[str, BaseModel] = {
             STEP_SELECT: SelectResult(selected=[topic], rejected=[]),
@@ -181,7 +188,7 @@ def run_rewrite(
         return ReplayCaller(real(connection, run_id, run_log), source, keep_draft=keep_draft)
 
     return run_write(
-        settings,
+        _with_saved_theme(settings, source),
         WriteRequest(keyword=source.keyword, pick=1, fmt=source.format, tone=tone, save=save),
         trigger_type="MANUAL",
         caller_factory=replay,

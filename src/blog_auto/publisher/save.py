@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.browser import chrome
 from blog_auto.clock import iso, now_kst
-from blog_auto.config import BrowserConfig, Settings
+from blog_auto.config import NAVER_THEMES, BrowserConfig, Settings
 from blog_auto.db.posts import STATUS_SAVED, find_post_by_dir, mark_post_save_failed, mark_post_saved
 from blog_auto.db.saves import (
     RESULT_DECLINED,
@@ -159,6 +159,7 @@ def load_target(post_dir: Path, *, runs_dir: Path, connection: sqlite3.Connectio
         raise TargetError(f"post.json 이 글 패키지 모양이 아닙니다: {post_file}\n→ {exc}") from exc
     problems = check_editor_shape(package.blocks)
     problems += check_tags(package.tags)
+    problems += _theme_problems(package.theme)
     problems += _missing_images(package, post_dir)
     if problems:
         listed = "\n".join(f"- {problem}" for problem in problems)
@@ -178,6 +179,15 @@ def load_target(post_dir: Path, *, runs_dir: Path, connection: sqlite3.Connectio
         stored_dir=stored,
         already_saved=row is not None and row.status == STATUS_SAVED,
     )
+
+
+def _theme_problems(theme: str | None) -> list[str]:
+    if theme is None or theme in NAVER_THEMES:
+        return []
+    return [
+        f"글 주제 「{theme}」는 네이버 글 주제가 아닙니다 → 발행 창 「주제 설정」의 글자 그대로"
+        "(가운데점은 붙여 씀) 적거나 null 로 두세요"
+    ]
 
 
 def _missing_images(package: PostPackage, post_dir: Path) -> list[str]:
@@ -447,7 +457,7 @@ class ChromeDriver:
                 raise SaveStop(
                     FailureKind.OTHER, "저장 전 대조가 다릅니다 — " + " / ".join(differences), input_started=True
                 )
-            layer = editor.fill_publish_layer(category, package.tags)
+            layer = editor.fill_publish_layer(category, package.tags, package.theme)
             write_json(
                 shots_dir / "compare.json",
                 {
@@ -455,7 +465,7 @@ class ChromeDriver:
                     "notes": notes,
                     "fonts": fonts,
                     "category": layer.category,
-                    "topic": layer.topic,
+                    "theme": layer.theme,
                     "tags": list(layer.tags),
                 },
             )

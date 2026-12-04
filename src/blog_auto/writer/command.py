@@ -351,6 +351,7 @@ def _select(
             recent=recent,
             topic_policy=policy,
             formats=settings.formats,
+            themes=settings.blog.themes,
             fixed_format=request.fmt,
             choosable=choosable,
             season_max=season_max,
@@ -368,7 +369,13 @@ def _select(
         log=run_log,
     )
     picks, problems = accept_selection(
-        result, candidates, count=count, fixed_format=request.fmt, choosable=choosable, season_max=season_max
+        result,
+        candidates,
+        count=count,
+        fixed_format=request.fmt,
+        choosable=choosable,
+        season_max=season_max,
+        themes=settings.blog.themes,
     )
     outcome.select_problems = problems
     write_json(

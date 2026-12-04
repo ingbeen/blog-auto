@@ -26,6 +26,7 @@ SELECT_REJECT_REASONS: Mapping[str, str] = {
 TOPICS: tuple[Topic, ...] = get_args(Topic)
 SEASON_KEYWORD = re.compile(r"[0-9A-Za-z가-힣]+(?: [0-9A-Za-z가-힣]+)*")
 SEASON_KEYWORD_CHARS_MAX = 30
+THEME_DOT = re.compile(r"\s*·\s*")
 _NOT_KEYWORD_CHARS = re.compile(r"[^0-9A-Za-z가-힣]+")
 
 
@@ -62,6 +63,7 @@ class Pick:
     format: Topic
     search_intent: str
     reason: str
+    theme: str | None = None
 
 
 def candidate_pool(
@@ -100,6 +102,7 @@ def select_variables(
     recent: Sequence[RecentPost],
     topic_policy: str,
     formats: Mapping[Topic, FormatConfig],
+    themes: Mapping[Topic, Sequence[str]],
     fixed_format: Topic | None,
     choosable: Sequence[Topic],
     season_max: int,
@@ -128,6 +131,9 @@ def select_variables(
         ),
         "topic_policy": topic_policy,
         "formats": "\n".join(f"- {topic}: {formats[topic].description}" for topic in listed),
+        "themes": "\n".join(
+            f"- {topic}: {json.dumps(list(themes[topic]), ensure_ascii=False)}" for topic in listed if themes[topic]
+        ),
         "format_rule": ""
         if fixed_format is None
         else f"형식은 `{fixed_format}` 로 정해져 있다 — 모든 선택에 이 형식을 쓴다",
@@ -149,6 +155,7 @@ def accept_selection(
     fixed_format: Topic | None,
     choosable: Collection[Topic],
     season_max: int,
+    themes: Mapping[Topic, Sequence[str]],
 ) -> tuple[list[Pick], list[str]]:
     by_id = {candidate.id: candidate for candidate in candidates}
     problems: list[str] = []
@@ -203,8 +210,21 @@ def accept_selection(
                 )
             problems.append(f"고를 수 없는 형식: {candidate.keyword} {fmt} → {candidate.topic}")
             fmt = candidate.topic
-        picks.append(Pick(candidate, fmt, entry.search_intent.strip(), entry.reason))
+        theme, problem = _theme(entry.theme, fmt, candidate.keyword, themes[fmt])
+        if problem is not None:
+            problems.append(problem)
+        picks.append(Pick(candidate, fmt, entry.search_intent.strip(), entry.reason, theme))
     return picks, problems
+
+
+def _theme(given: str | None, fmt: Topic, keyword: str, allowed: Sequence[str]) -> tuple[str | None, str | None]:
+    chosen = None if given is None else THEME_DOT.sub("·", given.strip())
+    shown = "(없음)" if chosen is None else f"「{chosen}」"
+    if not allowed:
+        return None, None if chosen is None else f"글 주제를 고르지 않는 형식이라 버림: {keyword} {fmt} {shown}"
+    if chosen in allowed:
+        return chosen, None
+    return allowed[0], f"글 주제가 {fmt} 목록 밖이라 첫째로: {keyword} {shown} → 「{allowed[0]}」"
 
 
 def _similar(left: str, right: str) -> bool:

@@ -304,7 +304,10 @@ PASS = FactCheck(findings=[], number_reviews=[], verdict="pass")
 def _select(*ids: str) -> SelectResult:
     return SelectResult.model_validate(
         {
-            "selected": [{"id": i, "format": "policy", "search_intent": f"{i} 신청 방법", "reason": "r"} for i in ids],
+            "selected": [
+                {"id": i, "format": "policy", "search_intent": f"{i} 신청 방법", "reason": "r", "theme": None}
+                for i in ids
+            ],
             "rejected": [],
         }
     )

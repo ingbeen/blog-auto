@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
 
 from blog_auto.config import PublisherConfig, load_settings
-from blog_auto.publisher.editor import Editor, EditorError
+from blog_auto.publisher.editor import Editor, EditorError, publish_layer_closed
 from blog_auto.publisher.guard import (
     PublishGuardError,
     like_state,
@@ -13,9 +13,11 @@ from blog_auto.publisher.guard import (
     safe_choose_mutual,
     safe_click,
     safe_click_text,
+    safe_confirm_theme,
     safe_open_buddy_popup,
     safe_open_comment_box,
     safe_open_publish_layer,
+    safe_open_theme_list,
     safe_press_like,
     safe_select_image,
     safe_select_quote,
@@ -448,13 +450,17 @@ ESCAPE_CLOSES = (
 
 
 def _tag_layer(
-    *, category: str = "정책 · 지원금 · 세금", drop: str = "", closes: bool = True, topic: str | None = "비즈니스·경제"
+    *, category: str = "정책 · 지원금 · 세금", drop: str = "", closes: bool = True, theme: str | None = "비즈니스·경제"
 ) -> str:
-    tag = f'<input id="tag-input" role="combobox" data-drop="{drop}" onkeydown="{TAG_ENTER}"><div id="chips"></div>'
-    if topic is not None:
+    tag = (
+        f'<input id="tag-input" role="combobox" data-drop="{drop}" onkeydown="{TAG_ENTER}"><div id="chips"></div>'
+        '<input type="checkbox" id="publish-option-comment" checked>'
+    )
+    if theme is not None:
         tag = (
-            '<a aria-label="주제 목록 버튼" aria-haspopup="true" onclick="window.clicked.push(\'topic\')">'
-            f"<span>{topic}</span> &gt;</a>{tag}"
+            '<a aria-label="주제 목록 버튼" aria-haspopup="true"'
+            " onclick=\"window.clicked.push('theme'); if (window.openThemes) openThemes();\">"
+            f"<span>{theme}</span> &gt;</a>{tag}"
         )
     layer = _publish_header(tag_input=tag).replace("정책 · 지원금 · 세금", category)
     return layer + (ESCAPE_CLOSES if closes else "")
@@ -467,28 +473,28 @@ def _editor(page: Page, rules: PublisherConfig) -> Editor:
 def test_tags_are_typed_into_the_publish_layer_and_it_closes(page: Page, rules: PublisherConfig) -> None:
     _show(page, _tag_layer())
 
-    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금", "자녀장려금"])
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금", "자녀장려금"], None)
 
     assert _clicked(page) == ["open"]
     assert result.tags == ("근로장려금", "자녀장려금")
     assert not page.locator("#tag-input").is_visible()
 
 
-def test_publish_layer_topic_is_read_without_clicking_it(page: Page, rules: PublisherConfig) -> None:
-    _show(page, _tag_layer(topic="국내여행"))
+def test_publish_layer_theme_is_read_without_clicking_it(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _tag_layer(theme="국내여행"))
 
-    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"])
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"], None)
 
-    assert result.topic == "국내여행 >"
+    assert result.theme == "국내여행"
     assert _clicked(page) == ["open"]
 
 
-def test_publish_layer_without_a_topic_box_still_takes_the_tags(page: Page, rules: PublisherConfig) -> None:
-    _show(page, _tag_layer(topic=None))
+def test_publish_layer_without_a_theme_box_still_takes_the_tags(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _tag_layer(theme=None))
 
-    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"])
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"], None)
 
-    assert (result.topic, result.tags) == (None, ("근로장려금",))
+    assert (result.theme, result.tags) == (None, ("근로장려금",))
 
 
 @pytest.mark.parametrize(
@@ -504,9 +510,145 @@ def test_publish_layer_mismatch_stops(page: Page, rules: PublisherConfig, layer:
     _show(page, layer)
 
     with pytest.raises(EditorError, match=message):
-        _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금", "자녀장려금"])
+        _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금", "자녀장려금"], None)
 
     assert "confirm" not in _clicked(page)
+
+
+THEME_SCRIPT = """<script>
+function openThemes() {
+  document.querySelector('#layer .content').style.display = 'none';
+  document.getElementById('themes').style.display = 'block';
+}
+function applyTheme() {
+  const themes = document.getElementById('themes');
+  const picked = themes.querySelector('input[type=radio]:checked');
+  document.querySelector('[aria-label="주제 목록 버튼"] span').textContent = picked.labels[0].textContent;
+  themes.style.display = 'none';
+  document.querySelector('#layer .content').style.display = 'block';
+  if (themes.dataset.breaks) document.getElementById('publish-option-comment').checked = false;
+}
+</script>"""
+
+
+def _theme_choice(label: str, number: int, *, checked: bool) -> str:
+    return (
+        f'<span><input type="radio" id="{label}_{number}" name="publishPublic"{" checked" if checked else ""}>'
+        f'<label for="{label}_{number}" role="button" onclick="window.clicked.push(this.textContent)">{label}</label>'
+        "</span>"
+    )
+
+
+def _theme_layer(
+    *, current: str = "국내여행", always: bool = False, breaks: bool = False, stray_confirm: bool = False
+) -> str:
+    choices = "".join(
+        _theme_choice(label, number, checked=label == current)
+        for number, label in enumerate(["영화", "드라마", "국내여행"], start=6)
+    )
+    popup = (
+        f'<div id="themes" style="display:none"{" data-breaks=1" if breaks else ""}>'
+        f"<strong>주제 설정</strong>{choices}"
+        f'<span><input type="checkbox" id="autoByCategoryYn"{" checked" if always else ""}>'
+        '<label for="autoByCategoryYn">이 카테고리의 글은 항상 이 주제로 분류</label></span>'
+        f"{_button('theme-cancel', '취소')}"
+        '<button data-id="theme-ok" onclick="window.clicked.push(this.dataset.id); applyTheme()"><span>확인</span>'
+        "</button></div>"
+    )
+    stray = _button("other-ok", "확인") if stray_confirm else ""
+    return _tag_layer(theme=current) + popup + stray + THEME_SCRIPT
+
+
+def test_a_different_theme_is_picked_and_confirmed_before_the_tags(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _theme_layer(current="국내여행"))
+
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"], "영화")
+
+    assert _clicked(page) == ["open", "theme", "영화", "theme-ok"]
+    assert (result.theme, result.tags) == ("영화", ("근로장려금",))
+
+
+@pytest.mark.parametrize("theme", ["국내여행", None], ids=["already_set", "no_theme"])
+def test_the_theme_list_stays_closed_when_there_is_nothing_to_change(
+    page: Page, rules: PublisherConfig, theme: str | None
+) -> None:
+    _show(page, _theme_layer(current="국내여행"))
+
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"], theme)
+
+    assert _clicked(page) == ["open"]
+    assert result.theme == "국내여행"
+
+
+@pytest.mark.parametrize(
+    ("layer", "theme", "message"),
+    [
+        (_theme_layer(always=True), "영화", "항상 이 주제로 분류"),
+        (_theme_layer(stray_confirm=True), "영화", "2개"),
+        (_theme_layer(), "스포츠", "0개"),
+    ],
+    ids=["always_this_theme_on", "another_confirm_button", "theme_not_offered"],
+)
+def test_the_theme_is_not_confirmed_unless_only_that_theme_changes(
+    page: Page, rules: PublisherConfig, layer: str, theme: str, message: str
+) -> None:
+    _show(page, layer)
+
+    with pytest.raises(PublishGuardError, match=message):
+        _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"], theme)
+
+    assert "theme-ok" not in _clicked(page)
+    assert page.locator("#chips").inner_text() == ""
+
+
+def test_a_publish_setting_changed_by_the_theme_stops_before_the_tags(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _theme_layer(breaks=True))
+
+    with pytest.raises(EditorError, match="다른 설정 바뀜"):
+        _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"], "영화")
+
+    assert page.locator("#chips").inner_text() == ""
+
+
+def test_the_theme_is_picked_inside_the_theme_list_even_with_a_same_named_button_outside(
+    page: Page, rules: PublisherConfig
+) -> None:
+    _show(page, _theme_layer(current="국내여행"), _button("stray-movie", "영화"))
+
+    result = _editor(page, rules).fill_publish_layer("정책 · 지원금 · 세금", ["근로장려금"], "영화")
+
+    assert _clicked(page) == ["open", "theme", "영화", "theme-ok"]
+    assert result.theme == "영화"
+
+
+def test_confirm_is_refused_while_another_theme_is_picked(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _theme_layer(current="국내여행"))
+    safe_open_publish_layer(page, rules)
+    safe_open_theme_list(page, rules)
+
+    with pytest.raises(PublishGuardError, match="「국내여행」"):
+        safe_confirm_theme(page, "영화", rules)
+
+    assert "theme-ok" not in _clicked(page)
+
+
+def test_the_theme_list_counts_as_an_open_publish_layer(page: Page, rules: PublisherConfig) -> None:
+    _show(page, _theme_layer())
+    safe_open_publish_layer(page, rules)
+
+    safe_open_theme_list(page, rules)
+
+    assert not publish_layer_closed(page)
+
+
+def test_a_theme_box_outside_the_publish_layer_is_not_opened(page: Page, rules: PublisherConfig) -> None:
+    outside = '<a aria-label="주제 목록 버튼" onclick="window.clicked.push(\'theme\')"><span>영화</span> &gt;</a>'
+    _show(page, _publish_header(layer_open=True), outside)
+
+    with pytest.raises(PublishGuardError, match="발행 창 밖"):
+        safe_open_theme_list(page, rules)
+
+    assert _clicked(page) == []
 
 
 def _comment_box(*buttons: str, box_id: str = "naverComment_201_100000000010") -> str:

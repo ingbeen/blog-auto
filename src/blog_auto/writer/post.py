@@ -488,6 +488,7 @@ class _PostFlow:
             keyword=pick.candidate.keyword,
             fmt=pick.format,
             search_intent=pick.search_intent,
+            theme=pick.theme,
             category=run.settings.blog.categories[pick.format],
             tone=run.style.tone,
             variation=self._record.variation,

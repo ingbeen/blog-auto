@@ -167,6 +167,7 @@ class SelectedTopic(BaseModel):
     search_intent: str
     reason: str
     keyword: str | None = None
+    theme: str | None
 
 
 class RejectedCandidate(BaseModel):
@@ -261,6 +262,7 @@ class PostPackage(PostDraft):
     keyword: str
     format: Topic
     search_intent: str
+    theme: str | None = None
     tone: str
     variation: dict[str, str]
     images: dict[str, str]

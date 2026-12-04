@@ -74,6 +74,7 @@ def _builders() -> dict[str, dict[str, Any]]:
             recent=[],
             topic_policy="정책",
             formats=settings.formats,
+            themes=settings.blog.themes,
             fixed_format=None,
             choosable=settings.collector.topics,
             season_max=1,
@@ -205,6 +206,7 @@ def test_select_format_rule_appears_only_when_fixed() -> None:
         "recent": [],
         "topic_policy": "정책",
         "formats": settings.formats,
+        "themes": settings.blog.themes,
         "choosable": settings.collector.topics,
         "season_max": 0,
     }

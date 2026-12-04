@@ -30,6 +30,42 @@ LOCAL_KEYS: dict[str, frozenset[str]] = {"blog": frozenset({"blog_id", "name"}),
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
 Topic = Literal["policy", "economy", "finance", "realestate", "holiday", "festival", "release", "seasonal"]
+NAVER_THEMES: frozenset[str] = frozenset(
+    {
+        "문학·책",
+        "영화",
+        "미술·디자인",
+        "공연·전시",
+        "음악",
+        "드라마",
+        "스타·연예인",
+        "만화·애니",
+        "방송",
+        "일상·생각",
+        "육아·결혼",
+        "반려동물",
+        "좋은글·이미지",
+        "패션·미용",
+        "인테리어·DIY",
+        "요리·레시피",
+        "상품리뷰",
+        "원예·재배",
+        "게임",
+        "스포츠",
+        "사진",
+        "자동차",
+        "취미",
+        "국내여행",
+        "세계여행",
+        "맛집",
+        "IT·컴퓨터",
+        "사회·정치",
+        "건강·의학",
+        "비즈니스·경제",
+        "어학·외국어",
+        "교육·학문",
+    }
+)
 ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 PALETTE_COLORS_MIN = 5
 BODY_BACKGROUND = "#FFFFFF"
@@ -83,13 +119,31 @@ class BlogConfig(_Section):
     name: BlogName
     categories: dict[Topic, NonEmptyStr]
     category_numbers: dict[Topic, PositiveInt]
+    themes: dict[Topic, tuple[str, ...]]
 
-    @field_validator("categories", "category_numbers")
+    @field_validator("categories", "category_numbers", "themes")
     @classmethod
     def _require_every_topic(cls, value: dict[Topic, Any], info: ValidationInfo) -> dict[Topic, Any]:
         missing = [topic for topic in get_args(Topic) if topic not in value]
         if missing:
             raise ValueError(f"값이 없는 형식: {', '.join(missing)} — [blog.{info.field_name}] 에 적으세요")
+        return value
+
+    @field_validator("themes")
+    @classmethod
+    def _require_naver_themes(cls, value: dict[Topic, tuple[str, ...]]) -> dict[Topic, tuple[str, ...]]:
+        for topic, themes in value.items():
+            unknown = [theme for theme in themes if theme not in NAVER_THEMES]
+            if unknown:
+                raise ValueError(
+                    f"{topic}: 네이버 글 주제가 아닌 이름 {' '.join(f'「{theme}」' for theme in unknown)}"
+                    " — 발행 창 「주제 설정」의 글자 그대로(가운데점은 붙여 씀) 적으세요"
+                )
+            repeated = sorted({theme for theme in themes if themes.count(theme) > 1})
+            if repeated:
+                raise ValueError(
+                    f"{topic}: 같은 글 주제를 두 번 적었습니다 {' '.join(f'「{theme}」' for theme in repeated)}"
+                )
         return value
 
 

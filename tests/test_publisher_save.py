@@ -515,8 +515,22 @@ def test_package_outside_runs_has_no_post(settings: Settings, db: sqlite3.Connec
             True,
             "태그",
         ),
+        (
+            _package(
+                "t", [ParagraphBlock(type="paragraph", text="문단", align="left", source_ids=[], emphasis=[])]
+            ).model_copy(update={"theme": "공연 · 전시"}),
+            True,
+            "글 주제",
+        ),
     ],
-    ids=["missing_image_file", "image_block_without_png", "untested_shape", "empty_paragraph", "tag_with_space"],
+    ids=[
+        "missing_image_file",
+        "image_block_without_png",
+        "untested_shape",
+        "empty_paragraph",
+        "tag_with_space",
+        "theme_not_a_naver_label",
+    ],
 )
 def test_unsavable_package_is_refused_before_the_browser(
     settings: Settings, db: sqlite3.Connection, tmp_path: Path, package: PostPackage, with_images: bool, word: str

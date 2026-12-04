@@ -24,6 +24,11 @@ BUBBLE_GROUP = "propertyToolbar"
 BUBBLE_VALUE = "quotation_bubble"
 PUBLISH_LABEL = "발행"
 TAG_INPUT = "#tag-input"
+THEME_BUTTON = "주제 목록 버튼"
+THEME_ALWAYS = "#autoByCategoryYn"
+THEME_CONFIRM_LABEL = "확인"
+THEME_POPUP_XPATH = f"xpath=ancestor::*[.//button[normalize-space(.)='{THEME_CONFIRM_LABEL}']][1]"
+RADIO_LABEL_JS = "(radio) => radio.labels && radio.labels.length === 1 ? radio.labels[0].textContent.trim() : null"
 COMMENT_OPEN_PREFIX = "댓글"
 COMMENT_BOX_ID = re.compile(r"naverComment_\d+_\d+")
 COMMENT_SUBMIT = 'button.u_cbox_btn_upload[data-action="write#request"]'
@@ -93,6 +98,55 @@ def safe_open_publish_layer(
             "에디터 헤더의 「발행」을 눌렀지만 발행 창이 예상한 모양(태그 칸 · 「발행」 2개)으로 열리지 않았습니다"
             " — 무엇이 열렸는지 몰라 멈춥니다"
         )
+
+
+def safe_open_theme_list(page: Page, rules: PublisherConfig) -> None:
+    links = page.locator(f'[aria-label="{THEME_BUTTON}"]').filter(visible=True)
+    _require_one(links, f"보이는 「{THEME_BUTTON}」")
+    if not links.evaluate(IN_PUBLISH_LAYER_JS, [TAG_INPUT, PUBLISH_LABEL]):
+        raise PublishGuardError(f"「{THEME_BUTTON}」이 발행 창 밖이라 누르지 않았습니다")
+    reason = blocked_reason(_read_texts(links), rules)
+    if reason is not None:
+        raise PublishGuardError(f"「{THEME_BUTTON}」을 누르지 않았습니다 — {reason}")
+    links.click()
+
+
+def theme_list_open(page: Page) -> bool:
+    return page.locator(THEME_ALWAYS).filter(visible=True).count() > 0
+
+
+def theme_popup(page: Page) -> Locator:
+    return page.locator(THEME_ALWAYS).filter(visible=True).locator(THEME_POPUP_XPATH)
+
+
+def picked_theme(page: Page) -> str | None:
+    if page.locator(THEME_ALWAYS).filter(visible=True).count() != 1:
+        return None
+    picked = theme_popup(page).locator("input[type=radio]:checked")
+    return picked.evaluate(RADIO_LABEL_JS) if picked.count() == 1 else None
+
+
+def safe_confirm_theme(page: Page, theme: str, rules: PublisherConfig) -> None:
+    always = page.locator(THEME_ALWAYS).filter(visible=True)
+    _require_one(always, "보이는 「이 카테고리의 글은 항상 이 주제로 분류」 칸")
+    if always.is_checked():
+        raise PublishGuardError(
+            "「이 카테고리의 글은 항상 이 주제로 분류」가 켜져 있어 「확인」을 누르지 않았습니다"
+            " — 누르면 그 카테고리의 모든 글의 주제 설정이 바뀝니다"
+        )
+    found = picked_theme(page)
+    if found != theme:
+        raise PublishGuardError(
+            f"골라진 글 주제가 「{found}」라 「확인」을 누르지 않았습니다 — 「{theme}」일 때만 누릅니다"
+        )
+    buttons = page.get_by_role("button", name=THEME_CONFIRM_LABEL, exact=True)
+    _require_one(buttons, f"이름표 「{THEME_CONFIRM_LABEL}」인 button")
+    inside = theme_popup(page).get_by_role("button", name=THEME_CONFIRM_LABEL, exact=True)
+    _require_one(inside, f"「주제 설정」 창 안 「{THEME_CONFIRM_LABEL}」")
+    reason = blocked_reason(_read_texts(buttons), rules)
+    if reason is not None:
+        raise PublishGuardError(f"「{THEME_CONFIRM_LABEL}」을 누르지 않았습니다 — {reason}")
+    buttons.click()
 
 
 def _publish_layer_open(page: Page, buttons: Locator) -> bool:

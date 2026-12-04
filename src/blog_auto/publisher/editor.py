@@ -19,14 +19,20 @@ from blog_auto.publisher.guard import (
     INTERACTIVE_SELECTOR,
     PUBLISH_LABEL,
     TAG_INPUT,
+    THEME_BUTTON,
+    picked_theme,
     safe_click,
     safe_click_text,
+    safe_confirm_theme,
     safe_open_publish_layer,
+    safe_open_theme_list,
     safe_select_image,
     safe_select_quote,
     safe_select_sticker,
     safe_set_quote_bubble,
     safe_toggle_ai_mark,
+    theme_list_open,
+    theme_popup,
 )
 from blog_auto.publisher.plan import (
     COUNTED_COMPONENTS,
@@ -67,8 +73,17 @@ IMAGE_COMPONENTS = "article.se-components-wrap > .se-component.se-image"
 STICKER_COMPONENTS = "article.se-components-wrap > .se-component.se-sticker"
 QUOTE_COMPONENTS = "article.se-components-wrap > .se-component.se-quotation"
 CATEGORY_BUTTON = "카테고리 목록 버튼"
-TOPIC_BUTTON = "주제 목록 버튼"
-TOPIC_READ_TIMEOUT_MS = 1000
+THEME_READ_TIMEOUT_MS = 1000
+THEME_SUFFIX = ">"
+LAYER_INPUTS_JS = """([sel, label]) => {
+  const tag = document.querySelector(sel);
+  let box = tag ? tag.parentElement : null;
+  const isLabel = b => (b.textContent || '').trim() === label;
+  while (box && ![...box.querySelectorAll('button')].some(isLabel)) box = box.parentElement;
+  if (!box) return null;
+  return [...box.querySelectorAll('input')].filter(i => i !== tag)
+    .map(i => [i.id, i.type, i.checked, i.type === 'checkbox' || i.type === 'radio' ? null : i.value]);
+}"""
 LAYER_TAGS_JS = """([sel, category]) => {
   const tag = document.querySelector(sel);
   if (!tag) return null;
@@ -257,7 +272,7 @@ class Editor:
             else:
                 raise RuntimeError(f"내부 불변조건 위반: 처리하지 않은 동작 {action!r}")
 
-    def fill_publish_layer(self, category: str, tags: Sequence[str]) -> "PublishLayerResult":
+    def fill_publish_layer(self, category: str, tags: Sequence[str], theme: str | None) -> "PublishLayerResult":
         self._pause()
         safe_open_publish_layer(self._page, self._rules)
         found = self._layer_category()
@@ -266,7 +281,8 @@ class Editor:
             raise EditorError(
                 f"발행 창의 카테고리가 「{found}」입니다 — 설정의 「{category}」와 달라 저장하지 않습니다"
             )
-        topic = self._layer_topic()
+        if theme is not None and self._layer_theme() != theme:
+            self._set_theme(theme)
         if self._layer_tags():
             self._close_layer()
             raise EditorError(
@@ -285,17 +301,49 @@ class Editor:
             attached = self._layer_tags()
             self._close_layer()
             raise EditorError(f"발행 창에 붙은 태그가 다릅니다 — 넣으려던 {list(wanted)}, 발행 창 {attached}")
+        theme_found = self._layer_theme()
         self._close_layer()
-        return PublishLayerResult(category=found, tags=wanted, topic=topic)
+        return PublishLayerResult(category=found, tags=wanted, theme=theme_found)
 
-    def _layer_topic(self) -> str | None:
-        box = self._page.locator(f'[aria-label="{TOPIC_BUTTON}"]').filter(visible=True)
+    def _set_theme(self, theme: str) -> None:
+        before = self._layer_inputs()
+        self._pause()
+        safe_open_theme_list(self._page, self._rules)
+        self._wait(lambda: theme_list_open(self._page), STEP_TIMEOUT_SECONDS, "「주제 설정」 창")
+        self._pause()
+        safe_click(theme_popup(self._page), theme, self._rules)
+        self._wait(lambda: picked_theme(self._page) == theme, STEP_TIMEOUT_SECONDS, f"글 주제 「{theme}」 고르기")
+        self._pause()
+        safe_confirm_theme(self._page, theme, self._rules)
+        self._wait(
+            lambda: not theme_list_open(self._page) and self._page.locator(TAG_INPUT).filter(visible=True).count() == 1,
+            STEP_TIMEOUT_SECONDS,
+            "「주제 설정」 창 닫힘",
+        )
+        found = self._layer_theme()
+        after = self._layer_inputs()
+        if found != theme or after != before:
+            self._close_layer()
+            raise EditorError(
+                f"글 주제를 바꾼 뒤 발행 창이 다릅니다 — 글 주제 「{found}」(넣으려던 「{theme}」),"
+                f" 다른 설정 {'그대로' if after == before else '바뀜'} — 저장하지 않습니다"
+            )
+
+    def _layer_inputs(self) -> list[Any]:
+        inputs = self._page.evaluate(LAYER_INPUTS_JS, [TAG_INPUT, PUBLISH_LABEL])
+        if inputs is None:
+            raise EditorError("발행 창의 설정 칸을 찾지 못해 글 주제를 바꾸지 않았습니다")
+        return inputs
+
+    def _layer_theme(self) -> str | None:
+        box = self._page.locator(f'[aria-label="{THEME_BUTTON}"]').filter(visible=True)
         if box.count() != 1:
             return None
         try:
-            return one_line(box.inner_text(timeout=TOPIC_READ_TIMEOUT_MS))
+            text = one_line(box.inner_text(timeout=THEME_READ_TIMEOUT_MS))
         except PlaywrightError:
             return None
+        return text.removesuffix(THEME_SUFFIX).rstrip()
 
     def _layer_category(self) -> str:
         button = self._page.get_by_role("button", name=CATEGORY_BUTTON, exact=True)
@@ -549,14 +597,16 @@ def _scroll_to_center(image: Locator) -> None:
 
 def publish_layer_closed(page: Page) -> bool:
     tag_input = page.locator(TAG_INPUT).filter(visible=True).count()
-    return tag_input == 0 and page.get_by_role("button", name=PUBLISH_LABEL, exact=True).count() == 1
+    if tag_input != 0 or theme_list_open(page):
+        return False
+    return page.get_by_role("button", name=PUBLISH_LABEL, exact=True).count() == 1
 
 
 @dataclass(frozen=True)
 class PublishLayerResult:
     category: str
     tags: tuple[str, ...]
-    topic: str | None
+    theme: str | None
 
 
 def _selected(locator: Locator) -> bool:

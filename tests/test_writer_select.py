@@ -25,7 +25,9 @@ from blog_auto.writer.select import (
 
 NOW = "2026-11-18T00:10:00+09:00"
 TODAY = date(2026, 11, 18)
-FORMATS = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env").formats
+SETTINGS = load_settings(REPO_ROOT / "tests" / "fixtures" / "config.toml", REPO_ROOT / "config" / "missing.env")
+FORMATS = SETTINGS.formats
+THEMES = SETTINGS.blog.themes
 ALL_FORMATS: tuple[Topic, ...] = get_args(Topic)
 
 
@@ -87,6 +89,7 @@ def test_candidates_for_the_ai_show_a_tiny_decline_as_zero_not_minus_zero() -> N
         recent=[],
         topic_policy="정책",
         formats=FORMATS,
+        themes=THEMES,
         fixed_format=None,
         choosable=ALL_FORMATS,
         season_max=0,
@@ -106,6 +109,7 @@ def test_only_choosable_formats_are_offered_to_the_ai() -> None:
         recent=[],
         topic_policy="정책",
         formats=FORMATS,
+        themes=THEMES,
         fixed_format=None,
         choosable=("policy", "economy"),
         season_max=0,
@@ -126,7 +130,7 @@ CANDIDATES = [
 
 
 def _selected(candidate_id: str, fmt: Topic = "economy") -> SelectedTopic:
-    return SelectedTopic(id=candidate_id, format=fmt, search_intent=f" {candidate_id} 의도 ", reason="r")
+    return SelectedTopic(id=candidate_id, format=fmt, search_intent=f" {candidate_id} 의도 ", reason="r", theme=None)
 
 
 def _accept(*selected: SelectedTopic, rejected: list[str] | None = None, **options: Any) -> tuple[list[str], list[str]]:
@@ -141,6 +145,7 @@ def _accept(*selected: SelectedTopic, rejected: list[str] | None = None, **optio
         fixed_format=options.get("fmt"),
         choosable=options.get("choosable", ALL_FORMATS),
         season_max=options.get("season_max", 0),
+        themes=THEMES,
     )
     return [pick.candidate.id for pick in picks], problems
 
@@ -177,7 +182,7 @@ def test_fixed_format_overrides_and_intent_is_trimmed() -> None:
     result = SelectResult(selected=[_selected("c4", "economy")], rejected=[])
 
     picks, problems = accept_selection(
-        result, CANDIDATES, count=1, fixed_format="finance", choosable=ALL_FORMATS, season_max=0
+        result, CANDIDATES, count=1, fixed_format="finance", choosable=ALL_FORMATS, season_max=0, themes=THEMES
     )
 
     assert (picks[0].format, picks[0].search_intent) == ("finance", "c4 의도")
@@ -188,7 +193,13 @@ def test_a_format_outside_the_choosable_ones_falls_back_to_the_candidate_topic()
     result = SelectResult(selected=[_selected("c3", "finance")], rejected=[])
 
     picks, problems = accept_selection(
-        result, CANDIDATES, count=1, fixed_format=None, choosable=("policy", "economy"), season_max=0
+        result,
+        CANDIDATES,
+        count=1,
+        fixed_format=None,
+        choosable=("policy", "economy"),
+        season_max=0,
+        themes=THEMES,
     )
 
     assert picks[0].format == "policy"
@@ -221,19 +232,21 @@ def _season_pick(
 ) -> tuple[list[tuple[str, str, str]], list[str]]:
     result = SelectResult(selected=list(selected), rejected=[])
     picks, problems = accept_selection(
-        result, candidates, count=3, fixed_format=None, choosable=("policy",), season_max=season_max
+        result, candidates, count=3, fixed_format=None, choosable=("policy",), season_max=season_max, themes=THEMES
     )
     return [(pick.candidate.id, pick.candidate.keyword, pick.format) for pick in picks], problems
 
 
-def _chosen(candidate_id: str, keyword: str | None, fmt: Topic = "festival") -> SelectedTopic:
-    return SelectedTopic(id=candidate_id, format=fmt, search_intent="의도", reason="r", keyword=keyword)
+def _chosen(candidate_id: str, keyword: str | None, fmt: Topic = "festival", theme: str | None = None) -> SelectedTopic:
+    return SelectedTopic(id=candidate_id, format=fmt, search_intent="의도", reason="r", keyword=keyword, theme=theme)
 
 
 def test_season_picks_beyond_the_season_limit_are_dropped() -> None:
     candidates = [_season("s1", "서울빛초롱축제"), _season("s2", "화천 산천어축제")]
 
-    picks, problems = _season_pick(candidates, _chosen("s1", "서울빛초롱축제"), _chosen("s2", "산천어축제"))
+    picks, problems = _season_pick(
+        candidates, _chosen("s1", "서울빛초롱축제", theme="국내여행"), _chosen("s2", "산천어축제", theme="국내여행")
+    )
 
     assert [pick[0] for pick in picks] == ["s1"]
     assert "시즌 글 상한 1편" in problems[0]
@@ -248,7 +261,7 @@ def test_a_season_pick_takes_its_event_kind_as_its_format() -> None:
 
 def test_a_season_pick_uses_the_search_keyword_the_ai_gave() -> None:
     picks, problems = _season_pick(
-        [_season("s1", "듄: 파트 3", kind="release")], _chosen("s1", "듄 파트3 개봉일", "release")
+        [_season("s1", "듄: 파트 3", kind="release")], _chosen("s1", "듄 파트3 개봉일", "release", "영화")
     )
 
     assert (picks, problems) == ([("s1", "듄 파트3 개봉일", "release")], [])
@@ -324,6 +337,7 @@ def test_the_season_rule_is_offered_only_when_season_candidates_exist(with_seaso
         recent=[],
         topic_policy="정책",
         formats=FORMATS,
+        themes=THEMES,
         fixed_format=None,
         choosable=("policy",),
         season_max=1,
@@ -340,3 +354,88 @@ def test_a_fallback_keyword_longer_than_the_limit_drops_the_season_pick() -> Non
 
     assert picks == []
     assert "시즌 키워드를 만들 수 없어 버림" in problems[0]
+
+
+def _themes_of(
+    candidates: list[Candidate], *selected: SelectedTopic, fixed_format: Topic | None = None
+) -> tuple[list[tuple[Topic, str | None]], list[str]]:
+    result = SelectResult(selected=list(selected), rejected=[])
+    picks, problems = accept_selection(
+        result,
+        candidates,
+        count=3,
+        fixed_format=fixed_format,
+        choosable=ALL_FORMATS,
+        season_max=1,
+        themes=THEMES,
+    )
+    return [(pick.format, pick.theme) for pick in picks], problems
+
+
+def test_a_theme_from_the_format_list_is_kept() -> None:
+    candidate = _season("s1", "신의 구슬", kind="release")
+
+    picked, problems = _themes_of([candidate], _chosen("s1", "신의 구슬 방송", "release", " 드라마 "))
+
+    assert (picked, problems) == ([("release", "드라마")], [])
+
+
+def test_a_theme_with_spaces_around_the_middle_dot_matches_the_list() -> None:
+    candidate = _season("s1", "문구전 2026 겨울", kind="festival")
+
+    picked, problems = _themes_of([candidate], _chosen("s1", "문구전", "festival", "공연 · 전시"))
+
+    assert (picked, problems) == ([("festival", "공연·전시")], [])
+
+
+@pytest.mark.parametrize("given", ["스타·연예인", None])
+def test_a_theme_outside_the_list_or_missing_falls_back_to_the_first_one(given: str | None) -> None:
+    candidate = _season("s1", "청어", kind="release")
+
+    picked, problems = _themes_of([candidate], _chosen("s1", "청어 개봉일", "release", given))
+
+    assert picked == [("release", THEMES["release"][0])]
+    assert "글 주제" in problems[0]
+
+
+def test_a_theme_is_judged_against_the_format_the_pick_ends_up_with() -> None:
+    candidate = _season("s1", "광화문 마켓", kind="festival")
+
+    picked, problems = _themes_of([candidate], _chosen("s1", "광화문 마켓", "release", "영화"))
+
+    assert picked == [("festival", THEMES["festival"][0])]
+    assert any("「영화」" in problem for problem in problems)
+
+
+@pytest.mark.parametrize(("given", "problem_count"), [(None, 0), ("비즈니스·경제", 1)])
+def test_a_format_without_a_theme_list_keeps_the_category_default(given: str | None, problem_count: int) -> None:
+    picked, problems = _themes_of(
+        [Candidate("c3", 3, "주휴수당계산기", "policy", 1, 1.0, 7.0, False)],
+        SelectedTopic(id="c3", format="policy", search_intent="의도", reason="r", theme=given),
+    )
+
+    assert (picked, len(problems)) == ([("policy", None)], problem_count)
+
+
+@pytest.mark.parametrize(
+    ("with_season", "lines"), [(False, []), (True, ['- festival: ["국내여행", "공연·전시", "음악"]'])]
+)
+def test_theme_lists_are_offered_only_for_formats_that_have_one(with_season: bool, lines: list[str]) -> None:
+    candidates = [Candidate("c1", 1, "근로장려금", "policy", 100, 1.2, 30.0, True)]
+    if with_season:
+        candidates.append(_season("s1", "서울빛초롱축제"))
+
+    variables = select_variables(
+        candidates,
+        count=1,
+        today=TODAY,
+        recent=[],
+        topic_policy="정책",
+        formats=FORMATS,
+        themes=THEMES,
+        fixed_format=None,
+        choosable=("policy",),
+        season_max=1,
+    )
+
+    assert variables["themes"].splitlines() == lines

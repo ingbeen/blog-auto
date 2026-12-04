@@ -28,7 +28,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — 실행 기록을 남�
     ├── images/block-N-illustration.svg  일러스트 원문 — 검사에 걸린 것도 남김
     ├── raw/<step>-<session>.json     에이전트 원문
     └── save/<YYYYMMDD-HHMMSS>/       임시저장 시도 한 번 — stickers.json(무작위로 고른 스티커 블록 → 팩 · 스티커)
-                                      · compare.json(대조 · 알림 · 발행 창에서 확인한 카테고리 · 주제 · 태그) · editor-NN.png(누르기 전 편집 화면)
+                                      · compare.json(대조 · 알림 · 발행 창에서 확인한 카테고리 · 글 주제 · 태그) · editor-NN.png(누르기 전 편집 화면)
                                       · after-save.png · list.png · save.json(글 수 전후 · 목록 항목 · 확인창),
                                       실패하면 last-screen.png · last-article.html · last-notes.json
                                       · last-sticker-tabs.html(스티커 패널이 열려 있었으면 팩 탭 줄 원문)

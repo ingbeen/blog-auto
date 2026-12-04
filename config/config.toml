@@ -31,6 +31,16 @@ festival = 13
 release = 13
 seasonal = 13
 
+[blog.themes]                                   # 형식마다 발행 창에서 고를 수 있는 글 주제 — 선정이 하나를 고르고 첫째가 기본. 비면 카테고리의 주제분류 그대로
+policy = []
+economy = []
+finance = []
+realestate = []
+holiday = ["일상·생각"]
+festival = ["국내여행", "공연·전시", "음악"]
+release = ["영화", "드라마", "방송", "만화·애니", "스포츠"]
+seasonal = ["국내여행", "요리·레시피"]
+
 [formats.policy]                                # 형식마다 검사 · 선정이 쓰는 속성
 name = "정책"                                   # 검사 사유에 쓰는 형식 이름
 description = "정책 · 지원 제도 — 신청 · 자격 · 기한이 핵심"   # 선정에 주는 한 줄 설명

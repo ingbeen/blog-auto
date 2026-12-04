@@ -232,10 +232,12 @@ def _final(draft: PostDraft, *decisions: tuple[str, str]) -> FinalDraft:
     return FinalDraft.model_validate({**draft.model_dump(mode="json"), "decisions": made})
 
 
-def _select(*ids: str, fmt: str = "policy") -> SelectResult:
+def _select(*ids: str, fmt: str = "policy", theme: str | None = None) -> SelectResult:
     return SelectResult.model_validate(
         {
-            "selected": [{"id": i, "format": fmt, "search_intent": f"{i} 신청 방법", "reason": "r"} for i in ids],
+            "selected": [
+                {"id": i, "format": fmt, "search_intent": f"{i} 신청 방법", "reason": "r", "theme": theme} for i in ids
+            ],
             "rejected": [],
         }
     )
@@ -1547,6 +1549,47 @@ def test_keep_draft_starts_from_the_saved_draft(settings: Settings) -> None:
     ]
 
 
+def _drama_post(settings: Settings) -> WriteOutcome:
+    caller = FakeCaller(
+        {
+            "SELECT": [_select("c1", fmt="release", theme="드라마")],
+            "RESEARCH": [_research()],
+            "WRITE": [_draft()],
+            "FACTCHECK": [PASS],
+        }
+    )
+    return _run(settings, caller, keyword="근로장려금")
+
+
+def test_the_theme_the_selection_chose_is_written_into_the_package(settings: Settings) -> None:
+    outcome = _drama_post(settings)
+
+    package = _package(outcome)
+    assert (package.format, package.theme) == ("release", "드라마")
+
+
+def test_rewrite_keeps_the_theme_of_the_saved_package(settings: Settings) -> None:
+    source = load_rewrite_source(_drama_post(settings).posts[0].post_dir, settings.paths.runs_dir)
+    caller = FakeCaller({"WRITE": [_draft()], "FACTCHECK": [PASS]})
+
+    outcome = _rewrite(settings, source, caller)
+
+    assert (_package(outcome).theme, outcome.select_problems) == ("드라마", [])
+
+
+def test_rewrite_of_a_package_from_before_themes_keeps_the_category_default(settings: Settings) -> None:
+    post_dir = _drama_post(settings).posts[0].post_dir
+    stored = json.loads((post_dir / "post.json").read_text(encoding="utf-8"))
+    del stored["theme"]
+    (post_dir / "post.json").write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+    source = load_rewrite_source(post_dir, settings.paths.runs_dir)
+    caller = FakeCaller({"WRITE": [_draft()], "FACTCHECK": [PASS]})
+
+    outcome = _rewrite(settings, source, caller)
+
+    assert (_package(outcome).theme, outcome.select_problems) == (None, [])
+
+
 def test_rewrite_needs_the_saved_research(settings: Settings) -> None:
     post_dir = _first_post(settings)
     (post_dir / "research.json").unlink()
@@ -1676,6 +1719,7 @@ def test_a_season_pick_is_written_under_its_chosen_keyword_and_linked_to_its_eve
         "search_intent": "기간과 장소",
         "reason": "r",
         "keyword": "서울빛초롱축제",
+        "theme": "국내여행",
     }
     caller = FakeCaller(
         {
@@ -1702,7 +1746,14 @@ def test_a_season_pick_stopped_by_a_usage_limit_does_not_mark_its_event_written_
     upsert_events(db, [StoredEvent("ANNUAL", "new-year-sunrise-2026", event)], now=NOW.isoformat())
     save_keyword(db, keyword="새해 해돋이 명소", topic="SEASONAL", exclusion_reason=None, now=NOW.isoformat())
     db.execute("UPDATE keywords SET STATUS = 'USED' WHERE KEYWORD = '새해 해돋이 명소'")
-    chosen = {"id": "s1", "format": "seasonal", "search_intent": "명소", "reason": "r", "keyword": "새해 해돋이 명소"}
+    chosen = {
+        "id": "s1",
+        "format": "seasonal",
+        "search_intent": "명소",
+        "reason": "r",
+        "keyword": "새해 해돋이 명소",
+        "theme": "국내여행",
+    }
     caller = FakeCaller(
         {
             "SELECT": [SelectResult.model_validate({"selected": [chosen], "rejected": []})],
