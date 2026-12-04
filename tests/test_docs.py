@@ -44,7 +44,7 @@ RULE_PATH = re.compile(r'^  - "([^"\n]+)"$', re.M)
 RULE_INDEX_HEADER = "| 영역 | 규칙 파일 |"
 RULE_INDEX_NAME = re.compile(r"`([\w-]+\.md)`")
 INSTRUCTION_FILES = {"CLAUDE.md", "CLAUDE.local.md", ".claude"}
-SECTION_NUMBER = re.compile(r"§|(?<![\d.])\d{1,2}(?: · \d{1,2}| ~ \d{1,2})?절(?!기)")
+SECTION_NUMBER = re.compile(r"§|(?<![\d.·])(?<!· )\d{1,2}(?: ~ \d{1,2})?절(?!기)")
 RUN_FOLDER_RULE = REPO_ROOT / ".claude" / "rules" / "runs.md"
 TREE_FILE_NAME = re.compile(r"[\w<>*.-]+\.(?:jsonl|json|png|html|svg|gz)\b")
 FIXED_FILE_NAME = re.compile(r"[a-z]+(?:-[a-z]+)*\.[a-z]+")
@@ -257,6 +257,16 @@ def test_repo_texts_point_by_title_not_section_number() -> None:
     ]
 
     assert found == []
+
+
+@pytest.mark.parametrize("text", ["(5절)", "값은 7 ~ 11절에서", "`docs/SETUP.md` 3절", "docs/DESIGN.md §2"])
+def test_section_number_pattern_catches_section_pointers(text: str) -> None:
+    assert SECTION_NUMBER.search(text)
+
+
+@pytest.mark.parametrize("text", ["3·1절 연휴", "3 · 1절", "24절기", "광복절"])
+def test_section_number_pattern_skips_holiday_names(text: str) -> None:
+    assert not SECTION_NUMBER.search(text)
 
 
 def test_messages_use_section_numbers_only_for_setup() -> None:
