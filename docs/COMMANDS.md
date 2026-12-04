@@ -26,7 +26,7 @@ uv run blog comment           # 댓글만 — 답방 → 이웃 찾기(주제별
 | 한 실행의 시즌 글 상한 · 급함 기준 | `[writer] season_posts_max`(0 이면 시즌 글을 고르지 않음) · `[season] urgent_days` | 다음 실행부터 (`blog write --pick` 포함) |
 | 계정 우선순위 | `local.toml` 의 `[agent] accounts` 순서 | 다음 실행부터 — 앞 계정부터 여유 기준 안인지 본다 |
 | 계정 쉬게 하기 · 다시 쓰기 | `local.toml` 의 `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |
-| 계정 추가 · 토큰 만료 | `docs/SETUP.md` §3 대로 토큰을 저장한 뒤 `local.toml` 의 `[agent] accounts` 에 넣기 | 다음 실행부터 |
+| 계정 추가 · 토큰 만료 | `docs/SETUP.md` 「Claude 장기 토큰 · 계정」 대로 토큰을 저장한 뒤 `local.toml` 의 `[agent] accounts` 에 넣기 | 다음 실행부터 |
 | 계정 지우기 | 아래 「계정 지우기」 | 순서를 거꾸로 하면 `blog run` · `post` 가 시작을 거부한다 |
 | 이웃 찾기 | `[comment]` 의 `theme_pages_max`(한 실행에서 읽는 주제별 보기 목록 쪽 수 — 0 이면 이웃 찾기 안 함) · `buddy_daily_limit`(하루 서로이웃 신청 상한 — 0 이면 이웃 찾기 안 함) · `buddy_chars_*`(신청 메시지 글자 수, 네이버 상한 400 안) | 다음 댓글 실행부터 |
 | 답방 기간 | `[comment] reply_visit_days`(최근 며칠 안에 내 글에 댓글을 단 사람까지 — 0 이면 답방 안 함) | 다음 댓글 실행부터 |
@@ -44,7 +44,7 @@ uv run blog account use <남길 계정 이름>       # 지금 계정(doctor · u
 rm ~/.blog-auto/keys/claude/<지울 계정 이름>   # 토큰 파일 삭제
 ```
 
-Cloudflare 계정(생성 사진)은 키 파일만 지운다 — `rm ~/.blog-auto/keys/cloudflare/<지울 가입 이메일>`. 그 토큰은 Cloudflare 대시보드에서 폐기한다(`docs/SETUP.md` §12)
+Cloudflare 계정(생성 사진)은 키 파일만 지운다 — `rm ~/.blog-auto/keys/cloudflare/<지울 가입 이메일>`. 그 토큰은 Cloudflare 대시보드에서 폐기한다(`docs/SETUP.md` 「Cloudflare Workers AI — 생성 사진」)
 
 ### 알림이 시킬 때
 

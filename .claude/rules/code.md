@@ -19,5 +19,5 @@ paths:
 - 실행 폴더·파일 이름은 **ASCII 만** 쓴다 (한글 키워드는 DB 와 JSON 안에만). mac 에서 압축하면 한글이 자모 분해되어 리눅스 255바이트 제한을 넘는다
 - 브라우저에서 누를 요소는 **이름표(보이는 텍스트 · `aria-label`)로 찾고, 걸린 요소가 정확히 1개일 때만** 누른다. 임시저장은 누르기 «전»에 에디터의 제목 · 본문이 글 패키지와 같은지 대조한다 — 누른 뒤의 확인은 이미 저장된 뒤다 (`.claude/rules/guard.md` 「클릭 가드」)
 - 알림 · 명령 화면처럼 사람에게 보이는 문구는 `docs/GLOSSARY.md` 의 말을 쓰고, 새 말이 생기면 거기에 더한다. 블록 번호 · DB 행 번호 같은 내부 번호로 위치나 글을 가리키지 않는다 (`.claude/rules/package.md` 「조립」)
-- CSV 는 `utf-8-sig` 로 쓰고 NULL 은 `\N` 으로 적는다(이유는 전역 `도구_함정.md` §3). 복원은 CSV 가 아니라 `blog db backup` 으로 한다
+- CSV 는 `utf-8-sig` 로 쓰고 NULL 은 `\N` 으로 적는다(이유는 전역 `도구_함정.md` 「CSV · Excel 의 조용한 손상과 추출물 파일명」). 복원은 CSV 가 아니라 `blog db backup` 으로 한다
 - 외부 시스템 사실 · 「왜」는 그 모듈의 규칙 파일(`.claude/rules/`)에 둔다. `src/blog_auto/models.py` 의 모델 docstring 은 `--json-schema` 설명으로 AI 에게 가므로 동작으로 다룬다

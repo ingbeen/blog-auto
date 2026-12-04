@@ -34,7 +34,7 @@
 - **AI 가 1인칭 경험을 꾸며내지 않는다**(「직접 가봤는데」 · 「신청해 보니」) — 금지 표현으로 1건이라도 실패(`.claude/rules/gates.md` 「검사」). 대신 글마다 원본 데이터 한 덩어리를 둔다 — 형식 문서(`style_packs/default/formats/`)마다 요약 표 1개가 꼭 담을 정보다. 왜: 네이버가 경험 없는 자동 생성 글을 걸러내겠다고 밝혔고, 꾸민 경험은 허위 후기가 된다
 - **재테크 · 부동산 글은 특정 상품 · 종목 · 집의 매수를 권하지 않고 마지막에 고지문을 둔다** — 투자 권유 금지 표현 · 고지문 검사(`.claude/rules/gates.md` 「검사」). 왜: 투자 권유로 읽힐 위험 — 부동산 글은 집을 사라 · 팔라로 읽힐 위험이 같다
 - **매매일지 · 퀀트 글은 범위 밖** — 사람이 직접 쓴다
-- **생성 그림은 실사(생성 사진)로 그리되, 실제 장소 · 인물 · 사건 · 상표를 알아볼 수 있게 그리지 않고 에디터 「AI 활용 설정」을 켠다**(`.claude/rules/photo.md` 「생성 사진」). 왜 실사인가: `[실측] 2026-12-03` FLUX.2 dev 의 실사는 품질이 좋았다(사용자 「실사로 진행」) — `[실측] 2026-12-02` klein 4B 의 실사는 품질이 낮아 그때는 수채 일러스트로 했다. 남은 위험은 «직접 찍은 사진» · «실제 장소»로 오인되는 것이라 — 알아볼 수 있는 대상을 그리지 않고 AI 표시를 켠다. 꾸민 경험 금지(아래)와 같은 까닭이다
+- **생성 그림은 실사(생성 사진)로 그리되, 실제 장소 · 인물 · 사건 · 상표를 알아볼 수 있게 그리지 않고 에디터 「AI 활용 설정」을 켠다**(`.claude/rules/photo.md` 「생성 사진」). 왜 실사인가: `[실측] 2026-12-03` FLUX.2 dev 의 실사는 품질이 좋았다(사용자 「실사로 진행」) — `[실측] 2026-12-02` klein 4B 의 실사는 품질이 낮아 그때는 수채 일러스트로 했다. 남은 위험은 «직접 찍은 사진» · «실제 장소»로 오인되는 것이라 — 알아볼 수 있는 대상을 그리지 않고 AI 표시를 켠다. 꾸민 경험 금지(위)와 같은 까닭이다
 
 ## 전체 흐름
 
@@ -68,7 +68,7 @@ blog run · post ─────┴─▶ [사전 점검] ─▶ [트렌드 수�
 ├── chrome-profile/           블로그 전용 크롬 프로필 (네이버 로그인)
 ├── keys/claude/<계정 이름>   계정마다 `claude setup-token` 결과, 권한 600 (`.claude/rules/accounts.md` 「토큰 파일과 계정 전환」)
 ├── keys/claude-oauth-token   키 파일 — 지금 계정의 토큰을 가리키는 링크(`blog account use`)
-├── keys/cloudflare/<가입 이메일>  Cloudflare 계정마다 Workers AI 계정 ID · 토큰, 권한 600 (`docs/SETUP.md` §12)
+├── keys/cloudflare/<가입 이메일>  Cloudflare 계정마다 Workers AI 계정 ID · 토큰, 권한 600 (`docs/SETUP.md` 「Cloudflare Workers AI — 생성 사진」)
 └── run.lock                  동시 실행 방지 (지우지 않는다)
 ~/Library/Logs/blog-auto/     launchd 표준출력 · 에러 (run.out.log · run.err.log)
 ~/Library/LaunchAgents/local.blog-auto.run.plist

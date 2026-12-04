@@ -51,7 +51,7 @@ scripts/save-claude-token.sh <계정 이름>  # 안내가 뜬 «뒤에» 화면�
 ```
 
 3. 토큰은 `~/.blog-auto/keys/claude/<계정 이름>`(권한 600)에 저장된다. 그 계정으로 바꾸는 것은 `uv run blog account use <계정 이름>`(`docs/COMMANDS.md`) — 키 파일 `~/.blog-auto/keys/claude-oauth-token` 이 그 토큰을 가리키는 링크로 바뀌고 바로 그 계정의 사용률을 잰다. 설정은 바뀌지 않는다
-4. 수집 · 작성이 이 계정을 쓰게 하려면 `config/local.toml`(5절)의 `[agent] accounts` 에 우선순위 자리를 정해 넣는다 — 실행은 그 순서대로 여유 기준 안의 계정을 고른다. 목록의 토큰이 하나라도 없거나 권한이 600 이 아니면 `blog run` · `post` 가 시작을 거부한다
+4. 수집 · 작성이 이 계정을 쓰게 하려면 `config/local.toml`(「블로그 + 전용 크롬 프로필」)의 `[agent] accounts` 에 우선순위 자리를 정해 넣는다 — 실행은 그 순서대로 여유 기준 안의 계정을 고른다. 목록의 토큰이 하나라도 없거나 권한이 600 이 아니면 `blog run` · `post` 가 시작을 거부한다
 
 - 명령을 먼저 실행하고 토큰은 그다음에 복사한다 — 토큰을 먼저 복사하면 명령을 복사할 때 클립보드가 덮인다
 - 붙여 넣은 값은 화면에 보이지 않는다. 빈 줄(Enter 두 번째)이나 Ctrl-D 에서 입력이 끝난다 — 한 번의 Enter 로 끝내지 않는 것은 줄바꿈으로 끊긴 복사를 이어 붙이기 위해서다(첫 Enter 에서 끝나면 잘린 토큰이 저장되고 남은 조각이 셸 기록에 남는다). 공백 · 줄바꿈을 떼어 토큰 형태일 때만 저장하고 권한을 600 으로 둔다. 형태가 아니면 기존 파일을 그대로 둔다
@@ -77,7 +77,7 @@ claude auth status
 
 ## 4. GitHub 저장소
 
-공개 저장소다 — 새 PC 에서는 내려받은 뒤 5 · 6절의 git 제외 파일(`config/local.toml` · `.env`)을 만든다. 커밋 작성자 메일은 GitHub 의 noreply 주소로 둔다(`git config user.email`). 커밋 전에 `scripts/check.sh` 가 통과하는지 본다 — 마지막 단계가 개인 값이 git 에 올라갈 파일에 없는지 본다(`.claude/rules/private-values.md` 「안전 · 보안」).
+공개 저장소다 — 새 PC 에서는 내려받은 뒤 「블로그 + 전용 크롬 프로필」 · 「설정 파일과 .env」의 git 제외 파일(`config/local.toml` · `.env`)을 만든다. 커밋 작성자 메일은 GitHub 의 noreply 주소로 둔다(`git config user.email`). 커밋 전에 `scripts/check.sh` 가 통과하는지 본다 — 마지막 단계가 개인 값이 git 에 올라갈 파일에 없는지 본다(`.claude/rules/private-values.md` 「안전 · 보안」).
 
 ## 5. 블로그 + 전용 크롬 프로필
 
@@ -89,7 +89,7 @@ claude auth status
    name = "<블로그명>"            # 대표 이미지 아래 띠에 들어간다 — 블로그 정보의 블로그명과 같게
 
    [agent]
-   accounts = []                  # 계정 우선순위 — 3절에서 저장한 계정 이름. 비우면 키 파일 계정 하나
+   accounts = []                  # 계정 우선순위 — 「Claude 장기 토큰 · 계정」에서 저장한 계정 이름. 비우면 키 파일 계정 하나
    ```
 
 2. 전용 프로필로 크롬을 연다 — 사람이 로그인하는 창이라 디버깅 포트를 열지 않는다
@@ -107,7 +107,7 @@ claude auth status
 
 ## 6. 설정 파일과 .env
 
-설정 `config/config.toml` 은 저장소에 들어 있다 — 비밀값과 블로그 · 계정의 값이 아닌 값만 둔다. 블로그 ID · 계정 우선순위는 `config/local.toml`(5절), 바꾼 곳은 `git diff config/config.toml` 로 본다.
+설정 `config/config.toml` 은 저장소에 들어 있다 — 비밀값과 블로그 · 계정의 값이 아닌 값만 둔다. 블로그 ID · 계정 우선순위는 `config/local.toml`(「블로그 + 전용 크롬 프로필」), 바꾼 곳은 `git diff config/config.toml` 로 본다.
 
 비밀값은 `.env`(git 제외, 권한 600)에 둔다:
 
@@ -115,7 +115,7 @@ claude auth status
 touch .env && chmod 600 .env
 ```
 
-넣을 키 — 값은 7 ~ 11절에서 받는다:
+넣을 키 — 값은 「네이버·ECOS API」 · 「텔레그램」 · 「공공데이터포털 — 특일 정보 · 관광정보」에서 받는다:
 
 ```text
 NAVER_CLIENT_ID=
@@ -129,7 +129,7 @@ TELEGRAM_CHAT_ID=
 DATA_GO_KR_SERVICE_KEY=
 ```
 
-- Claude 토큰은 `.env` 가 아니라 키 파일(3절)에 둔다
+- Claude 토큰은 `.env` 가 아니라 키 파일(「Claude 장기 토큰 · 계정」)에 둔다
 - `ANTHROPIC_API_KEY` 는 넣지 않는다 — 설정이 모르는 키로 거부하고(`.claude/rules/config.md` 「설정 파일과 읽는 법」), 환경에 있으면 시작을 거부한다
 
 ## 7~9. 네이버·ECOS API
