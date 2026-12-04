@@ -35,14 +35,13 @@ from blog_auto.gates.banned import Rule
 from blog_auto.models import CommentSkipReason
 from blog_auto.runlog import RunLog
 
-Result = Literal["COMMENTED", "SKIPPED", "FAILED", "DECLINED", "STOPPED"]
+Result = Literal["COMMENTED", "SKIPPED", "FAILED", "STOPPED"]
 LikeView = Literal["none", "on", "off", "unknown"]
-BuddyState = Literal["REQUESTED", "NOT_ACCEPTING", "PENDING", "DECLINED", "UNKNOWN", "FAILED"]
+BuddyState = Literal["REQUESTED", "NOT_ACCEPTING", "PENDING", "UNKNOWN", "FAILED"]
 BUDDY_LABELS: dict[BuddyState, str] = {
     "REQUESTED": "서로이웃 신청",
     "NOT_ACCEPTING": "서로이웃 받지 않음",
     "PENDING": "이미 신청 중",
-    "DECLINED": "신청 누르지 않음",
     "UNKNOWN": "처음 보는 신청 창",
     "FAILED": "신청 실패",
 }
@@ -76,13 +75,12 @@ SKIP_LABELS: dict[SkipKind, str] = {
     "neighbor": "이미 이웃",
     "buddy_unknown": "이웃 버튼 모름",
 }
-Confirm = Callable[[str], bool]
 COMMENT_DIR_NAME = "comment"
 FAILURES_WITHOUT_PASS_MAX = 2
 BUDDY_TROUBLES_MAX = 2
 BUDDY_TROUBLES: frozenset[BuddyState] = frozenset({"FAILED", "UNKNOWN"})
 SAME_SKIPS_MAX = 3
-PAGE_PASSED: frozenset[Result] = frozenset({"COMMENTED", "DECLINED"})
+PAGE_PASSED: frozenset[Result] = frozenset({"COMMENTED"})
 UNCOUNTED_SKIPS: frozenset[SkipKind] = frozenset({"clicked_before", "mutual", "neighbor"})
 BUDDY_ADD = "이웃추가"
 BUDDY_MUTUAL = "서로이웃"
@@ -120,7 +118,6 @@ class CommentsView:
 
 @dataclass(frozen=True)
 class Posted:
-    declined: bool
     liked: bool | None
     notes: tuple[str, ...] = ()
 
@@ -157,7 +154,6 @@ class CommentDriver(Protocol):
         shots_dir: Path,
         before_click: Callable[[], None],
         after_posted: Callable[[], None],
-        confirm: Confirm | None,
     ) -> Posted: ...
 
     def request_buddy(
@@ -166,7 +162,6 @@ class CommentDriver(Protocol):
         *,
         shots_dir: Path,
         before_click: Callable[[], None],
-        confirm: Confirm | None,
     ) -> BuddyResult: ...
 
 
@@ -259,7 +254,6 @@ class _Run:
     driver: CommentDriver
     rules: tuple[Rule, ...]
     buddy_rules: tuple[Rule, ...]
-    confirm: Confirm | None
     now: Callable[[], datetime]
     rng: random.Random
     pacing: _Pacing
@@ -274,7 +268,6 @@ def run_comments(
     run_log: RunLog,
     caller: StepCaller,
     driver_factory: DriverFactory,
-    confirm: Confirm | None,
     run_limit: int | None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
@@ -304,7 +297,6 @@ def run_comments(
             rules,
             buddy_rules,
             report,
-            confirm=confirm,
             run_limit=run_limit,
             now=now,
             rng=rng or random.Random(),
@@ -325,7 +317,6 @@ def _visit_all(
     buddy_rules: tuple[Rule, ...],
     report: CommentReport,
     *,
-    confirm: Confirm | None,
     run_limit: int | None,
     now: Callable[[], datetime],
     rng: random.Random,
@@ -345,9 +336,7 @@ def _visit_all(
     pacing = _Pacing(config, rng, sleep)
     try:
         with driver_factory(settings) as driver:
-            run = _Run(
-                settings, connection, run_id, run_log, caller, driver, rules, buddy_rules, confirm, now, rng, pacing
-            )
+            run = _Run(settings, connection, run_id, run_log, caller, driver, rules, buddy_rules, now, rng, pacing)
 
             def limit() -> _LimitStop | None:
                 return _limit_stop(run, report, run_limit=run_limit, max_visits=max_visits)
@@ -532,7 +521,6 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
             shots_dir=shots_dir,
             before_click=lambda: record.clicked(drafted_text),
             after_posted=record.posted,
-            confirm=run.confirm,
         )
     except _Skip as skip:
         skipped = _outcome(target, log_no, title, "SKIPPED", reason=str(skip), skip_kind=skip.kind)
@@ -552,8 +540,6 @@ def _one(run: _Run, target: Target, index: int) -> CommentOutcome:
         return record.finish(
             _outcome(target, log_no, title, "FAILED", reason=f"{type(exc).__name__}: {exc}", comment=text)
         )
-    if posted.declined:
-        return record.finish(_outcome(target, log_no, title, "DECLINED", reason="누르지 않기로 함", comment=text))
     outcome = _outcome(target, log_no, title, "COMMENTED", comment=text, liked=posted.liked, notes=posted.notes)
     if target.source == "THEME":
         outcome = _request_buddy(run, record, outcome, message, shots_dir)
@@ -568,9 +554,7 @@ def _request_buddy(
     outcome = replace(outcome, buddy_message=message)
     request = _BuddyRecord(run, record.comment_id, outcome.blog_id, message)
     try:
-        result = run.driver.request_buddy(
-            message, shots_dir=shots_dir, before_click=request.clicked, confirm=run.confirm
-        )
+        result = run.driver.request_buddy(message, shots_dir=shots_dir, before_click=request.clicked)
     except CommentStop as stop:
         request.finish("FAILED", str(stop))
         stop.outcome = record.finish(replace(outcome, buddy="FAILED", buddy_reason=str(stop)))

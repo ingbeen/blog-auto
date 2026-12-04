@@ -22,7 +22,6 @@ from blog_auto.commenter.flow import (
     Commenter,
     CommentStop,
     CommentsView,
-    Confirm,
     Posted,
     PostView,
 )
@@ -212,11 +211,10 @@ class FakeCommentDriver:
         shots_dir: Path,
         before_click: Callable[[], None],
         after_posted: Callable[[], None],
-        confirm: Confirm | None,
     ) -> Posted:
         before_click()
         after_posted()
-        return Posted(declined=False, liked=True)
+        return Posted(liked=True)
 
     def request_buddy(
         self,
@@ -224,7 +222,6 @@ class FakeCommentDriver:
         *,
         shots_dir: Path,
         before_click: Callable[[], None],
-        confirm: Confirm | None,
     ) -> BuddyResult:
         before_click()
         return BuddyResult("REQUESTED")

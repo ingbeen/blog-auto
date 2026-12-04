@@ -343,7 +343,6 @@ def _comment(
             connection,
             run_id,
             run_log,
-            confirm=None,
             run_limit=run_limit,
             driver_factory=deps.comment_driver_factory,
             caller_factory=deps.caller_factory,

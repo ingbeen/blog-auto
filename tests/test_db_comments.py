@@ -77,7 +77,6 @@ def test_only_a_clicked_comment_marks_the_post_as_already_commented(connection: 
         ("THEME", MIDNIGHT, "STOPPED", True),
         ("THEME", None, "SKIPPED", True),
         ("THEME", None, "FAILED", True),
-        ("THEME", None, "DECLINED", False),
         ("THEME", None, "STOPPED", False),
         ("THEME", None, None, False),
         ("REPLY", None, "SKIPPED", False),

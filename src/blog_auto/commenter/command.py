@@ -10,7 +10,7 @@ from typing import Any
 from blog_auto.agent.billing_guard import ensure_no_api_key
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import iso, now_kst
-from blog_auto.commenter.flow import CommentReport, Confirm, DriverFactory, run_comments
+from blog_auto.commenter.flow import CommentReport, DriverFactory, run_comments
 from blog_auto.commenter.page import chrome_comment_driver
 from blog_auto.config import Settings
 from blog_auto.db.connection import connect
@@ -33,7 +33,6 @@ class CommentCommandOutcome:
 def run_comment(
     settings: Settings,
     *,
-    confirm: Confirm | None,
     run_limit: int | None,
     trigger_type: Trigger,
     environ: Mapping[str, str],
@@ -52,7 +51,7 @@ def run_comment(
         run_id = start_run(
             connection, run_key=run_key, command=COMMAND_COMMENT, trigger_type=trigger_type, started_at=iso(started)
         )
-        run_log.event("comment", "start", confirm=confirm is not None, comment_count=run_limit)
+        run_log.event("comment", "start", comment_count=run_limit)
         report = CommentReport()
         error: str | None = None
         try:
@@ -61,7 +60,6 @@ def run_comment(
                 connection,
                 run_id,
                 run_log,
-                confirm=confirm,
                 run_limit=run_limit,
                 driver_factory=driver_factory,
                 caller_factory=caller_factory,
@@ -91,7 +89,6 @@ def comment_in_run(
     run_id: int,
     run_log: RunLog,
     *,
-    confirm: Confirm | None,
     run_limit: int | None,
     driver_factory: DriverFactory | None = None,
     caller_factory: CallerFactory | None = None,
@@ -108,7 +105,6 @@ def comment_in_run(
             connection, run_id, run_log
         ),
         driver_factory=driver_factory or chrome_comment_driver,
-        confirm=confirm,
         run_limit=run_limit,
         now=now,
         rng=rng,

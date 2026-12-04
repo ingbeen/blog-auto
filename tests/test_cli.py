@@ -384,31 +384,6 @@ def test_comment_table_adds_no_posting_mark_to_a_failure_before_clicking(
     assert "누르기 전에 멈춘 초안" not in shown.output
 
 
-def test_comment_table_shows_the_text_of_a_declined_comment(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    outcome = CommentOutcome(
-        address="https://blog.naver.com/a_blog/1",
-        blog_id="a_blog",
-        log_no="1",
-        title="칼국수 후기",
-        result="DECLINED",
-        reason="누르지 않기로 함",
-        comment="거절한 초안도 끝 표에서 다시 본다",
-    )
-    report = CommentReport(outcomes=[outcome])
-    monkeypatch.setattr(
-        cli,
-        "run_comment",
-        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=0, report=report, run_dir=tmp_path / "runs" / "r"),
-    )
-
-    shown = runner.invoke(cli.app, ["comment", "--confirm"], env={"COLUMNS": "250"})
-
-    assert "누르지 않음" in shown.output
-    assert "거절한 초안도 끝 표에서 다시 본다" in shown.output
-
-
 def test_comment_table_marks_neighbor_finding_posts_and_prints_their_warnings(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

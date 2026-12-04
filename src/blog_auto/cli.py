@@ -512,7 +512,6 @@ COMMENT_RESULTS = {
     "COMMENTED": "등록",
     "SKIPPED": "건너뜀",
     "FAILED": "실패",
-    "DECLINED": "누르지 않음",
     "STOPPED": "멈춤",
 }
 SOURCE_MARKS = {"REPLY": "[답방]", "THEME": "[이웃 찾기]"}
@@ -520,17 +519,10 @@ COMMENT_COUNT_HELP = (
     "이 실행에서 「등록」을 누를 최대 수 — 하루 상한(설정의 comment.daily_limit)이 먼저 차면 거기까지"
     " (없으면 하루 상한까지)"
 )
-COMMENT_CONFIRM_HELP = (
-    "댓글 「등록」 · 서로이웃 신청의 마지막 「다음」을 누르기 직전 글 · 화면 폴더를 보이고 y 를 받아야 누른다"
-)
-COMMENT_CONFIRM_ASK = (
-    "위 글로 누를까요? (댓글은 「등록」, 서로이웃 신청은 마지막 「다음」) y 를 입력하면 누릅니다 [y/N] "
-)
 
 
 @app.command()
 def comment(
-    confirm: Annotated[bool, typer.Option("--confirm", help=COMMENT_CONFIRM_HELP)] = False,
     comment_count: Annotated[int | None, typer.Option(min=1, help=COMMENT_COUNT_HELP)] = None,
 ) -> None:
     """답방(최근 내 글에 댓글을 단 사람의 최신 글) 다음 이웃 찾기(주제별 보기의 글)에 댓글을 달고 공감을 누른다.
@@ -544,7 +536,6 @@ def comment(
         with run_lock(lock_path(settings.paths.home_dir)), _alert_on_crash(console, settings, "blog comment"):
             outcome = run_comment(
                 settings,
-                confirm=_ask_comment if confirm else None,
                 run_limit=comment_count,
                 trigger_type="MANUAL",
                 environ=os.environ,
@@ -556,18 +547,13 @@ def comment(
     raise typer.Exit(code=outcome.exit_code)
 
 
-def _ask_comment(summary: str) -> bool:
-    Console().print(Text(summary))
-    return _confirm(COMMENT_CONFIRM_ASK)
-
-
 def _print_comments(console: Console, report: CommentReport) -> None:
     for line in (reply_line(report), theme_line(report)):
         if line is not None:
             console.print(Text(line))
     table = Table("블로그 · 글", "결과", "제목", Column("댓글 · 사유", overflow="fold"))
     for outcome in report.outcomes:
-        detail = outcome.comment if outcome.result in ("COMMENTED", "DECLINED") else outcome.reason
+        detail = outcome.comment if outcome.result == "COMMENTED" else outcome.reason
         if outcome.result == "COMMENTED" and not outcome.liked:
             detail = f"{detail} (공감은 눌림 표시를 확인하지 못함)"
         label = COMMENT_RESULTS[outcome.result]

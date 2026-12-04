@@ -19,7 +19,6 @@ from blog_auto.commenter.flow import (
     CommentReport,
     CommentStop,
     CommentsView,
-    Confirm,
     LikeView,
     Posted,
     PostView,
@@ -49,6 +48,7 @@ class FakePost:
     mine: bool = False
     stop_on_open: bool = False
     fail_on_open: bool = False
+    fail_before_click: bool = False
     stop_after_click: bool = False
     fail_after_click: bool = False
     interrupt_after_click: bool = False
@@ -126,10 +126,9 @@ class FakeDriver:
         shots_dir: Path,
         before_click: Callable[[], None],
         after_posted: Callable[[], None],
-        confirm: Confirm | None,
     ) -> Posted:
-        if confirm is not None and not confirm(text):
-            return Posted(declined=True, liked=None)
+        if self.current.fail_before_click:
+            raise RuntimeError("「등록」을 누르지 않았습니다 — 입력칸 글자가 댓글과 다릅니다")
         before_click()
         self.posted.append(text)
         if self.current.stop_after_click:
@@ -143,7 +142,7 @@ class FakeDriver:
             raise CommentStop(FailureKind.AUTH, "가드가 누르지 않았습니다 — 이미 눌린 공감입니다")
         if self.current.fail_after_posted:
             raise RuntimeError("공감 버튼을 기다리다 시간이 다 됐습니다")
-        return Posted(declined=False, liked=True)
+        return Posted(liked=True)
 
     def request_buddy(
         self,
@@ -151,15 +150,12 @@ class FakeDriver:
         *,
         shots_dir: Path,
         before_click: Callable[[], None],
-        confirm: Confirm | None,
     ) -> BuddyResult:
         self.requested.append(message)
         if self.current.buddy_error is not None:
             raise self.current.buddy_error
         if self.current.buddy != "REQUESTED":
             return BuddyResult(self.current.buddy, f"{self.current.buddy} 꼴")
-        if confirm is not None and not confirm(message):
-            return BuddyResult("DECLINED", "누르지 않기로 함")
         before_click()
         return BuddyResult("REQUESTED")
 
@@ -226,7 +222,7 @@ class World:
             self.driver.commenters.append(Commenter(blog_id, NOW - timedelta(hours=number)))
             self.driver.latest[blog_id] = str(100 + number)
 
-    def run(self, *, confirm: Confirm | None = None, run_limit: int | None = None) -> CommentReport:
+    def run(self, *, run_limit: int | None = None) -> CommentReport:
         return run_comments(
             self.settings,
             self.connection,
@@ -234,7 +230,6 @@ class World:
             run_log=self.run_log,
             caller=self.caller,
             driver_factory=self._launch,
-            confirm=confirm,
             run_limit=run_limit,
             now=lambda: NOW,
             rng=random.Random(7),
@@ -617,16 +612,6 @@ def test_visit_cap_counts_from_the_smaller_of_todays_remaining_clicks_and_the_ru
         assert report.stopped is not None and "여는 글 상한" in report.stopped
 
 
-def test_declined_comment_does_not_count_toward_the_run_limit(world: World) -> None:
-    answers = iter([False, True, True])
-    world.theme(("a_blog", "1"), ("b_blog", "2"), ("c_blog", "3"))
-
-    report = world.run(confirm=lambda _summary: next(answers), run_limit=1)
-
-    assert [outcome.result for outcome in report.outcomes] == ["DECLINED", "COMMENTED"]
-    assert ("c_blog", "3") not in world.driver.opened
-
-
 def test_click_that_ends_in_a_failure_still_counts_toward_the_run_limit(world: World) -> None:
     world.driver.posts[("a_blog", "1")] = FakePost(fail_after_click=True)
     world.theme(("a_blog", "1"), ("b_blog", "2"))
@@ -693,9 +678,9 @@ def test_a_post_that_passed_every_page_check_starts_the_failure_count_over(world
     failing = FakePost(fail_on_open=True)
     _theme_posts(world, failing, FakePost(), failing, FakePost())
 
-    report = world.run(confirm=lambda _summary: False)
+    report = world.run()
 
-    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "DECLINED", "FAILED", "DECLINED"]
+    assert [outcome.result for outcome in report.outcomes] == ["FAILED", "COMMENTED", "FAILED", "COMMENTED"]
     assert report.stopped is None
 
 
@@ -894,21 +879,13 @@ def test_usage_limit_from_the_ai_stops_the_run(world: World) -> None:
     assert ("b_blog", "2") not in world.driver.opened
 
 
-def test_declined_comment_is_not_counted_as_a_click(world: World) -> None:
-    world.theme(("a_blog", "1"))
-
-    report = world.run(confirm=lambda _summary: False)
-
-    assert report.outcomes[0].result == "DECLINED"
-    assert comment_db.count_clicks_since(world.connection, "2026-11-26T00:00:00+09:00") == 0
-
-
-def test_a_declined_draft_still_reaches_the_next_prompt_as_a_recent_comment(world: World) -> None:
+def test_a_draft_stopped_before_the_click_still_reaches_the_next_prompt_as_a_recent_comment(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(fail_before_click=True)
     world.theme(("a_blog", "1"), ("b_blog", "2"))
 
-    world.run(confirm=lambda _summary: False)
+    world.run()
 
-    assert comment_db.recent_comments(world.connection, 10) == []
+    assert _good(1) not in comment_db.recent_comments(world.connection, 10)
     assert _good(1) in world.caller.prompts[1]
 
 
@@ -1318,16 +1295,6 @@ def test_request_guard_stop_ends_the_run_and_still_reports_the_registered_commen
     assert report.stop_kind is FailureKind.AUTH
     assert [(outcome.result, outcome.buddy) for outcome in report.outcomes] == [("COMMENTED", "FAILED")]
     assert ("b_blog", "2") not in world.driver.opened
-
-
-def test_declined_request_is_recorded_without_a_click(world: World) -> None:
-    answers = iter([True, False])
-    world.theme(("a_blog", "1"))
-
-    report = world.run(confirm=lambda _summary: next(answers))
-
-    assert (report.outcomes[0].result, report.outcomes[0].buddy) == ("COMMENTED", "DECLINED")
-    assert _buddy_rows(world) == [("a_blog", "DECLINED", False)]
 
 
 def test_daily_request_cap_ends_the_neighbor_finding_before_the_next_post(

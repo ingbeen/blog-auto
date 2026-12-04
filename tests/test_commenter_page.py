@@ -2,11 +2,12 @@ import json
 import random
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Frame, Locator, Page, Route, sync_playwright
 
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
@@ -14,9 +15,11 @@ from blog_auto.commenter import page as page_module
 from blog_auto.commenter.flow import Commenter, CommentStop
 from blog_auto.commenter.page import (
     COMMENT_INPUT,
+    SCROLL_EDGE_PIXELS,
     AdminRow,
     ChromeCommentDriver,
     admin_row,
+    back_up_target,
     buddy_label,
     buddy_window_state,
     comment_count,
@@ -24,6 +27,7 @@ from blog_auto.commenter.page import (
     post_text,
     read_comment_count,
     require_write_box_ready,
+    wheel_delta,
 )
 from blog_auto.config import load_settings
 
@@ -617,10 +621,9 @@ def _message_box_with(oninput: str) -> str:
     return BUDDY_APPLY.replace('<textarea name="message"', f'<textarea oninput="{oninput}" name="message"')
 
 
-def _request(driver: ChromeCommentDriver, events: list[str], tmp_path: Path, answer: bool | None = None) -> str:
-    confirm = None if answer is None else (lambda _summary: answer)
+def _request(driver: ChromeCommentDriver, events: list[str], tmp_path: Path) -> str:
     result = driver.request_buddy(
-        BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: events.append("click"), confirm=confirm
+        BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: events.append("click")
     )
     return result.state
 
@@ -690,13 +693,6 @@ def test_request_already_pending_is_known_from_the_alert_after_the_first_next(
     assert events == ["first"]
 
 
-def test_request_declined_at_the_confirm_sends_no_message(buddy_site: BuddySite, tmp_path: Path) -> None:
-    driver, events, _ = buddy_site(_buddy_first())
-
-    assert _request(driver, events, tmp_path, answer=False) == "DECLINED"
-    assert events == ["first"]
-
-
 def test_request_whose_message_box_differs_from_the_message_fails_before_recording_the_click(
     buddy_site: BuddySite, tmp_path: Path
 ) -> None:
@@ -724,22 +720,33 @@ def test_request_with_an_alert_while_typing_the_message_never_clicks_the_last_ne
     assert events == ["first"]
 
 
-def test_request_with_an_alert_while_waiting_for_the_confirm_never_clicks_the_last_next(
-    buddy_site: BuddySite, context: BrowserContext, tmp_path: Path
+def test_request_stops_typing_once_the_focus_leaves_the_message_box(buddy_site: BuddySite, tmp_path: Path) -> None:
+    tabbed = _message_box_with("if(this.value.length===2){document.querySelector('a._addBothBuddy').focus();}")
+    driver, events, _ = buddy_site(_buddy_first(), after_first=tabbed)
+
+    with pytest.raises(
+        RuntimeError, match=r"치는 도중 포커스가 신청 메시지 칸을 벗어나 멈췄습니다 \(지금 포커스: 'a'\)"
+    ):
+        _request(driver, events, tmp_path)
+
+    assert events == ["first"]
+
+
+def test_request_with_an_alert_after_the_message_is_checked_never_clicks_the_last_next(
+    buddy_site: BuddySite, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     driver, events, _ = buddy_site(_buddy_first())
+    checked = page_module._before_last_next
 
-    def confirm(_summary: str) -> bool:
-        window = next(page for page in context.pages if "BuddyAdd" in page.url)
-        window.evaluate("() => { setTimeout(() => alert('확인 대기 중 알림'), 0); }")
-        window.wait_for_timeout(500)
-        return True
+    def check_then_alert(popup: Page, dialogs: list[str], message: str) -> object:
+        result = checked(popup, dialogs, message)
+        popup.evaluate("() => { setTimeout(() => alert('쉬는 사이 알림'), 0); }")
+        popup.wait_for_timeout(500)
+        return result
 
-    result = driver.request_buddy(
-        BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: events.append("click"), confirm=confirm
-    )
+    monkeypatch.setattr(page_module, "_before_last_next", check_then_alert)
 
-    assert (result.state, events) == ("UNKNOWN", ["first"])
+    assert (_request(driver, events, tmp_path), events) == ("UNKNOWN", ["first"])
 
 
 def test_request_with_an_alert_on_the_post_instead_of_a_window_keeps_the_alert_as_an_unknown_window(
@@ -752,7 +759,7 @@ def test_request_with_an_alert_on_the_post_instead_of_a_window_keeps_the_alert_a
     )
     driver, events, _ = buddy_site(_buddy_first(), post=post)
 
-    result = driver.request_buddy(BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: None, confirm=None)
+    result = driver.request_buddy(BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: None)
 
     assert (result.state, "하루 신청 한도" in (result.detail or "")) == ("UNKNOWN", True)
     assert events == []
@@ -779,3 +786,207 @@ def test_request_window_state_is_read_from_its_title_form_and_mutual_choice(page
     page.set_content(html)
 
     assert buddy_window_state(page)[0] == state
+
+
+POST_FRAME_PAGE = (
+    '<html style="height:100%"><body style="margin:0;height:100%">'
+    '<iframe name="mainFrame" src="/PostView.naver" style="display:block;width:100%;height:100%;border:0"></iframe>'
+    "</body></html>"
+)
+POST_FRAME_BODY = (
+    '<html><body style="margin:0"><div style="height:2000px"></div><script>'
+    "window.wheels = [];"
+    "addEventListener('wheel', (e) => wheels.push("
+    "[e.deltaY, scrollY, document.scrollingElement.scrollHeight - innerHeight]), {passive: false});"
+    "</script></body></html>"
+)
+Wheel = tuple[float, float, float]
+
+
+@pytest.fixture
+def read_post(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., list[Wheel]]:
+    monkeypatch.setattr(page_module, "SCROLL_PAUSE_SECONDS", (0.25, 0.25))
+    monkeypatch.setattr(page_module, "SCROLL_PIXELS", (500, 500))
+
+    def answer(route: Route) -> None:
+        body = POST_FRAME_BODY if urlparse(route.request.url).path == "/PostView.naver" else POST_FRAME_PAGE
+        route.fulfill(status=200, body=body, content_type="text/html; charset=utf-8")
+
+    context.route("https://blog.naver.com/**", answer)
+
+    def read(seed: int, start: int = 0) -> list[Wheel]:
+        settings = load_settings(write_config({}), tmp_path / ".env")
+        driver = ChromeCommentDriver(context, settings, random.Random(seed))
+        tab = driver._tab()
+        tab.goto("https://blog.naver.com/a_blog/1")
+        frame = tab.frame(name="mainFrame")
+        if frame is None:
+            raise RuntimeError("시험 화면에 글 프레임이 없습니다")
+        frame.wait_for_load_state("load")
+        frame.evaluate("(y) => scrollTo(0, y)", start)
+        driver._frame, driver._log_no = frame, "1"
+        driver.dwell(4)
+        return [(delta, top, end) for delta, top, end in frame.evaluate("() => wheels")]
+
+    return read
+
+
+def test_reading_never_wheels_down_once_the_post_frame_is_at_its_bottom(
+    read_post: Callable[..., list[Wheel]],
+) -> None:
+    wheels = read_post(7)
+
+    at_bottom = [delta for delta, top, end in wheels if top >= end - 1]
+    assert at_bottom
+    assert all(delta < 0 for delta in at_bottom)
+
+
+@pytest.mark.parametrize("seed", [7, 16])
+def test_reading_goes_back_up_past_the_middle_but_not_to_the_top_and_then_down_again(
+    read_post: Callable[..., list[Wheel]], seed: int
+) -> None:
+    wheels = read_post(seed)
+
+    turns = [(top, end) for (before, _, _), (delta, top, end) in pairwise(wheels) if before < 0 < delta]
+    assert turns
+    top, end = turns[0]
+    assert 0 < top <= end / 2
+
+
+def test_reading_goes_back_up_only_to_around_the_middle_of_what_lies_below_where_it_started(
+    read_post: Callable[..., list[Wheel]],
+) -> None:
+    wheels = read_post(7, start=600)
+
+    turns = [(top, end) for (before, _, _), (delta, top, end) in pairwise(wheels) if before < 0 < delta]
+    assert turns
+    top, end = turns[0]
+    assert 600 + (end - 600) / 4 <= top <= 600 + (end - 600) / 2
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_bottom_within_the_edge_sets_a_target_past_the_middle_of_the_post_but_not_near_its_head(seed: int) -> None:
+    target = back_up_target(None, 1000 - SCROLL_EDGE_PIXELS, 400, 1000, random.Random(seed))
+
+    assert target is not None
+    assert 400 + 600 / 4 <= target <= 400 + 600 / 2
+
+
+@pytest.mark.parametrize(
+    ("target", "top", "expected"),
+    [
+        (None, 1000 - SCROLL_EDGE_PIXELS - 1, None),
+        (400.0, 401.0, 400.0),
+        (400.0, 400.0, None),
+        (5.0, SCROLL_EDGE_PIXELS, None),
+        (556.97, 557.0, None),
+    ],
+    ids=[
+        "above_the_bottom_keeps_down",
+        "below_the_target_keeps_up",
+        "at_the_target_turns_down",
+        "at_the_top_turns_down",
+        "top_rounded_to_a_whole_pixel_past_the_target_turns_down",
+    ],
+)
+def test_reading_turns_only_at_the_bottom_at_its_target_or_at_the_top(
+    target: float | None, top: float, expected: float | None
+) -> None:
+    assert back_up_target(target, top, 0, 1000, random.Random(7)) == expected
+
+
+@pytest.mark.parametrize("end", [0, 15], ids=["cannot_scroll", "scrolls_only_within_the_edge"])
+def test_post_frame_without_room_to_go_back_keeps_wheeling_down(end: int) -> None:
+    assert back_up_target(None, end, 0, end, random.Random(7)) is None
+
+
+@pytest.mark.parametrize(
+    ("target", "top", "expected"),
+    [(None, 600.0, 500), (400.0, 1000.0, -500), (400.0, 600.0, -200)],
+    ids=["down_by_the_wheel", "up_by_the_wheel", "up_only_as_far_as_the_target"],
+)
+def test_going_back_up_stops_at_its_target_instead_of_passing_it(
+    target: float | None, top: float, expected: float
+) -> None:
+    assert wheel_delta(target, top, 500) == expected
+
+
+COMMENT_LOG_NO = "100000000010"
+COMMENT_TEXT = "창가 룸 글 잘 봤어요"
+COMMENT_PAGE = (
+    f'<html><body><div id="{BOX_ID}"><div class="u_cbox_write_wrap">'
+    f'<div class="u_cbox_text" contenteditable="true" id="{BOX_ID}__write_textarea"></div>'
+    '<span class="u_cbox_count_num">0</span><input type="checkbox" class="u_cbox_secret_check">'
+    f"{SUBMIT_TAG}>등록</button></div></div><script>"
+    "const field = document.querySelector('.u_cbox_text');"
+    "field.addEventListener('input', () => {"
+    "document.querySelector('.u_cbox_count_num').textContent = field.innerText.length; });"
+    "</script></body></html>"
+)
+
+
+def test_comment_changed_while_pausing_before_the_register_click_is_never_clicked(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(page_module, "PAUSE_SECONDS", (0.0, 0.0))
+    typing = {"typing_ms_min = 100": "typing_ms_min = 0", "typing_ms_max = 300": "typing_ms_max = 0"}
+    driver = ChromeCommentDriver(context, load_settings(write_config(typing), tmp_path / ".env"), random.Random(7))
+    tab = driver._tab()
+    tab.set_content(COMMENT_PAGE)
+    driver._frame, driver._log_no = tab.main_frame, COMMENT_LOG_NO
+    checked = ChromeCommentDriver._before_submit
+    typed: list[str] = []
+
+    def check_then_someone_types(
+        self: ChromeCommentDriver, frame: Frame, box: Locator, field: Locator, field_id: str, text: str
+    ) -> list[str]:
+        problems = checked(self, frame, box, field, field_id, text)
+        if not typed:
+            tab.keyboard.type("!")
+            typed.append("!")
+        return problems
+
+    monkeypatch.setattr(ChromeCommentDriver, "_before_submit", check_then_someone_types)
+    clicks: list[str] = []
+
+    with pytest.raises(RuntimeError, match="누르기 직전"):
+        driver.post_comment(
+            COMMENT_TEXT,
+            shots_dir=tmp_path / "shots",
+            before_click=lambda: clicks.append("click"),
+            after_posted=lambda: None,
+        )
+
+    assert clicks == []
+
+
+def test_comment_typing_stops_once_the_focus_leaves_the_field_so_its_keys_never_press_register(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(page_module, "PAUSE_SECONDS", (0.0, 0.0))
+    typing = {"typing_ms_min = 100": "typing_ms_min = 0", "typing_ms_max = 300": "typing_ms_max = 0"}
+    driver = ChromeCommentDriver(context, load_settings(write_config(typing), tmp_path / ".env"), random.Random(7))
+    tab = driver._tab()
+    tabbed = COMMENT_PAGE.replace(SUBMIT_TAG, f'{SUBMIT_TAG} onclick="window.registered = true"').replace(
+        "</script>",
+        "field.addEventListener('input', () => {"
+        " if (field.innerText.length === 2) document.querySelector('button.u_cbox_btn_upload').focus(); });"
+        "</script>",
+    )
+    tab.set_content(tabbed)
+    driver._frame, driver._log_no = tab.main_frame, COMMENT_LOG_NO
+    clicks: list[str] = []
+
+    with pytest.raises(
+        RuntimeError, match=r"치는 도중 포커스가 댓글 입력칸을 벗어나 멈췄습니다 \(지금 포커스: 'button'\)"
+    ):
+        driver.post_comment(
+            COMMENT_TEXT,
+            shots_dir=tmp_path / "shots",
+            before_click=lambda: clicks.append("click"),
+            after_posted=lambda: None,
+        )
+
+    assert (tab.evaluate("() => window.registered === true"), clicks) == (False, [])

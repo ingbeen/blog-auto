@@ -87,7 +87,7 @@ uv run blog save --post-dir runs/<실행 키>/<글 폴더> --confirm    # post.j
 ### 댓글 · 공감
 
 ```bash
-uv run blog comment --confirm    # 답방 · 이웃 찾기 글에 댓글 · 공감 · 서로이웃 신청 — 「등록」과 신청의 마지막 「다음」을 누르기 직전마다 y 를 받는다
+uv run blog comment              # 답방 · 이웃 찾기 글에 댓글 · 공감 · 서로이웃 신청
 ```
 
 ### 점검

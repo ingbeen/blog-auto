@@ -23,7 +23,6 @@ from blog_auto.commenter.flow import (
     Commenter,
     CommentStop,
     CommentsView,
-    Confirm,
     LikeView,
     Posted,
     PostView,
@@ -82,7 +81,14 @@ POLL_SECONDS = 0.5
 PAUSE_SECONDS = (1.5, 3.5)
 SCROLL_PAUSE_SECONDS = (2.0, 6.0)
 SCROLL_PIXELS = (250, 700)
+SCROLL_EDGE_PIXELS = 10
+SCROLL_TOP_ROUNDING_PIXELS = 1
+SCROLL_BACK_TO_RATIO = (0.35, 0.5)
+SCROLL_POSITION_JS = (
+    "() => { const s = document.scrollingElement; return [s.scrollTop, s.scrollHeight - s.clientHeight]; }"
+)
 ACTIVE_ID_JS = "() => document.activeElement ? document.activeElement.id : null"
+FOCUSED_JS = "() => { const a = document.activeElement; return a ? a.id || a.tagName.toLowerCase() : null; }"
 FOCUS_TRY_JS = "(el) => { el.focus(); return document.activeElement === el; }"
 VIEWPORT_JS = "() => [window.innerWidth, window.innerHeight]"
 RSS_NOT_FOUND = 404
@@ -250,6 +256,19 @@ def post_text(data: Mapping[str, Any]) -> tuple[str, str, bool]:
     return title, "\n".join(lines), data.get("containerCount") == 1
 
 
+def back_up_target(target: float | None, top: float, start: float, end: float, rng: random.Random) -> float | None:
+    if target is not None:
+        return None if top < max(target, SCROLL_EDGE_PIXELS) + SCROLL_TOP_ROUNDING_PIXELS else target
+    if top < end - SCROLL_EDGE_PIXELS:
+        return None
+    back_to = start + (end - start) * rng.uniform(*SCROLL_BACK_TO_RATIO)
+    return back_to if back_to < top - SCROLL_EDGE_PIXELS else None
+
+
+def wheel_delta(target: float | None, top: float, pixels: int) -> float:
+    return pixels if target is None else -min(pixels, top - target)
+
+
 class ChromeCommentDriver:
     def __init__(self, context: BrowserContext, settings: Settings, rng: random.Random) -> None:
         self._context = context
@@ -363,11 +382,16 @@ class ChromeCommentDriver:
 
     def dwell(self, seconds: float) -> None:
         page = self._tab()
+        frame, _ = self._current()
         width, height = page.evaluate(VIEWPORT_JS)
         page.mouse.move(width / 2, height / 2)
+        start, _ = frame.evaluate(SCROLL_POSITION_JS)
+        target: float | None = None
         deadline = time.monotonic() + seconds
         while (left := deadline - time.monotonic()) > 0:
-            page.mouse.wheel(0, self._rng.randint(*SCROLL_PIXELS))
+            top, end = frame.evaluate(SCROLL_POSITION_JS)
+            target = back_up_target(target, top, start, end, self._rng)
+            page.mouse.wheel(0, wheel_delta(target, top, self._rng.randint(*SCROLL_PIXELS)))
             time.sleep(min(left, self._rng.uniform(*SCROLL_PAUSE_SECONDS)))
 
     def open_comments(self) -> CommentsView:
@@ -420,7 +444,6 @@ class ChromeCommentDriver:
         shots_dir: Path,
         before_click: Callable[[], None],
         after_posted: Callable[[], None],
-        confirm: Confirm | None,
     ) -> Posted:
         frame, log_no = self._current()
         page = self._tab()
@@ -434,26 +457,22 @@ class ChromeCommentDriver:
         field_id = field.get_attribute("id")
         if not field_id or frame.evaluate(ACTIVE_ID_JS) != field_id:
             raise RuntimeError("포커스가 댓글 입력칸이 아니라 치지 않았습니다")
-        config = self._settings.comment
-        for char in text:
-            page.keyboard.type(char)
-            time.sleep(self._rng.randint(config.typing_ms_min, config.typing_ms_max) / 1000)
-        time.sleep(1)
+        self._type_into(page, frame, field_id, text, "댓글 입력칸")
         problems = self._before_submit(frame, box, field, field_id, text)
         shots_dir.mkdir(parents=True, exist_ok=True)
         box.locator(WRITE_WRAP).first.screenshot(path=shots_dir / "before-submit.png")
         if problems:
             raise RuntimeError("「등록」을 누르지 않았습니다 — " + " · ".join(problems))
-        if confirm is not None and not confirm(f"댓글 ({len(text)}자): {text}\n화면: {shots_dir}"):
-            return Posted(declined=True, liked=None)
         self._pause()
+        if problems := self._before_submit(frame, box, field, field_id, text):
+            raise RuntimeError("「등록」을 누르지 않았습니다 — 누르기 직전 다시 보니 " + " · ".join(problems))
         before_click()
         self._guarded(lambda: safe_submit_comment(box))
         self._wait_posted(frame, text)
         after_posted()
         box.screenshot(path=shots_dir / "after-submit.png")
         self._pause()
-        return Posted(declined=False, liked=self._like(frame, log_no, shots_dir))
+        return Posted(liked=self._like(frame, log_no, shots_dir))
 
     def request_buddy(
         self,
@@ -461,7 +480,6 @@ class ChromeCommentDriver:
         *,
         shots_dir: Path,
         before_click: Callable[[], None],
-        confirm: Confirm | None,
     ) -> BuddyResult:
         frame, _ = self._current()
         button = _visible_buddy_button(frame)
@@ -488,7 +506,7 @@ class ChromeCommentDriver:
         popup.on("dialog", keep)
         shots_dir.mkdir(parents=True, exist_ok=True)
         try:
-            return self._request_in(popup, dialogs, message, shots_dir, before_click, confirm)
+            return self._request_in(popup, dialogs, message, shots_dir, before_click)
         finally:
             if not popup.is_closed():
                 popup.close()
@@ -500,7 +518,6 @@ class ChromeCommentDriver:
         message: str,
         shots_dir: Path,
         before_click: Callable[[], None],
-        confirm: Confirm | None,
     ) -> BuddyResult:
         popup.wait_for_load_state("load")
         _wait_in_window(popup, dialogs, lambda: popup.locator(BUDDY_WINDOW_FORMS).count() > 0)
@@ -527,9 +544,6 @@ class ChromeCommentDriver:
         popup.screenshot(path=shots_dir / "buddy-before.png")
         if (stopped := _before_last_next(popup, dialogs, message)) is not None:
             return stopped
-        summary = f"서로이웃 신청 메시지 ({len(message)}자): {message}\n화면: {shots_dir}"
-        if confirm is not None and not confirm(summary):
-            return BuddyResult("DECLINED", "누르지 않기로 함")
         self._pause()
         if (stopped := _before_last_next(popup, dialogs, message)) is not None:
             return stopped
@@ -554,9 +568,14 @@ class ChromeCommentDriver:
         field.focus()
         if popup.evaluate(ACTIVE_ID_JS) != BUDDY_MESSAGE_ID:
             raise RuntimeError("포커스가 신청 메시지 칸이 아니라 치지 않았습니다")
+        self._type_into(popup, popup, BUDDY_MESSAGE_ID, message, "신청 메시지 칸")
+
+    def _type_into(self, page: Page, scope: Page | Frame, field_id: str, text: str, field_name: str) -> None:
         config = self._settings.comment
-        for char in message:
-            popup.keyboard.type(char)
+        for char in text:
+            if (focused := scope.evaluate(FOCUSED_JS)) != field_id:
+                raise RuntimeError(f"치는 도중 포커스가 {field_name}을 벗어나 멈췄습니다 (지금 포커스: {focused!r})")
+            page.keyboard.type(char)
             time.sleep(self._rng.randint(config.typing_ms_min, config.typing_ms_max) / 1000)
         time.sleep(1)
 
@@ -620,7 +639,10 @@ class ChromeCommentDriver:
 
     def _current(self) -> tuple[Frame, str]:
         if self._frame is None or self._log_no is None:
-            raise RuntimeError("내부 불변조건 위반: 글을 열기 전에 댓글 상자를 찾음")
+            raise RuntimeError(
+                f"내부 불변조건 위반: 글을 열기 전에 글 화면을 다룸 (frame 없음={self._frame is None},"
+                f" log_no={self._log_no!r})"
+            )
         return self._frame, self._log_no
 
     def _tab(self) -> Page:
