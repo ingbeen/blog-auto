@@ -340,5 +340,7 @@ def test_the_usage_day_is_the_utc_date(moment: datetime, day: str) -> None:
 def test_the_photo_prompt_wraps_the_scene_with_the_style_and_ends_it_with_a_period(scene: str) -> None:
     prompt = photo_prompt(scene)
 
-    assert prompt.startswith("A candid documentary-style photograph of a bowl of rice on a table. Shot on a 35mm")
+    assert "a bowl of rice on a table. " in prompt
+    assert not prompt.startswith("a bowl of rice")
+    assert "  " not in prompt
     assert "\n" not in prompt

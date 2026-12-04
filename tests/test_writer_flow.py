@@ -20,7 +20,7 @@ from blog_auto.db.connection import connect
 from blog_auto.db.indicators import upsert_points
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
 from blog_auto.db.season import StoredEvent, upsert_events, written_signatures
-from blog_auto.images.photo import Photo, PhotoError
+from blog_auto.images.photo import Photo, PhotoError, photo_prompt
 from blog_auto.models import (
     CardKind,
     DisclaimerBlock,
@@ -1422,7 +1422,7 @@ def test_photo_is_made_from_the_scene_checked_with_the_image_and_saved_under_its
     post_dir = outcome.posts[0].post_dir
     assert package.images["1"] == "images/block-1-photo.jpg"
     assert (post_dir / "images" / "block-1-photo.jpg").read_bytes() == b"\xff\xd8\xffmade"
-    assert photos.made[0][0].startswith(f"A candid documentary-style photograph of {SCENE} Shot on a 35mm lens")
+    assert photos.made[0][0] == photo_prompt(SCENE)
     assert caller.images == [("PHOTO_CHECK", (post_dir / "images" / "photo-1-1.jpg",))]
     assert not [note for note in outcome.posts[0].notes if "생성 사진" in note]
 

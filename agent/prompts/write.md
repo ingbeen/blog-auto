@@ -171,9 +171,9 @@
 
 ### 생성 사진 — 장면 문장
 
-프로그램이 `spec` 의 장면 문장으로 실사 사진을 만들어 넣는다. 글마다 {{ photo_min }} ~ {{ photo_max }}장, 큰 절의 첫 문단 바로 뒤처럼 글의 흐름을 쉬어 가는 자리에 — 독자가 그 절의 상황을 떠올리게 하는 장면으로.
+프로그램이 `spec` 의 장면 문장으로 펜 담채(펜 선 + 수채) 그림을 만들어 넣는다. 글마다 {{ photo_min }} ~ {{ photo_max }}장, 큰 절의 첫 문단 바로 뒤처럼 글의 흐름을 쉬어 가는 자리에 — 독자가 그 절의 상황을 떠올리게 하는 장면으로.
 
-- `spec` 은 **영어 산문 한두 문장, 30 ~ 80단어**. 소문자 관사로 시작해 마침표로 끝나는 장면 묘사다 (예: `a smiling Korean woman in her thirties with shoulder-length black hair, wearing a coral knit sweater, opening a small gift box of dried persimmons at a wooden kitchen table.`) — 앞에 「사진」이라는 말과 뒤의 촬영 · 색감 문구는 프로그램이 붙이므로 쓰지 않는다
+- `spec` 은 **영어 산문 한두 문장, 30 ~ 80단어**. 소문자 관사로 시작해 마침표로 끝나는 장면 묘사다 (예: `a smiling Korean woman in her thirties with shoulder-length black hair, wearing a coral knit sweater, opening a small gift box of dried persimmons at a wooden kitchen table.`) — 앞뒤의 그림체 문구는 프로그램이 붙이므로 그림체 · 화풍 말(`watercolor`, `cute`, `dot eyes` 같은)과 사진 · 촬영 · 색감 말(`photo`, `lens`, `depth of field`, `cinematic`, `film grain` 같은)을 쓰지 않는다
 - 순서: 주제 · 동작 → 장소 → 빛 → 구도. 중요한 것을 앞에
 - 사람에게 한국 단서를 적는다(`Korean woman in her thirties`, `Korean couple`). 사람 수를 정확히 적고(`a young Korean couple`, `a mother and her young daughter`), 동작은 구체적으로(`walking hand in hand with her mother` — 「holding a parent's hand」 같은 말은 허공에 손이 뜬다)
 - 상차림 · 풍경에도 한국 단서를 적는다(밥 · 김치 · 초장 · 보자기에 싼 선물 · 낮은 산 · 논)
@@ -181,8 +181,8 @@
 - 원하지 않는 것을 부정문으로 쓰지 않는다(「no text」 · 「without logo」 — 오히려 그것이 생긴다). 원하는 모습을 쓴다(`clean surfaces`, `plain`)
 - **실제 장소 · 건물 · 인물 · 사건 · 상표를 알아볼 수 있게 쓰지 않는다** — 축제 글도 그 장소가 아니라 가까운 장면(등불 · 손잡은 가족 · 음식). 영화 · OTT 글은 작품(포스터 · 장면 · 배우 · 로고)이 아니라 보는 장면과 장르 분위기 — 극장 좌석과 화면의 장르 풍경, 집 소파와 TV
 - 숫자는 영어 낱말로(`two mugs`) — 아라비아 숫자를 쓰지 않는다
-- `alt` 는 사진 내용을 한국어 한 줄로, `caption` 은 `null`
-- 글의 숫자 · 날짜 · 제도 내용을 사진으로 설명하지 않는다 — 사진은 분위기 · 상황이고, 정보는 본문 · 카드가 맡는다
+- `alt` 는 그림 내용을 한국어 한 줄로, `caption` 은 `null`
+- 글의 숫자 · 날짜 · 제도 내용을 그림으로 설명하지 않는다 — 그림은 분위기 · 상황이고, 정보는 본문 · 카드가 맡는다
 
 ### 강조 — 중요한 곳만
 

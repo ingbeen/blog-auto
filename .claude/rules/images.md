@@ -25,7 +25,7 @@ paths:
 | 요약 카드 · 일정 카드 | `templates/card.html` → 크롬 렌더. 1080×810(4:3), 카드 제목 + 항목 줄 — 요약 카드는 번호, 일정 카드는 「라벨 · 값」 두 칸. 색은 그 글의 대표 이미지와 같은 쌍. 항목이 상자(`#box`) 밖으로 나가면 글자를 0.94배씩 10번까지 줄여 다시 그리고, 끝내 넘치면 그 글을 멈춘다(대표 이미지와 같음) |
 | 차트 | matplotlib + 번들 폰트 → PNG. 데이터는 수집한 ECOS 지표(`indicators`)만, 모양은 지표마다 `chart_style`, 아래에 「출처: 한국은행 경제통계시스템(ECOS)」(약관 제7조②). 작성 단계에는 지표 목록만 넘기고 값은 넘기지 않는다 — 차트 수치를 본문에 옮겨 쓰지 않게. 데이터랩 추이 · 리서치 수치 차트는 쓰지 않는다(데이터랩 약관 미검증, 지어낸 점 방지) |
 | 일러스트 | `claude -p` 가 SVG 로 그린다 → SVG 검사(`.claude/rules/gates.md` 「검사」) → 통과한 트리를 다시 직렬화 → 같은 크롬에서 렌더 → PNG. 일러스트가 다른 글꼴을 적어도 번들 폰트로 그린다 |
-| 생성 사진 | 작성 AI 가 쓴 영어 장면 문장(`spec`)에 촬영 · 색감 문구를 붙여(`agent/prompts/photo.md`) Cloudflare Workers AI(설정 `[images] photo_model`)가 만든다 → `claude -p` 가 사진을 보고 확인 → 걸리면 새 seed 로 다시 → JPEG 그대로. `.claude/rules/photo.md` |
+| 생성 사진 | 작성 AI 가 쓴 영어 장면 문장(`spec`)에 그림체 문구(펜 담채)를 붙여(`agent/prompts/photo.md`) Cloudflare Workers AI(설정 `[images] photo_model`)가 만든다 → `claude -p` 가 그림을 보고 확인 → 걸리면 새 seed 로 다시 → JPEG 그대로. `.claude/rules/photo.md` |
 
 ## 제목 카드
 
