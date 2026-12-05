@@ -444,8 +444,9 @@ def test_scheduled_run_collects_writes_saves_and_notifies_once(write_config: Wri
     assert len(sender.sent) == 1
     text, silent = sender.sent[0]
     assert silent is True
-    assert text.splitlines()[0].endswith("예약 실행")
-    assert text.splitlines()[1] == "임시저장 1 / 목표 1편"
+    assert text.splitlines()[0] == "\N{LARGE RED CIRCLE} 확인 필요 — 수집 경고 1"
+    assert text.splitlines()[1].endswith("예약 실행")
+    assert text.splitlines()[2] == "임시저장 1 / 목표 1편"
 
 
 @pytest.mark.parametrize(("request_", "closes"), [(SCHEDULE, True), (MANUAL_ONE, False)], ids=["schedule", "manual"])
@@ -478,7 +479,7 @@ def test_missing_naver_keys_flag_urgent_and_write_from_earlier_candidates(no_key
     outcome = _run(no_keys, MANUAL_ONE, sender=sender, driver=driver)
 
     assert driver.saved == ["근로장려금 신청 정리"]
-    assert sender.sent[0][0].splitlines()[2].startswith("[긴급] 수집: .env 에 값이 없습니다")
+    assert sender.sent[0][0].splitlines()[3].startswith("[긴급] 수집: .env 에 값이 없습니다")
     assert outcome.exit_code == 1
 
 
@@ -636,6 +637,25 @@ def test_running_lock_refuses_a_second_run(settings: Settings) -> None:
     assert outcome.refused is not None and "진행 중" in outcome.refused
     assert _runs(settings) == []
     assert len(sender.sent) == 1
+    assert sender.sent[0][0].splitlines()[0] == "\N{LARGE RED CIRCLE} 확인 필요 — 실행 시작 안 함"
+
+
+@pytest.mark.parametrize(
+    ("daily_posts", "environ", "flagged"),
+    [(0, {}, False), (0, {"ANTHROPIC_API_KEY": ""}, True), (2, {"ANTHROPIC_API_KEY": ""}, True)],
+    ids=["paused", "key_problem_while_paused", "key_problem"],
+)
+def test_a_scheduled_refusal_asks_a_person_to_check_unless_the_schedule_is_paused(
+    write_config: WriteConfig, tmp_path: Path, daily_posts: int, environ: dict[str, str], flagged: bool
+) -> None:
+    settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_posts = 2": f"daily_posts = {daily_posts}"})
+    sender = FakeSender()
+
+    _run(settings, SCHEDULE, sender=sender, environ=environ)
+
+    first = sender.sent[0][0].splitlines()[0]
+    assert (first == "\N{LARGE RED CIRCLE} 확인 필요 — 실행 시작 안 함") is flagged
+    assert flagged or first.startswith("[blog-auto]")
 
 
 def test_backup_runs_on_the_weekday_only_once(write_config: WriteConfig, tmp_path: Path) -> None:

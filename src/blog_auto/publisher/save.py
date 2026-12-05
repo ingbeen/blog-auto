@@ -60,6 +60,7 @@ STICKERS_FILE = "stickers.json"
 SAVE_LABEL = "저장"
 RESUME_CANCEL = "취소"
 RESUME_CANCEL_SETTLE_SECONDS = 2
+OWN_RESUME_NOTE_HEAD = "앞선 저장 시도("
 LIST_CLOSE = "팝업닫기"
 SAVE_TIMEOUT_SECONDS = 20
 LIST_TIMEOUT_SECONDS = 10
@@ -580,8 +581,12 @@ class ChromeDriver:
 def resume_note(moment: datetime | None, *, ours: bool) -> str:
     when = "시각을 읽지 못함" if moment is None else f"{moment:%m-%d %H:%M}"
     if ours:
-        return f"앞선 저장 시도({when})가 남긴 이어쓰기 보관을 「취소」했습니다"
+        return f"{OWN_RESUME_NOTE_HEAD}{when})가 남긴 이어쓰기 보관을 「취소」했습니다"
     return f"사람이 남긴 이어쓰기 보관({when})을 「취소」했습니다 — 저장하지 않은 수정이 있었다면 사라졌습니다"
+
+
+def is_own_resume_note(note: str) -> bool:
+    return note.startswith(OWN_RESUME_NOTE_HEAD)
 
 
 def _check_entry(entry: Entry, page: Page) -> None:

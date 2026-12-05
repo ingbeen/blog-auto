@@ -29,6 +29,7 @@ from blog_auto.publisher.save import (
     TargetError,
     check_still_writing,
     entry_near,
+    is_own_resume_note,
     list_entries,
     load_target,
     resume_note,
@@ -279,6 +280,20 @@ def test_resume_note_tells_whose_draft_was_cancelled(moment: datetime | None, ou
 
     assert note.startswith(expected)
     assert ("저장하지 않은 수정이 있었다면 사라졌습니다" in note) is not ours
+
+
+@pytest.mark.parametrize(
+    ("note", "own"),
+    [
+        (resume_note(datetime(2026, 11, 20, 10, 58, tzinfo=KST), ours=True), True),
+        (resume_note(None, ours=True), True),
+        (resume_note(datetime(2026, 11, 20, 10, 44, tzinfo=KST), ours=False), False),
+        ("블록 7: 스티커 cafe_001-3 를 패널에서 찾지 못해 뺐습니다", False),
+    ],
+    ids=["ours", "ours_unreadable_time", "human", "sticker"],
+)
+def test_only_the_note_about_an_earlier_save_attempt_of_this_program_is_told_apart(note: str, own: bool) -> None:
+    assert is_own_resume_note(note) is own
 
 
 @dataclass

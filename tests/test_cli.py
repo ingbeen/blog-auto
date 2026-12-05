@@ -841,7 +841,9 @@ def test_each_manual_command_that_failed_sends_one_failure_alert(
 
     assert result.exit_code == 1
     assert len(sender.sent) == 1
-    assert sender.sent[0][0].splitlines()[0].endswith(f"수동 {label} 실패 알림")
+    lines = sender.sent[0][0].splitlines()
+    assert lines[0].startswith("\N{LARGE RED CIRCLE} 확인 필요 — ")
+    assert lines[1].endswith(f"수동 {label} 실패 알림")
 
 
 @pytest.mark.parametrize(("warnings", "sent"), [([], 0), (["뉴스 일정 AI: 응답 모양"], 1)], ids=["clean", "warned"])

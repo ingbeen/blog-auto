@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -25,12 +26,14 @@ from blog_auto.notify.message import (
     summary_message,
     write_failures,
 )
-from blog_auto.publisher.save import SaveOutcome, SaveReport
+from blog_auto.publisher.save import SaveOutcome, SaveReport, resume_note
 from blog_auto.season.refresh import SeasonReport
 from blog_auto.writer.command import WriteOutcome
 from blog_auto.writer.post import PostOutcome
 
 STARTED = datetime(2026, 11, 20, 0, 30, tzinfo=KST)
+HEADLINE = "[blog-auto] 11-20(금) 00:30 예약 실행"
+CHECK = "\N{LARGE RED CIRCLE} 확인 필요 — "
 COLLECTED = CollectReport(stored=120, warnings=(), error=None, urgent=False)
 CATEGORIES: dict[Topic, str] = {"policy": "정책 · 지원금 · 세금", "economy": "경제 지표", "finance": "재테크"}
 
@@ -249,7 +252,7 @@ def test_auth_stops_and_blocking_popup_are_flagged_at_the_top(tmp_path: Path) ->
 
     lines = summary_message(_report(write, run_dir, count=3)).splitlines()
 
-    assert lines[2:5] == [
+    assert lines[3:6] == [
         "[긴급] auth 실패로 남은 글을 멈췄습니다 — invalid auth token",
         "[긴급] 임시저장: 로그인 화면으로 넘어갔습니다",
         "[조치 필요] 다음 실행도 여기서 멈춥니다 — 「작성 중인 글이 있습니다」 — blog chrome login 으로 …",
@@ -265,7 +268,7 @@ def test_closing_a_running_chrome_is_flagged_at_the_top(tmp_path: Path) -> None:
 
     lines = summary_message(_report(write, run_dir)).splitlines()
 
-    assert lines[2] == (
+    assert lines[3] == (
         "[경고] 켜져 있던 전용 크롬을 닫고 저장했습니다 — 그 창에서 저장하지 않은 수정은 사라졌을 수 있습니다"
     )
 
@@ -279,7 +282,7 @@ def test_collect_failure_is_flagged_and_writing_continued(tmp_path: Path) -> Non
         _report(_write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")]), run_dir, collect=collect)
     ).splitlines()
 
-    assert lines[2] == "[긴급] 수집: 인증에 실패해 수집을 멈췄습니다 — 이전에 수집한 후보로 이어서 썼습니다"
+    assert lines[3] == "[긴급] 수집: 인증에 실패해 수집을 멈췄습니다 — 이전에 수집한 후보로 이어서 썼습니다"
     assert lines[lines.index("수집") + 1] == "   끝나지 못함"
 
 
@@ -474,12 +477,22 @@ def test_no_save_run_counts_packages(tmp_path: Path) -> None:
 def test_refusal_shows_its_reason_and_crash_is_urgent_with_the_log_path(tmp_path: Path) -> None:
     run_dir = tmp_path / "20261120-0030-abcd"
 
-    refusal = refusal_message("SCHEDULE", STARTED, "daily_posts 가 0")
-    crash = crash_message("SCHEDULE", STARTED, "RuntimeError: 깨짐", run_dir)
+    refusal = refusal_message("SCHEDULE", STARTED, "daily_posts 가 0", paused=True)
+    crash = crash_message("SCHEDULE", STARTED, "RuntimeError: 깨짐", run_dir).splitlines()
 
     assert refusal == "[blog-auto] 11-20(금) 00:30 예약 실행을 시작하지 않았습니다 — daily_posts 가 0"
-    assert crash.startswith("[blog-auto] [긴급] 11-20(금) 00:30 예약 실행이 예외로 끝났습니다 — RuntimeError: 깨짐")
-    assert str(run_dir / "run.jsonl") in crash
+    assert crash[0] == f"{CHECK}예외로 끝남"
+    assert crash[1] == "[blog-auto] [긴급] 11-20(금) 00:30 예약 실행이 예외로 끝났습니다 — RuntimeError: 깨짐"
+    assert str(run_dir / "run.jsonl") in "\n".join(crash)
+
+
+def test_a_refusal_of_a_schedule_that_is_not_paused_is_flagged_for_checking() -> None:
+    refusal = refusal_message("SCHEDULE", STARTED, "Claude 키 파일 — 파일이 없습니다", paused=False)
+
+    assert refusal.splitlines() == [
+        f"{CHECK}실행 시작 안 함",
+        "[blog-auto] 11-20(금) 00:30 예약 실행을 시작하지 않았습니다 — Claude 키 파일 — 파일이 없습니다",
+    ]
 
 
 PLAYWRIGHT_REASON = (
@@ -656,7 +669,7 @@ def test_failed_request_is_flagged_at_the_top_with_its_post(tmp_path: Path) -> N
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
-    assert lines[2] == "[신청 실패] 이웃 찾기: RuntimeError: 창이 닫혔습니다 … (전문은 run.jsonl) (l)"
+    assert lines[3] == "[신청 실패] 이웃 찾기: RuntimeError: 창이 닫혔습니다 … (전문은 run.jsonl) (l)"
 
 
 def test_neighbor_finding_warning_is_flagged_at_the_top_and_alerts_even_a_successful_comment_run(
@@ -667,8 +680,8 @@ def test_neighbor_finding_warning_is_flagged_at_the_top_and_alerts_even_a_succes
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
-    assert lines[2] == f"[경고] 이웃 찾기: {warning}"
-    assert f"[경고] 이웃 찾기: {warning}" in comment_failures(report, exit_code=0)
+    assert lines[3] == f"[경고] 이웃 찾기: {warning}"
+    assert f"[경고] 이웃 찾기: {warning}" in comment_failures(report, exit_code=0).lines
 
 
 @pytest.mark.parametrize(
@@ -693,7 +706,7 @@ def test_comment_stop_on_a_login_screen_is_also_flagged_urgent_at_the_top(tmp_pa
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
-    assert lines[2] == "[긴급] 댓글: 로그인 화면으로 넘어갔습니다"
+    assert lines[3] == "[긴급] 댓글: 로그인 화면으로 넘어갔습니다"
 
 
 def test_post_only_run_has_no_comment_section(tmp_path: Path) -> None:
@@ -707,7 +720,11 @@ def test_failure_alert_names_the_manual_command_and_ends_with_the_ai_cost_and_ru
     usage = [_call(None, "SEASON_ANNUAL", "sub", 0.5, 0.2, cost_usd=1.84)]
 
     lines = failure_alert(
-        command="blog season --refresh", moment=STARTED, lines=["", "시즌 갱신"], usage=usage, run_dir=run_dir
+        command="blog season --refresh",
+        moment=STARTED,
+        alert=season_failures(SeasonReport()),
+        usage=usage,
+        run_dir=run_dir,
     ).splitlines()
 
     assert lines[0] == "[blog-auto] 11-20(금) 00:30 수동 blog season --refresh 실패 알림"
@@ -724,14 +741,14 @@ def test_collect_alerts_only_when_an_api_or_ai_failed() -> None:
     clean = CollectSummary(topics={"policy": TopicSummary(stored=3)})
     warned = replace(clean, warnings=["[SEARCHAD] 하루 상한 300회에 닿았습니다"])
 
-    assert collect_failures(clean, None) == []
-    assert collect_failures(warned, None) == [
+    assert collect_failures(clean, None).lines == []
+    assert collect_failures(warned, None).lines == [
         "",
         "수집",
         "   후보 3개 저장 · 경고 1",
         "   - [SEARCHAD] 하루 상한 300회에 닿았습니다",
     ]
-    assert collect_failures(None, "인증에 실패해 수집을 멈췄습니다")[:3] == [
+    assert collect_failures(None, "인증에 실패해 수집을 멈췄습니다").lines[:3] == [
         "[긴급] 수집: 인증에 실패해 수집을 멈췄습니다",
         "",
         "수집",
@@ -739,8 +756,8 @@ def test_collect_alerts_only_when_an_api_or_ai_failed() -> None:
 
 
 def test_season_alerts_only_when_the_refresh_warned_and_then_does_not_say_nothing_was_due() -> None:
-    assert season_failures(SeasonReport(fetched=["특일 2026-12 7건"])) == []
-    assert season_failures(SeasonReport(warnings=["뉴스 일정 AI: [SEASON_SCHEDULE] 응답 모양"])) == [
+    assert season_failures(SeasonReport(fetched=["특일 2026-12 7건"])).lines == []
+    assert season_failures(SeasonReport(warnings=["뉴스 일정 AI: [SEASON_SCHEDULE] 응답 모양"])).lines == [
         "",
         "시즌 갱신",
         "   받은 것 없음",
@@ -772,7 +789,7 @@ def test_write_alerts_on_a_failed_run_or_a_note_for_a_person_but_not_on_readabil
     post = _post(run_dir, 1, **fields)
     write = _write(run_dir, [post], [SaveOutcome(post.post_dir, "제목 1", "SAVED")], exit_code=exit_code)
 
-    lines = write_failures(write, save=True, categories=CATEGORIES)
+    lines = write_failures(write, save=True, categories=CATEGORIES).lines
 
     assert (lines == []) is (expected is None)
     assert expected is None or any(line.startswith(expected) for line in lines)
@@ -783,14 +800,330 @@ def test_comment_alerts_when_stopped_even_by_the_usage_limit_but_not_for_skips_o
     capped = CommentReport(stopped="오늘 댓글 상한(10개)에 닿았습니다", stop_kind=FailureKind.LIMIT, daily_cap=True)
     limited = CommentReport(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT)
 
-    assert comment_failures(skipped, exit_code=0) == []
-    assert comment_failures(capped, exit_code=0) == []
-    assert "   [멈춤] 여유 있는 계정이 없습니다" in comment_failures(limited, exit_code=0)
+    assert comment_failures(skipped, exit_code=0).lines == []
+    assert comment_failures(capped, exit_code=0).lines == []
+    assert "   [멈춤] 여유 있는 계정이 없습니다" in comment_failures(limited, exit_code=0).lines
 
 
 def test_crash_alert_carries_only_the_first_line_of_a_long_error(tmp_path: Path) -> None:
     error = "Error: Page.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator"
 
-    lines = crash_failure(error, tmp_path / "runs")
+    lines = crash_failure(error, tmp_path / "runs").lines
 
     assert lines[0] == "[긴급] 끝나지 못했습니다 — Error: Page.click: Timeout 30000ms exceeded. …"
+
+
+def _one(
+    run_dir: Path,
+    *,
+    post: dict[str, Any] | None = None,
+    saved: dict[str, Any] | None = None,
+    write: dict[str, Any] | None = None,
+    **report: Any,
+) -> RunReport:
+    outcome = _post(run_dir, 1, **(post or {}))
+    fields: dict[str, Any] = {"result": "SAVED", **(saved or {})}
+    save = SaveOutcome(outcome.post_dir, "제목 1", **fields)
+    return _report(_write(run_dir, [outcome], [save], **(write or {})), run_dir, **report)
+
+
+def _commented(**fields: Any) -> RunComments:
+    return RunComments(report=CommentReport(**fields))
+
+
+def _closed_chrome(run_dir: Path) -> RunReport:
+    report = _one(run_dir)
+    assert report.write.saves is not None
+    report.write.saves.closed_chrome = True
+    return report
+
+
+def _browser_error_after_saving(run_dir: Path) -> RunReport:
+    report = _one(run_dir)
+    assert report.write.saves is not None
+    report.write.saves.error = "크롬이 10초 안에 닫히지 않았습니다 — 디버깅 포트가 열려 있을 수 있습니다"
+    return report
+
+
+Build = Callable[[Path], RunReport]
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda d: _one(d),
+        lambda d: _one(d, post={"notes": ("[가독성] 도입부: 한 줄이 61자",)}),
+        lambda d: _one(d, saved={"notes": (resume_note(STARTED, ours=True),)}),
+        lambda d: _one(
+            d,
+            comments=_commented(
+                stopped="오늘 댓글 상한(10개)에 닿았습니다", stop_kind=FailureKind.LIMIT, daily_cap=True
+            ),
+        ),
+        lambda d: _one(d, comments=_commented(stopped="이 실행의 댓글 수(5개)에 닿았습니다")),
+        lambda d: _one(d, comments=_commented(outcomes=[_comment("SKIPPED", skip_kind="short")])),
+        lambda d: _report(
+            _write(d, [_post(d, 1)], None), d, save=False, comments=RunComments(not_run="저장하지 않는 실행")
+        ),
+    ],
+    ids=["all_saved", "readability", "own_earlier_save", "daily_cap", "run_cap", "comment_skips", "no_save"],
+)
+def test_a_run_that_ended_normally_has_no_line_asking_a_person_to_check(tmp_path: Path, build: Build) -> None:
+    report = build(tmp_path / "20261120-0030-abcd")
+
+    lines = summary_message(report).splitlines()
+
+    assert lines[0] == HEADLINE
+
+
+@pytest.mark.parametrize(
+    ("build", "checks"),
+    [
+        (
+            lambda d: _one(d, collect=CollectReport(stored=None, warnings=(), error="인증 실패", urgent=True)),
+            "수집 실패",
+        ),
+        (lambda d: _one(d, write={"error": "선정 단계 실패"}), "작성 멈춤"),
+        (lambda d: _one(d, write={"error": "멈춤", "stop_kind": FailureKind.LIMIT}), "작성 멈춤(한도)"),
+        (lambda d: _one(d, write={"error": "멈춤", "stop_kind": FailureKind.AUTH}), "작성 멈춤(인증)"),
+        (
+            lambda d: _one(d, saved={"result": "FAILED", "failure": FailureKind.AUTH, "reason": "로그인 화면"}),
+            "저장 멈춤(인증) · 저장 못 한 글 1편",
+        ),
+        (
+            lambda d: _one(d, saved={"result": "FAILED", "reason": "팝업이 남음", "blocks_next_run": True}),
+            "다음 실행 막힘 · 저장 못 한 글 1편",
+        ),
+        (_browser_error_after_saving, "브라우저 문제"),
+        (_closed_chrome, "크롬 닫고 저장"),
+        (lambda d: _one(d, comments=_commented(stopped="로그인 화면", stop_kind=FailureKind.AUTH)), "댓글 멈춤(인증)"),
+        (
+            lambda d: _one(
+                d, comments=_commented(outcomes=[_comment("SKIPPED", skip_kind="buddy_unknown", warning="w")])
+            ),
+            "이웃 찾기 경고 1",
+        ),
+        (
+            lambda d: _one(
+                d, comments=_commented(outcomes=[_comment("COMMENTED", clicked=True, posted=True, buddy="FAILED")])
+            ),
+            "신청 실패 1",
+        ),
+        (lambda d: _one(d, count=3), "선정 부족 2편"),
+        (
+            lambda d: _report(
+                _write(d, [_post(d, 1, status="GATE_FAILED", failure=FailureKind.QUALITY, reason="짧음")], []), d
+            ),
+            "건너뛴 글 1편",
+        ),
+        (lambda d: _report(_write(d, [_post(d, 1)], None), d), "저장 못 한 글 1편"),
+        (
+            lambda d: _one(d, saved={"result": "FAILED", "reason": "목록에 없음", "maybe_saved": True}),
+            "저장 확인 1편",
+        ),
+        (lambda d: _one(d, post={"notes": ("AI 검증 실패 — 기계 검사만으로 판정했습니다",)}), "발행 전 확인 1편"),
+        (
+            lambda d: _one(d, saved={"notes": ("블록 7: 스티커 cafe_001-3 를 패널에서 찾지 못해 뺐습니다",)}),
+            "발행 전 확인 1편",
+        ),
+        (lambda d: _one(d, saved={"notes": (resume_note(STARTED, ours=False),)}), "발행 전 확인 1편"),
+        (
+            lambda d: _one(d, write={"select_problems": ["모르는 id 버림: c9", "같은 후보를 두 번 고름: c3"]}),
+            "선정 응답 문제 2",
+        ),
+        (
+            lambda d: _one(d, comments=_commented(outcomes=[_comment("FAILED"), _comment("FAILED")])),
+            "댓글 실패 2",
+        ),
+        (
+            lambda d: _one(d, comments=_commented(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT)),
+            "댓글 멈춤(한도)",
+        ),
+        (
+            lambda d: _one(d, comments=_commented(stopped="모르는 오류가 2번", stop_kind=FailureKind.OTHER)),
+            "댓글 멈춤",
+        ),
+        (lambda d: _one(d, comments=_commented(reply=ReplyVisits(days=7, error="표 없음"))), "답방 오류"),
+        (lambda d: _one(d, comments=_commented(theme=ThemeVisits(pages=1, error="목록 없음"))), "이웃 찾기 오류"),
+        (lambda d: _one(d, comments=RunComments(error="RuntimeError: 크롬이 죽었습니다")), "댓글 오류"),
+        (
+            lambda d: _one(d, collect=CollectReport(stored=3, warnings=("a", "b"), error=None, urgent=False)),
+            "수집 경고 2",
+        ),
+        (lambda d: _one(d, season=SeasonReport(warnings=["연례 행사 AI: 응답 모양"])), "시즌 경고 1"),
+        (lambda d: _one(d, warnings=("주간 DB 백업 실패 — 디스크가 가득 찼습니다",)), "실행 경고 1"),
+    ],
+    ids=[
+        "collect_failed",
+        "write_stopped",
+        "write_limit",
+        "write_auth",
+        "save_auth",
+        "blocks_next_run",
+        "browser_error_after_saving",
+        "closed_chrome",
+        "comment_auth",
+        "neighbor_warning",
+        "request_failed",
+        "selection_short",
+        "skipped_post",
+        "unsaved_post",
+        "maybe_saved",
+        "post_note",
+        "save_note",
+        "human_draft_cancelled",
+        "select_problems",
+        "comments_failed",
+        "comment_usage_limit",
+        "comment_stopped",
+        "reply_error",
+        "theme_error",
+        "comment_step_error",
+        "collect_warned",
+        "season_warned",
+        "run_warned",
+    ],
+)
+def test_each_thing_a_person_must_check_is_named_on_a_red_first_line(tmp_path: Path, build: Build, checks: str) -> None:
+    report = build(tmp_path / "20261120-0030-abcd")
+
+    lines = summary_message(report).splitlines()
+
+    assert lines[:2] == [f"{CHECK}{checks}", HEADLINE]
+
+
+def test_the_red_first_line_names_the_checks_in_the_order_the_message_shows_them(tmp_path: Path) -> None:
+    run_dir = tmp_path / "20261120-0030-abcd"
+    noted = _post(run_dir, 1, notes=("AI 검증 실패 — 기계 검사만으로 판정했습니다",))
+    second, third = _post(run_dir, 2), _post(run_dir, 3)
+    skipped = _post(run_dir, 4, status="SKIPPED", failure=FailureKind.LIMIT, reason="limit", resume_from="draft")
+    saves = [
+        SaveOutcome(noted.post_dir, "제목 1", "SAVED"),
+        SaveOutcome(second.post_dir, "제목 2", "FAILED", failure=FailureKind.AUTH, reason="로그인 화면"),
+        SaveOutcome(third.post_dir, "제목 3", "NOT_STARTED", failure=FailureKind.AUTH, reason="앞 글에서 멈춤"),
+    ]
+    write = _write(
+        run_dir,
+        [noted, second, third, skipped],
+        saves,
+        error="limit 실패로 남은 글을 멈췄습니다",
+        stop_kind=FailureKind.LIMIT,
+        select_problems=["모르는 id 버림: c9"],
+    )
+    assert write.saves is not None
+    write.saves.closed_chrome = True
+    comments = _commented(
+        outcomes=[_comment("SKIPPED", skip_kind="buddy_unknown", warning="처음 보는 버튼"), _comment("FAILED")],
+        stopped="여유 있는 계정이 없습니다",
+        stop_kind=FailureKind.LIMIT,
+        reply=ReplyVisits(days=7, error="표 없음"),
+    )
+    report = _report(
+        write,
+        run_dir,
+        count=5,
+        collect=CollectReport(stored=40, warnings=("[DATALAB] HTTP 503",), error="모르는 예외", urgent=False),
+        comments=comments,
+        season=SeasonReport(warnings=["연례 행사 AI: 응답 모양"]),
+        warnings=("주간 DB 백업 실패 — 디스크가 가득 찼습니다",),
+    )
+
+    first = summary_message(report).splitlines()[0]
+
+    assert first == CHECK + " · ".join(
+        [
+            "수집 실패",
+            "작성 멈춤(한도)",
+            "저장 멈춤(인증)",
+            "크롬 닫고 저장",
+            "이웃 찾기 경고 1",
+            "선정 부족 1편",
+            "건너뛴 글 1편",
+            "저장 못 한 글 2편",
+            "발행 전 확인 1편",
+            "선정 응답 문제 1",
+            "댓글 실패 1",
+            "답방 오류",
+            "댓글 멈춤(한도)",
+            "수집 경고 1",
+            "시즌 경고 1",
+            "실행 경고 1",
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("build", "checks"),
+    [
+        (lambda d: collect_failures(None, "인증에 실패해 수집을 멈췄습니다"), ["수집 실패"]),
+        (
+            lambda d: collect_failures(
+                CollectSummary(topics={"policy": TopicSummary(stored=3)}, warnings=["[SEARCHAD] 하루 상한"]), None
+            ),
+            ["수집 경고 1"],
+        ),
+        (lambda d: season_failures(SeasonReport(warnings=["뉴스 일정 AI: 응답 모양"])), ["시즌 경고 1"]),
+        (
+            lambda d: write_failures(
+                _write(
+                    d, [_post(d, 1, status="GATE_FAILED", failure=FailureKind.QUALITY, reason="짧음")], [], exit_code=1
+                ),
+                save=True,
+                categories=CATEGORIES,
+            ),
+            ["건너뛴 글 1편"],
+        ),
+        (
+            lambda d: write_failures(_write(d, [_post(d, 1)], None, exit_code=1), save=True, categories=CATEGORIES),
+            ["저장 못 한 글 1편"],
+        ),
+        (
+            lambda d: comment_failures(
+                CommentReport(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT), exit_code=0
+            ),
+            ["댓글 멈춤(한도)"],
+        ),
+        (
+            lambda d: comment_failures(CommentReport(stopped="로그인 화면", stop_kind=FailureKind.AUTH), exit_code=1),
+            ["댓글 멈춤(인증)"],
+        ),
+        (
+            lambda d: comment_failures(CommentReport(outcomes=[_comment("FAILED"), _comment("FAILED")]), exit_code=1),
+            ["댓글 실패 2"],
+        ),
+        (lambda d: crash_failure("Error: 고장", d), ["예외로 끝남"]),
+    ],
+    ids=[
+        "collect_failed",
+        "collect_warned",
+        "season_warned",
+        "write_skipped",
+        "write_unsaved",
+        "comment_usage_limit",
+        "comment_auth",
+        "comments_failed",
+        "crash",
+    ],
+)
+def test_a_manual_failure_alert_carries_its_checks_on_a_red_line_above_the_command_line(
+    tmp_path: Path, build: Callable[[Path], Any], checks: list[str]
+) -> None:
+    alert = build(tmp_path / "20261120-0030-abcd")
+
+    lines = failure_alert(command="blog x", moment=STARTED, alert=alert, usage=None, run_dir=None).splitlines()
+
+    assert lines[:2] == [CHECK + " · ".join(checks), "[blog-auto] 11-20(금) 00:30 수동 blog x 실패 알림"]
+
+
+def test_a_manual_write_whose_only_note_is_about_an_earlier_save_attempt_is_sent_without_a_red_line(
+    tmp_path: Path,
+) -> None:
+    run_dir = tmp_path / "20261120-0030-abcd"
+    post = _post(run_dir, 1)
+    saved = SaveOutcome(post.post_dir, "제목 1", "SAVED", notes=(resume_note(STARTED, ours=True),))
+    alert = write_failures(_write(run_dir, [post], [saved], exit_code=0), save=True, categories=CATEGORIES)
+
+    lines = failure_alert(command="blog write", moment=STARTED, alert=alert, usage=None, run_dir=None).splitlines()
+
+    assert alert.lines != []
+    assert lines[0] == "[blog-auto] 11-20(금) 00:30 수동 blog write 실패 알림"

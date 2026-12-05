@@ -31,6 +31,7 @@ from blog_auto.db.runs import AgentCallUsage
 from blog_auto.lock import LockError, lock_path, run_lock
 from blog_auto.masking import mask_secrets
 from blog_auto.notify.message import (
+    Alert,
     collect_failures,
     comment_failures,
     crash_failure,
@@ -128,18 +129,18 @@ def _alert(
     console: Console,
     settings: Settings,
     command: str,
-    lines: Sequence[str],
+    alert: Alert,
     *,
     usage: Sequence[AgentCallUsage] | None,
     run_dir: Path | None,
 ) -> None:
-    if not lines:
+    if not alert.lines:
         return
     moment = now_kst()
     error = deliver_alert(
         settings,
         telegram_sender,
-        lambda: failure_alert(command=command, moment=moment, lines=lines, usage=usage, run_dir=run_dir),
+        lambda: failure_alert(command=command, moment=moment, alert=alert, usage=usage, run_dir=run_dir),
         now_kst,
     )
     if error is not None:

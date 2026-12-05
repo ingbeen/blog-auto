@@ -65,6 +65,12 @@ class RunRequest:
 
 
 @dataclass(frozen=True)
+class Refusal:
+    reason: str
+    paused: bool = False
+
+
+@dataclass(frozen=True)
 class RunDeps:
     now: Callable[[], datetime] = now_kst
     sender_factory: SenderFactory = telegram_sender
@@ -114,40 +120,48 @@ def run_pipeline(
         with run_lock(lock_path(settings.paths.home_dir)):
             return _run(settings, request, count, sender, used)
     except LockError as exc:
-        return _refuse(settings, request, sender, str(exc), used.now)
+        return _refuse(settings, request, sender, Refusal(str(exc)), used.now)
 
 
-def _preflight(settings: Settings, request: RunRequest, environ: Mapping[str, str], count: int) -> str | None:
+def _preflight(settings: Settings, request: RunRequest, environ: Mapping[str, str], count: int) -> Refusal | None:
     try:
         ensure_no_api_key(environ)
     except BillingGuardError as exc:
-        return str(exc)
+        return Refusal(str(exc))
     if settings.agent.accounts:
         try:
             account_tokens(settings.agent.token_file, settings.agent.accounts)
         except AccountError as exc:
-            return f"Claude 계정 — {exc}"
+            return Refusal(f"Claude 계정 — {exc}")
     else:
         status, detail = check_key_file(settings.agent.token_file)
         if status is not Status.OK:
-            return f"Claude 키 파일 — {detail}"
+            return Refusal(f"Claude 키 파일 — {detail}")
     if request.trigger == "SCHEDULE" and settings.run.daily_posts == 0:
-        return (
+        return Refusal(
             "설정의 daily_posts 가 0 이라 예약 실행을 하지 않습니다"
-            " → 켜려면 config/config.toml 의 [run] daily_posts 를 1 이상으로"
+            " → 켜려면 config/config.toml 의 [run] daily_posts 를 1 이상으로",
+            paused=True,
         )
     if count < 1:
-        return "쓸 편수가 0 입니다 → --post-count N 을 주거나 config/config.toml 의 [run] daily_posts 를 1 이상으로"
+        return Refusal(
+            "쓸 편수가 0 입니다 → --post-count N 을 주거나 config/config.toml 의 [run] daily_posts 를 1 이상으로"
+        )
     return None
 
 
 def _refuse(
-    settings: Settings, request: RunRequest, sender: Sender | None, reason: str, now: Callable[[], datetime]
+    settings: Settings, request: RunRequest, sender: Sender | None, refusal: Refusal, now: Callable[[], datetime]
 ) -> RunOutcome:
     notify_error = None
     if request.trigger == "SCHEDULE":
-        notify_error = deliver(sender, settings, lambda: refusal_message(request.trigger, now(), reason), now)
-    return RunOutcome(exit_code=1, refused=reason, notify_error=notify_error)
+        notify_error = deliver(
+            sender,
+            settings,
+            lambda: refusal_message(request.trigger, now(), refusal.reason, paused=refusal.paused),
+            now,
+        )
+    return RunOutcome(exit_code=1, refused=refusal.reason, notify_error=notify_error)
 
 
 def _run(settings: Settings, request: RunRequest, count: int, sender: Sender | None, deps: RunDeps) -> RunOutcome:
