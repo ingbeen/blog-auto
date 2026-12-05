@@ -384,8 +384,8 @@ allowed_click_texts = ["임시저장"]
 [comment]
 reply_visit_days = 7                            # 답방 — 최근 이 일수 안에 내 글에 댓글을 단 사람까지 (일). 0 이면 답방 안 함
 theme_pages_max = 5                             # 이웃 찾기 — 한 실행에서 읽는 주제별 보기 목록 쪽 수. 0 이면 이웃 찾기 안 함
-buddy_daily_limit = 10                          # 하루 서로이웃 신청 상한 (KST 날짜, 마지막 「다음」을 누른 수). 닿으면 이웃 찾기를 멈춘다. 0 이면 이웃 찾기 안 함
-daily_limit = 10                                # 하루 등록 상한 (KST 날짜, 「등록」을 누른 수). 0 이면 댓글을 달지 않는다
+buddy_daily_limit = 20                          # 하루 서로이웃 신청 상한 (KST 날짜, 마지막 「다음」을 누른 수). 닿으면 이웃 찾기를 멈춘다. 0 이면 이웃 찾기 안 함
+daily_limit = 20                                # 하루 등록 상한 (KST 날짜, 「등록」을 누른 수). 0 이면 댓글을 달지 않는다
 visits_extra_min = 10                           # 한 실행에서 여는 글 수 = 오늘 남은 등록 수(--comment-count 가 더 작으면 그 수) + 여유. 여유는 이 값과 남은 수 × visits_extra_ratio(올림) 중 큰 것
 visits_extra_ratio = 0.4                        # 비율 (0.4 = 40%)
 existing_comments_below = 100                   # 이미 달린 댓글이 이 수 미만인 글에만 단다 (글의 「댓글」 버튼에 보이는 수)
