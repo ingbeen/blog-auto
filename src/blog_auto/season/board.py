@@ -6,18 +6,28 @@ from typing import Literal
 
 from blog_auto.config import SeasonConfig
 from blog_auto.db.posts import recent_posts
-from blog_auto.db.season import SeasonSource, StoredEvent, events_starting, fetched_periods, written_signatures
+from blog_auto.db.season import (
+    SeasonMeasure,
+    SeasonSource,
+    StoredEvent,
+    events_starting,
+    fetched_periods,
+    season_measures,
+    written_signatures,
+)
 from blog_auto.season.events import SeasonEvent
 from blog_auto.season.months import add_months, from_month_label, month_first, month_last
 from blog_auto.season.special_days import SATURDAY, fold_long_holidays
 from blog_auto.season.table import SeasonRow, horizon_last_day, publish_row
+from blog_auto.season.volume import is_weak
 from blog_auto.text import compact
 
-LineState = Literal["written", "underway", "passed", "urgent", "window", "waiting"]
+LineState = Literal["written", "underway", "passed", "weak", "urgent", "window", "waiting"]
 STATE_LABELS: Mapping[LineState, str] = {
     "written": "작성됨",
     "underway": "연휴 중",
     "passed": "늦어도 지남",
+    "weak": "약함",
     "urgent": "급함",
     "window": "발행 권장 기간",
     "waiting": "기다림",
@@ -44,6 +54,7 @@ class SeasonLine:
     deadline: date
     state: LineState
     signature: str
+    measure: SeasonMeasure | None
 
 
 @dataclass(frozen=True)
@@ -71,6 +82,7 @@ def load_board(connection: sqlite3.Connection, config: SeasonConfig, *, today: d
         special_months=special_months,
         written=written_signatures(connection),
         recent_keywords=[post.keyword for post in recent_posts(connection, since=recent_since)],
+        measures=season_measures(connection),
     )
 
 
@@ -82,6 +94,7 @@ def build_board(
     special_months: Collection[date],
     written: Collection[str],
     recent_keywords: Sequence[str],
+    measures: Mapping[str, SeasonMeasure],
 ) -> SeasonBoard:
     special = [item for item in stored if item.source == "SPECIAL_DAY"]
     events = [item for item in stored if item.source != "SPECIAL_DAY"]
@@ -105,7 +118,15 @@ def build_board(
     recent_keys = [compact(keyword) for keyword in recent_keywords]
     underway = _days_off_under_way({day for day, _ in days_off}, today=today)
     lines = [
-        _line(item, today=today, config=config, written=written, recent_keys=recent_keys, underway=underway)
+        _line(
+            item,
+            today=today,
+            config=config,
+            written=written,
+            recent_keys=recent_keys,
+            underway=underway,
+            measures=measures,
+        )
         for item in _deduplicated(events, today=today, last_day=horizon_last_day(today, config.horizon_days))
     ]
     lines.sort(key=lambda line: (line.deadline, line.row.event.start, line.row.event.name))
@@ -127,6 +148,7 @@ def _line(
     written: Collection[str],
     recent_keys: Sequence[str],
     underway: Collection[date],
+    measures: Mapping[str, SeasonMeasure],
 ) -> SeasonLine:
     event = item.event
     if item.publish_from is not None and item.publish_to is not None:
@@ -140,19 +162,22 @@ def _line(
         )
     signature = event_signature(event)
     deadline = deadline_of(row, today=today)
+    measure = measures.get(signature)
     if signature in written or _mentioned(event.name, item.keyword, recent_keys):
         state: LineState = "written"
     elif item.day_off and event.start in underway:
         state = "underway"
     elif deadline < today:
         state = "passed"
+    elif measure is not None and measure.terms is not None and is_weak(measure.score, volume_min=config.volume_min):
+        state = "weak"
     elif (deadline - today).days <= config.urgent_days:
         state = "urgent"
     elif row.publish_from <= today:
         state = "window"
     else:
         state = "waiting"
-    return SeasonLine(row, item.source, item.keyword, deadline, state, signature)
+    return SeasonLine(row, item.source, item.keyword, deadline, state, signature, measure)
 
 
 def _days_off_under_way(days_off: Collection[date], *, today: date) -> set[date]:

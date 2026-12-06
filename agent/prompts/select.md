@@ -4,7 +4,7 @@
   count              고를 글 수
   season_max         고를 수 있는 시즌 후보 수 — 시즌 후보가 없으면 0
   keyword_chars_max  시즌 후보의 검색 키워드 글자 수 상한
-  candidates_json    후보 — [{id, keyword, topic, monthly_volume, search_increase, rising, growth}], 시즌 후보는 [{id, keyword, season: {kind, start, end, deadline, urgent, late, detail, origin, keyword}}]
+  candidates_json    후보 — [{id, keyword, topic, monthly_volume, search_increase, rising, growth}], 시즌 후보는 [{id, keyword, season: {kind, start, end, deadline, urgent, late, detail, origin, keyword, search_term, volume}}]
   recent_posts_json  최근 내 글 — [{title, keyword, format, search_intent, created_at}]
   topic_policy       agent/rules/topic_policy.md 내용
   formats            형식 목록과 한 줄 설명
@@ -28,8 +28,9 @@
 {% if season_max %}
 7. **시즌 후보**(`season` 칸이 있는 후보 — 공휴일 · 축제 · 개봉처럼 날짜가 정해진 일정)는 **많아도 {{ season_max }}개** 고른다. 고르는 순서는 ① 급한 시즌 후보(`season.urgent: true` — 늦어도 임시저장 날짜 `season.deadline` 이 코앞) ② 뜨는 후보 ③ 급하지 않은 시즌 후보 ④ 나머지 후보다
    - 시즌 후보의 형식(`format`)은 `season.kind` 그대로 쓴다
+   - `season.volume` 은 그 일정을 찾는 검색수, `season.search_term` 은 그 검색수를 잰 검색어(띄어쓰기 없음)다. 프로그램이 검색수가 적은 일정을 이미 뺐다. `season.volume` 이 `null` 이면 검색수로 가르지 못한 일정이다 — 아래 기준으로 판단한다
    - 찾는 사람이 적은 지역 · 소규모 행사나 기념일, 날짜 말고는 알려 줄 정보가 없는 일정은 고르지 않는다 — 사유 `weak_season`
-   - 시즌 후보를 고르면 `keyword` 에 **사람들이 검색창에 칠 말**을 적는다 — 한글 · 영문 · 숫자와 낱말 사이 공백만, {{ keyword_chars_max }}자 이내 (예: "듄 파트3 개봉일", "크리스마스 연휴"). `season.keyword` 가 있으면 그것을 그대로 쓴다. 시즌 후보가 아니면 `keyword` 는 null
+   - 시즌 후보를 고르면 `keyword` 에 **사람들이 검색창에 칠 말**을 적는다 — 한글 · 영문 · 숫자와 낱말 사이 공백만, {{ keyword_chars_max }}자 이내 (예: "듄 파트3 개봉일", "크리스마스 연휴"). `season.keyword` 가 있으면 그것을 그대로 쓴다. 없고 `season.search_term` 이 있으면 그 검색어를 바탕으로 띄어 쓴다. 시즌 후보가 아니면 `keyword` 는 null
    - 급하지 않아서 · 상한이 차서 안 고른 시즌 후보는 `rejected` 에 넣지 않는다
 {% endif %}
 {% if format_rule %}

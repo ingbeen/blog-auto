@@ -11,6 +11,7 @@ from blog_auto.db.keywords import STATUS_NEW, TrendRow, find_keyword_id, query_t
 from blog_auto.db.posts import RecentPost
 from blog_auto.models import SelectedTopic, SelectResult
 from blog_auto.season.board import ORIGIN_LABELS, SeasonBoard, SeasonLine
+from blog_auto.season.volume import MEASURABLE_MIN
 from blog_auto.text import compact
 
 STEP_SELECT = "SELECT"
@@ -42,6 +43,8 @@ class SeasonInfo:
     detail: str
     origin: str
     keyword: str | None
+    search_term: str | None
+    volume: int | None
 
 
 @dataclass(frozen=True)
@@ -247,6 +250,7 @@ def _season_keyword(entry: SelectedTopic, name: str, season: SeasonInfo) -> tupl
 
 def _season_candidate(candidate_id: str, line: SeasonLine) -> Candidate:
     event = line.row.event
+    judged = _judged(line)
     info = SeasonInfo(
         signature=line.signature,
         kind=event.kind,
@@ -258,8 +262,17 @@ def _season_candidate(candidate_id: str, line: SeasonLine) -> Candidate:
         detail=event.detail,
         origin=ORIGIN_LABELS[line.origin],
         keyword=line.keyword,
+        search_term=None if judged is None else judged[0],
+        volume=None if judged is None else judged[1],
     )
     return Candidate(candidate_id, None, event.name, event.kind, None, None, None, False, season=info)
+
+
+def _judged(line: SeasonLine) -> tuple[str | None, int] | None:
+    measure = line.measure
+    if measure is None or measure.terms is None or measure.score is None or measure.score < MEASURABLE_MIN:
+        return None
+    return measure.term, measure.score
 
 
 def _candidate(candidate_id: str, row: TrendRow) -> Candidate:
@@ -292,6 +305,8 @@ def _candidate_view(candidate: Candidate) -> dict[str, Any]:
                 "detail": season.detail,
                 "origin": season.origin,
                 "keyword": season.keyword,
+                "search_term": season.search_term,
+                "volume": season.volume,
             },
         }
     view = asdict(candidate)

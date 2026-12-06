@@ -189,6 +189,7 @@ class AgentStepsConfig(_Section):
     comment: StepConfig
     season_schedule: StepConfig
     season_annual: StepConfig
+    season_terms: StepConfig
 
 
 class AgentConfig(_Section):
@@ -298,6 +299,9 @@ class SeasonConfig(_Section):
     special_every_days: PositiveInt
     festival_every_days: PositiveInt
     news_every_days: PositiveInt
+    volume_min: PositiveInt
+    measure_every_days: PositiveInt
+    measure_strip_words: tuple[NonEmptyStr, ...]
 
     @model_validator(mode="after")
     def _check_lead_range(self) -> Self:

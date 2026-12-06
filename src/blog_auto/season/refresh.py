@@ -107,8 +107,10 @@ def plan_due(fetches: Mapping[SeasonSource, Mapping[str, str]], config: SeasonCo
     )
 
 
-def claude_season_agent_factory(settings: Settings) -> SeasonAgentFactory:
-    def build(connection: sqlite3.Connection, run_id: int | None, run_log: RunLog) -> SeasonAgent:
+def claude_season_agent_factory(
+    settings: Settings,
+) -> Callable[[sqlite3.Connection, int | None, RunLog], ClaudeSeasonAgent]:
+    def build(connection: sqlite3.Connection, run_id: int | None, run_log: RunLog) -> ClaudeSeasonAgent:
         return ClaudeSeasonAgent(
             agent=settings.agent,
             connection=connection,

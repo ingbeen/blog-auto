@@ -37,6 +37,7 @@ from blog_auto.notify.message import (
 from blog_auto.notify.telegram import NotifyError, Sender, SenderFactory, deliver, telegram_sender
 from blog_auto.publisher.save import ChromeQuitter, DriverFactory
 from blog_auto.runlog import RunLog, new_run_key
+from blog_auto.season.measure import measure_in_run
 from blog_auto.season.refresh import SeasonReport, refresh_in_run
 from blog_auto.writer.command import (
     CallerFactory,
@@ -320,7 +321,7 @@ def _season(
     try:
         if deps.season_refresher is not None:
             return deps.season_refresher(settings, connection, run_id, run_log)
-        return refresh_in_run(
+        report = refresh_in_run(
             settings,
             connection,
             run_id,
@@ -334,6 +335,22 @@ def _season(
         error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
         run_log.event("run", "season_crashed", error=error)
         return SeasonReport(warnings=[f"시즌 갱신이 멈췄습니다 — {error} → 저장된 일정으로 이어서 썼습니다"])
+    try:
+        measure_in_run(
+            settings,
+            connection,
+            run_id,
+            run_log,
+            report,
+            transport=deps.collect_transport,
+            now=deps.now,
+            sleep=deps.sleep,
+        )
+    except Exception as exc:
+        error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
+        run_log.event("run", "season_measure_crashed", error=error)
+        report.warnings.append(f"시즌 검색량 재기가 멈췄습니다 — {error} → 재지 않은 일정은 선정이 판단했습니다")
+    return report
 
 
 def _comments_not_run(write: WriteOutcome, *, count: int, save: bool) -> str | None:

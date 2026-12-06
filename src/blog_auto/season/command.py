@@ -12,8 +12,9 @@ from blog_auto.db.connection import connect
 from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.masking import mask_secrets
 from blog_auto.runlog import RunLog, new_run_key
-from blog_auto.season.ai import SeasonAgentFactory
+from blog_auto.season.ai import SeasonAgentFactory, TermAgentFactory
 from blog_auto.season.board import SeasonBoard, load_board
+from blog_auto.season.measure import measure_in_run
 from blog_auto.season.refresh import SeasonDue, SeasonReport, due_sources, refresh_in_run
 
 COMMAND_SEASON = "SEASON"
@@ -37,6 +38,7 @@ def run_season_refresh(
     now: Callable[[], datetime] = now_kst,
     sleep: Callable[[float], None] = time.sleep,
     agent_factory: SeasonAgentFactory | None = None,
+    term_agent_factory: TermAgentFactory | None = None,
 ) -> SeasonRefreshOutcome:
     secrets = settings.secret_values()
     connection = connect(settings.paths.db_file)
@@ -60,6 +62,17 @@ def run_season_refresh(
                 now=now,
                 sleep=sleep,
                 agent_factory=agent_factory,
+            )
+            measure_in_run(
+                settings,
+                connection,
+                run_id,
+                run_log,
+                report,
+                transport=transport,
+                now=now,
+                sleep=sleep,
+                agent_factory=term_agent_factory,
             )
             exit_code = 0 if not report.warnings else 1
         except BaseException as exc:

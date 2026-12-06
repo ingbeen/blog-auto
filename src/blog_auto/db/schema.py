@@ -307,6 +307,25 @@ _V15_STATEMENTS = (
 )
 
 
+_V16_STATEMENTS = (
+    """
+    CREATE TABLE season_measures (
+        SIGNATURE TEXT PRIMARY KEY,
+        TERMS TEXT,
+        COMMON_NAME INTEGER,
+        MEASURED_AT TEXT,
+        TERM TEXT,
+        VOLUME INTEGER,
+        LAST_YEAR_TERM TEXT,
+        LAST_YEAR_VOLUME INTEGER,
+        SCORE INTEGER,
+        RAW_JSON TEXT,
+        UPDATED_AT TEXT NOT NULL
+    )
+    """,
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -323,6 +342,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V13_STATEMENTS,
     _V14_STATEMENTS,
     _V15_STATEMENTS,
+    _V16_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

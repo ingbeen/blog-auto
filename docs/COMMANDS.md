@@ -25,6 +25,7 @@ uv run blog comment           # 댓글만 — 답방 → 이웃 찾기(주제별
 | 하루 편수 | `[run] daily_posts` | 다음 예약 실행부터. 0 이면 예약 실행이 시작하지 않고 그 까닭을 알린다 |
 | 시즌 · 일정 글의 글 주제 후보 | `[blog.themes]` — 형식마다 목록, 첫째가 기본 · 비우면 카테고리의 주제분류 그대로. 이름은 발행 창 「주제 설정」의 글자 그대로(가운데점 붙여 씀 — 틀리면 시작을 거부한다) | 다음 실행부터 (이미 만든 글 패키지는 그 글의 글 주제로 저장) |
 | 한 실행의 시즌 글 상한 · 급함 기준 | `[writer] season_posts_max`(0 이면 시즌 글을 고르지 않음) · `[season] urgent_days` | 다음 실행부터 (`blog write --pick` 포함) |
+| 시즌 일정의 검색수 문턱 · 다시 재는 간격 | `[season] volume_min`(이보다 작으면 약함) · `measure_every_days` · `measure_strip_words`(손 표 키워드에서 빼고 잴 낱말) | 문턱은 다음 `blog season` · 실행부터, 간격 · 낱말은 다음 시즌 갱신부터 |
 | 계정 우선순위 | `local.toml` 의 `[agent] accounts` 순서 | 다음 실행부터 — 앞 계정부터 여유 기준 안인지 본다 |
 | 계정 쉬게 하기 · 다시 쓰기 | `local.toml` 의 `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |
 | 계정 추가 · 토큰 만료 | `docs/SETUP.md` 「Claude 장기 토큰 · 계정」 대로 토큰을 저장한 뒤 `local.toml` 의 `[agent] accounts` 에 넣기 | 다음 실행부터 |
@@ -98,7 +99,7 @@ uv run blog doctor             # 환경 점검 — Claude 인증 · 격리는 �
 uv run blog notify test        # 텔레그램 시험 한 통 — 지금 무음인지도 보여 준다
 uv run blog trends             # 최근 7일 후보 (--topic 으로 형식 하나 — 값은 --help)
 uv run blog season             # 시즌 후보 표 — 일정마다 늦어도 임시저장 · 상태(급함 · 작성됨 등), 받을 때가 된 출처
-uv run blog season --refresh   # 받을 때가 된 출처만 받고 표를 보인다 — 뉴스 일정 · 연례 행사는 AI 비용 (예약 실행이 쉴 때)
+uv run blog season --refresh   # 받을 때가 된 출처만 받고 잴 때가 된 일정의 검색수를 재 표를 보인다 — 뉴스 일정 · 연례 행사 · 처음 보는 일정의 검색어는 AI 비용 (예약 실행이 쉴 때)
 ```
 
 ### 사용 한도 · 계정

@@ -1,10 +1,11 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
 
 from blog_auto.config import REPO_ROOT, load_settings
-from blog_auto.db.season import SeasonSource, StoredEvent
+from blog_auto.db.season import SeasonMeasure, SeasonSource, StoredEvent
 from blog_auto.season.board import LineState, SeasonBoard, SeasonLine, build_board, event_signature
 from blog_auto.season.events import SeasonEvent, SeasonKind
 
@@ -40,9 +41,30 @@ def _board(
     recent: Sequence[str] = (),
     months: Sequence[date] = (),
     today: date = TODAY,
+    measures: Sequence[SeasonMeasure] = (),
 ) -> SeasonBoard:
     return build_board(
-        list(stored), today=today, config=SEASON, special_months=months, written=written, recent_keywords=recent
+        list(stored),
+        today=today,
+        config=SEASON,
+        special_months=months,
+        written=written,
+        recent_keywords=recent,
+        measures={measure.signature: measure for measure in measures},
+    )
+
+
+def _measured(stored: StoredEvent, score: int | None) -> SeasonMeasure:
+    return SeasonMeasure(
+        signature=event_signature(stored.event),
+        terms=(),
+        common_name=False,
+        measured_at="2026-12-01T09:00:00+09:00",
+        term="축제",
+        volume=score,
+        last_year_term=None,
+        last_year_volume=None,
+        score=score,
     )
 
 
@@ -78,6 +100,45 @@ def test_the_day_its_window_ends_an_event_falls_back_to_the_late_deadline_instea
 
 def test_an_event_whose_window_has_not_opened_is_waiting() -> None:
     assert _line(_board(_stored("해돋이", _in(30))), "해돋이").state == "waiting"
+
+
+@pytest.mark.parametrize(("score", "state"), [(9999, "weak"), (10000, "urgent"), (0, "urgent"), (None, "urgent")])
+def test_a_measured_event_below_the_volume_minimum_is_weak_instead_of_urgent(score: int | None, state: str) -> None:
+    event = _stored("축제", _in(17))
+
+    line = _line(_board(event, measures=[_measured(event, score)]), "축제")
+
+    assert (line.state, line.measure is not None) == (state, True)
+
+
+def test_an_event_past_its_last_save_day_is_passed_even_when_weak() -> None:
+    event = _stored("마켓", _in(1))
+
+    line = _line(_board(event, measures=[_measured(event, 100)]), "마켓")
+
+    assert (line.deadline < TODAY, line.state) == (True, "passed")
+
+
+def test_a_measure_without_ai_terms_is_not_judged_weak() -> None:
+    event = _stored("축제", _in(17))
+
+    line = _line(_board(event, measures=[replace(_measured(event, 100), terms=None)]), "축제")
+
+    assert line.state == "urgent"
+
+
+def test_a_weak_event_that_was_written_stays_written() -> None:
+    event = _stored("축제", _in(17))
+
+    board = _board(event, written=[event_signature(event.event)], measures=[_measured(event, 100)])
+
+    assert _line(board, "축제").state == "written"
+
+
+def test_an_event_without_a_measure_keeps_its_date_state() -> None:
+    line = _line(_board(_stored("축제", _in(17))), "축제")
+
+    assert (line.state, line.measure) == ("urgent", None)
 
 
 def test_an_event_linked_to_a_written_keyword_is_written_even_when_urgent() -> None:

@@ -1,8 +1,9 @@
+import json
 import sqlite3
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from blog_auto.db.keywords import STATUS_SKIPPED, STATUS_USED
 from blog_auto.season.events import SeasonEvent, SeasonKind
@@ -21,6 +22,68 @@ class StoredEvent:
     keyword: str | None = None
     publish_from: date | None = None
     publish_to: date | None = None
+
+
+@dataclass(frozen=True)
+class SeasonMeasure:
+    signature: str
+    terms: tuple[str, ...] | None
+    common_name: bool | None
+    measured_at: str | None
+    term: str | None
+    volume: int | None
+    last_year_term: str | None
+    last_year_volume: int | None
+    score: int | None
+
+
+def save_terms(
+    connection: sqlite3.Connection, signature: str, terms: Sequence[str], *, common_name: bool, now: str
+) -> None:
+    connection.execute(
+        "INSERT INTO season_measures (SIGNATURE, TERMS, COMMON_NAME, UPDATED_AT) VALUES (?, ?, ?, ?)"
+        " ON CONFLICT (SIGNATURE) DO UPDATE SET TERMS = excluded.TERMS, COMMON_NAME = excluded.COMMON_NAME,"
+        " UPDATED_AT = excluded.UPDATED_AT",
+        (signature, json.dumps(list(terms), ensure_ascii=False), int(common_name), now),
+    )
+
+
+def save_measure(
+    connection: sqlite3.Connection,
+    signature: str,
+    *,
+    term: str | None,
+    volume: int | None,
+    last_year_term: str | None,
+    last_year_volume: int | None,
+    score: int | None,
+    raw: Mapping[str, Any],
+    now: str,
+) -> None:
+    connection.execute(
+        "INSERT INTO season_measures (SIGNATURE, MEASURED_AT, TERM, VOLUME, LAST_YEAR_TERM, LAST_YEAR_VOLUME, SCORE,"
+        " RAW_JSON, UPDATED_AT) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT (SIGNATURE) DO UPDATE SET MEASURED_AT = excluded.MEASURED_AT, TERM = excluded.TERM,"
+        " VOLUME = excluded.VOLUME, LAST_YEAR_TERM = excluded.LAST_YEAR_TERM,"
+        " LAST_YEAR_VOLUME = excluded.LAST_YEAR_VOLUME, SCORE = excluded.SCORE, RAW_JSON = excluded.RAW_JSON,"
+        " UPDATED_AT = excluded.UPDATED_AT",
+        (
+            signature,
+            now,
+            term,
+            volume,
+            last_year_term,
+            last_year_volume,
+            score,
+            json.dumps(raw, ensure_ascii=False),
+            now,
+        ),
+    )
+
+
+def season_measures(connection: sqlite3.Connection) -> dict[str, SeasonMeasure]:
+    rows = connection.execute("SELECT * FROM season_measures").fetchall()
+    return {str(row["SIGNATURE"]): _measure(row) for row in rows}
 
 
 def upsert_events(connection: sqlite3.Connection, events: Sequence[StoredEvent], *, now: str) -> None:
@@ -174,6 +237,34 @@ def _stored(row: sqlite3.Row) -> StoredEvent:
         publish_from=_day(row["PUBLISH_FROM"]),
         publish_to=_day(row["PUBLISH_TO"]),
     )
+
+
+def _measure(row: sqlite3.Row) -> SeasonMeasure:
+    terms = row["TERMS"]
+    common_name = row["COMMON_NAME"]
+    return SeasonMeasure(
+        signature=str(row["SIGNATURE"]),
+        terms=None if terms is None else tuple(str(term) for term in json.loads(str(terms))),
+        common_name=None if common_name is None else bool(common_name),
+        measured_at=_text(row["MEASURED_AT"]),
+        term=_text(row["TERM"]),
+        volume=_int(row["VOLUME"]),
+        last_year_term=_text(row["LAST_YEAR_TERM"]),
+        last_year_volume=_int(row["LAST_YEAR_VOLUME"]),
+        score=_int(row["SCORE"]),
+    )
+
+
+def _text(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
+def _int(value: object) -> int | None:
+    if value is None:
+        return None
+    if not isinstance(value, int):
+        raise RuntimeError(f"내부 불변조건 위반: season_measures 의 정수 칸에 정수가 아닌 값 ({value!r})")
+    return value
 
 
 def _source(value: str) -> SeasonSource:

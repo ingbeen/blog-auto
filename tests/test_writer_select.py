@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from collections.abc import Iterator
 from datetime import date, timedelta
@@ -9,6 +10,7 @@ import pytest
 from blog_auto.config import REPO_ROOT, Topic, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
+from blog_auto.db.season import SeasonMeasure
 from blog_auto.models import RejectedCandidate, SelectedTopic, SelectRejectReason, SelectResult
 from blog_auto.season.board import LineState, SeasonBoard, SeasonLine
 from blog_auto.season.events import SeasonEvent, SeasonKind
@@ -223,6 +225,8 @@ def _season(candidate_id: str, name: str, *, kind: SeasonKind = "festival", keyw
         detail="",
         origin="뉴스",
         keyword=keyword,
+        search_term=None,
+        volume=None,
     )
     return Candidate(candidate_id, None, name, kind, None, None, None, False, season=info)
 
@@ -295,11 +299,46 @@ def test_a_season_pick_is_compared_with_other_picks_by_its_chosen_keyword() -> N
     assert "비슷한 키워드" in problems[0]
 
 
-def _line(name: str, state: LineState, deadline_in: int) -> SeasonLine:
+def _line(name: str, state: LineState, deadline_in: int, measure: SeasonMeasure | None = None) -> SeasonLine:
     start = TODAY + timedelta(days=20)
     event = SeasonEvent("festival", name, start, start, "", "test")
     row = SeasonRow(event, TODAY, start - timedelta(days=14), False)
-    return SeasonLine(row, "FESTIVAL", None, TODAY + timedelta(days=deadline_in), state, f"festival|{name}|{start}")
+    signature = f"festival|{name}|{start}"
+    return SeasonLine(row, "FESTIVAL", None, TODAY + timedelta(days=deadline_in), state, signature, measure)
+
+
+def test_a_season_candidate_shows_the_ai_its_measured_term_and_volume() -> None:
+    measure = SeasonMeasure("sig", ("화천 산천어축제",), False, "t", "화천산천어축제", 34410, None, None, 172050)
+    board = SeasonBoard(
+        TODAY, (_line("얼음나라화천 산천어축제", "urgent", 1, measure), _line("약한 축제", "weak", 1)), ()
+    )
+
+    [candidate] = season_pool(board, window_max=5)
+    variables = select_variables(
+        [candidate],
+        count=1,
+        today=TODAY,
+        recent=[],
+        topic_policy="정책",
+        formats=FORMATS,
+        themes=THEMES,
+        fixed_format=None,
+        choosable=("policy",),
+        season_max=1,
+    )
+
+    [view] = json.loads(variables["candidates_json"])
+    assert (view["season"]["search_term"], view["season"]["volume"]) == ("화천산천어축제", 172050)
+
+
+@pytest.mark.parametrize(("terms", "score"), [(("검색어",), 9), (None, 172050), (("검색어",), None)])
+def test_a_season_candidate_hides_a_volume_that_cannot_judge(terms: tuple[str, ...] | None, score: int | None) -> None:
+    measure = SeasonMeasure("sig", terms, False, "t", "검색어", score, None, None, score)
+
+    [candidate] = season_pool(SeasonBoard(TODAY, (_line("축제", "urgent", 1, measure),), ()), window_max=5)
+
+    assert candidate.season is not None
+    assert (candidate.season.volume, candidate.season.search_term) == (None, None)
 
 
 def test_the_season_pool_takes_urgent_lines_then_a_limited_number_of_window_lines() -> None:

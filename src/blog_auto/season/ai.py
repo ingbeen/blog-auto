@@ -13,6 +13,8 @@ from blog_auto.season.annual import STEP_SEASON_ANNUAL, AnnualPick, LastYearEven
 from blog_auto.season.events import SeasonEvent
 from blog_auto.season.schedules import PROMPT as SCHEDULE_PROMPT
 from blog_auto.season.schedules import STEP_SEASON_SCHEDULE, NewsInput, SchedulePick, schedule_variables
+from blog_auto.season.terms import PROMPT as TERMS_PROMPT
+from blog_auto.season.terms import STEP_SEASON_TERMS, TermInput, TermsPick, terms_variables
 
 
 class SeasonAgent(Protocol):
@@ -31,6 +33,13 @@ class SeasonAgent(Protocol):
 
 
 SeasonAgentFactory = Callable[[sqlite3.Connection, int | None, RunLog], SeasonAgent]
+
+
+class TermAgent(Protocol):
+    def suggest_terms(self, inputs: Sequence[TermInput], *, today: date) -> TermsPick: ...
+
+
+TermAgentFactory = Callable[[sqlite3.Connection, int | None, RunLog], TermAgent]
 
 
 class ClaudeSeasonAgent:
@@ -93,5 +102,12 @@ class ClaudeSeasonAgent:
         )
         output, _ = self._caller.call(
             STEP_SEASON_ANNUAL, self._agent.steps.season_annual, prompt, AnnualPick, raw_dir=self._raw_dir
+        )
+        return output
+
+    def suggest_terms(self, inputs: Sequence[TermInput], *, today: date) -> TermsPick:
+        prompt = render_prompt(TERMS_PROMPT, **terms_variables(inputs, today=today))
+        output, _ = self._caller.call(
+            STEP_SEASON_TERMS, self._agent.steps.season_terms, prompt, TermsPick, raw_dir=self._raw_dir
         )
         return output

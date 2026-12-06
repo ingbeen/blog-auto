@@ -201,6 +201,13 @@ tools = ["WebSearch", "WebFetch"]
 budget_usd = 3.0
 max_turns = 40
 
+[agent.steps.season_terms]                      # 시즌 일정마다 사람들이 칠 검색어 내기 — 시즌 검색량 (일정마다 한 번)
+model = "claude-opus-5-5"
+effort = "low"
+tools = []
+budget_usd = 1.0
+max_turns = 3
+
 # ---------------------------------------------------------------- 수집
 [collector]
 topics = ["policy", "economy", "finance", "realestate"]
@@ -286,6 +293,9 @@ urgent_days = 2                                 # 급한 시즌 글감 — 늦�
 special_every_days = 7                          # 볼 기간이 닿는 달의 특일 정보를 다시 받는 간격 (일)
 festival_every_days = 7                         # 관광정보 행사를 다시 받는 간격 (일)
 news_every_days = 7                             # 뉴스에서 일정을 뽑는 간격 (일) — 1 이면 매일
+volume_min = 10000                              # 시즌 일정의 검색수 하한 — 재서 이보다 작으면 약함 (검색 수)
+measure_every_days = 7                          # 시즌 일정의 검색수를 다시 재는 간격 (일)
+measure_strip_words = ["개봉일", "공개일", "방송일"]   # 손 표 키워드에서 빼고 검색수를 잴 낱말
 
 # ---------------------------------------------------------------- 작성·검사
 [writer]

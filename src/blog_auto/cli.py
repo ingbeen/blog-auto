@@ -803,7 +803,8 @@ def season(
         bool,
         typer.Option(
             "--refresh",
-            help="받을 때가 된 출처(특일 · 관광정보 · 뉴스 일정 · 연례 행사)만 받는다 — 뉴스 · 연례 행사는 AI 비용",
+            help="받을 때가 된 출처(특일 · 관광정보 · 뉴스 일정 · 연례 행사)만 받고 잴 때가 된 일정의 검색수를 잰다"
+            " — 뉴스 · 연례 행사 · 처음 보는 일정의 검색어는 AI 비용",
         ),
     ] = False,
 ) -> None:
@@ -839,11 +840,12 @@ def _print_season_refresh(console: Console, outcome: SeasonRefreshOutcome) -> No
 
 def _print_board(console: Console, board: SeasonBoard, due: SeasonDue) -> None:
     if board.lines:
-        table = Table("상태", "늦어도", "시작", "일정", "형식", "발행 권장", "출처", "키워드")
+        table = Table("상태", "늦어도", "시작", "일정", "형식", "발행 권장", "출처", "키워드", "검색수", "검색어")
         for line in board.lines:
-            event, row = line.row.event, line.row
+            event, row, measure = line.row.event, line.row, line.measure
             window = f"{row.publish_from:%m-%d} ~ {row.publish_to:%m-%d}{' 늦음' if row.late else ''}"
             span = f"{event.start:%m-%d}" if event.end == event.start else f"{event.start:%m-%d} ~ {event.end:%m-%d}"
+            score = None if measure is None else measure.score
             cells = (
                 STATE_LABELS[line.state],
                 f"{line.deadline:%m-%d}",
@@ -853,6 +855,8 @@ def _print_board(console: Console, board: SeasonBoard, due: SeasonDue) -> None:
                 window,
                 ORIGIN_LABELS[line.origin],
                 line.keyword or "",
+                "" if score is None else f"{score:,}",
+                "" if measure is None or measure.term is None else measure.term,
             )
             table.add_row(*(Text(cell) for cell in cells))
         console.print(table)

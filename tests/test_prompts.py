@@ -13,6 +13,7 @@ from blog_auto.models import Fact, ParagraphBlock, PostDraft, Research
 from blog_auto.season.annual import LastYearEvent, annual_variables
 from blog_auto.season.events import SeasonEvent
 from blog_auto.season.schedules import NewsInput, schedule_variables
+from blog_auto.season.terms import TermInput, terms_variables
 from blog_auto.writer.assemble import illustration_variables
 from blog_auto.writer.drafting import ChartSeriesInfo, Style, write_variables
 from blog_auto.writer.research import research_variables
@@ -169,6 +170,9 @@ def _builders() -> dict[str, dict[str, Any]]:
             official_domains=["go.kr"],
             topic_policy="정책",
         ),
+        "season_terms.md": terms_variables(
+            [TermInput("e1", "기독탄신일 연휴", "holiday", date(2026, 12, 25), "")], today=TODAY
+        ),
     }
 
 
@@ -183,6 +187,7 @@ def _builders() -> dict[str, dict[str, Any]]:
         "comment.md",
         "season_schedule.md",
         "season_annual.md",
+        "season_terms.md",
     ],
 )
 def test_code_passes_exactly_the_header_variables(name: str) -> None:

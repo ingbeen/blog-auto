@@ -8,11 +8,15 @@ import pytest
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import ensure_keyword, set_keyword_status
 from blog_auto.db.season import (
+    SeasonMeasure,
     SeasonSource,
     StoredEvent,
     events_starting,
     link_keyword,
     replace_events,
+    save_measure,
+    save_terms,
+    season_measures,
     upsert_events,
     written_signatures,
 )
@@ -104,3 +108,43 @@ def test_a_linked_event_counts_as_written_only_after_its_keyword_was_used_or_ski
 def test_linking_a_missing_keyword_is_an_invariant_violation(connection: sqlite3.Connection) -> None:
     with pytest.raises(RuntimeError, match="내부 불변조건 위반"):
         link_keyword(connection, 999, "holiday|x|2026-12-25")
+
+
+def test_a_new_measure_keeps_the_terms_asked_before_and_a_new_answer_keeps_the_measure(
+    connection: sqlite3.Connection,
+) -> None:
+    save_terms(connection, "sig", ("화천 산천어축제",), common_name=False, now=NOW)
+    save_measure(
+        connection,
+        "sig",
+        term="화천산천어축제",
+        volume=34410,
+        last_year_term="화천산천어축제",
+        last_year_volume=172050,
+        score=172050,
+        raw={"terms": {"화천산천어축제": 34410}},
+        now=LATER,
+    )
+    save_terms(connection, "sig", ("산천어축제",), common_name=True, now=LATER)
+
+    assert season_measures(connection) == {
+        "sig": SeasonMeasure(
+            "sig", ("산천어축제",), True, LATER, "화천산천어축제", 34410, "화천산천어축제", 172050, 172050
+        )
+    }
+
+
+def test_a_measure_without_terms_asked_reads_back_as_not_asked(connection: sqlite3.Connection) -> None:
+    save_measure(
+        connection,
+        "sig",
+        term=None,
+        volume=None,
+        last_year_term=None,
+        last_year_volume=None,
+        score=None,
+        raw={},
+        now=NOW,
+    )
+
+    assert (season_measures(connection)["sig"].terms, season_measures(connection)["sig"].common_name) == (None, None)
