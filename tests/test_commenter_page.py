@@ -1,6 +1,8 @@
 import json
 import random
+import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -621,11 +623,15 @@ def _message_box_with(oninput: str) -> str:
     return BUDDY_APPLY.replace('<textarea name="message"', f'<textarea oninput="{oninput}" name="message"')
 
 
-def _request(driver: ChromeCommentDriver, events: list[str], tmp_path: Path) -> str:
+def _request_with_reason(driver: ChromeCommentDriver, events: list[str], tmp_path: Path) -> tuple[str, str]:
     result = driver.request_buddy(
         BUDDY_MESSAGE, shots_dir=tmp_path / "shots", before_click=lambda: events.append("click")
     )
-    return result.state
+    return result.state, result.detail or ""
+
+
+def _request(driver: ChromeCommentDriver, events: list[str], tmp_path: Path) -> str:
+    return _request_with_reason(driver, events, tmp_path)[0]
 
 
 def test_request_picks_mutual_types_the_message_and_clicks_only_after_recording_the_click(
@@ -670,8 +676,88 @@ def test_request_window_that_alerts_as_it_opens_is_unknown_and_nothing_is_presse
     alerting = _buddy_first().replace("<head>", "<head><script>alert('잠시 후 다시 시도해 주세요.');</script>")
     driver, events, _ = buddy_site(alerting)
 
-    assert _request(driver, events, tmp_path) == "UNKNOWN"
+    state, reason = _request_with_reason(driver, events, tmp_path)
+
+    assert (state, "잠시 후 다시 시도해 주세요." in reason) == ("UNKNOWN", True)
     assert events == []
+
+
+class _TakesNewWindowsLate:
+    def __init__(self, context: BrowserContext) -> None:
+        self._context = context
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._context, name)
+
+    @contextmanager
+    def expect_page(self, timeout: float) -> Iterator[object]:
+        with self._context.expect_page(timeout=timeout) as info:
+            yield info
+        time.sleep(1)
+
+
+def test_request_window_that_alerts_before_the_driver_takes_the_window_is_unknown_and_nothing_is_pressed(
+    buddy_site: BuddySite, context: BrowserContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alerting = _buddy_first().replace("<head>", "<head><script>alert('잠시 후 다시 시도해 주세요.');</script>")
+    driver, events, _ = buddy_site(alerting)
+    monkeypatch.setattr(driver, "_context", _TakesNewWindowsLate(context))
+
+    state, reason = _request_with_reason(driver, events, tmp_path)
+
+    assert (state, "잠시 후 다시 시도해 주세요." in reason) == ("UNKNOWN", True)
+    assert events == []
+
+
+def test_request_window_that_alerts_and_closes_itself_as_it_opens_is_unknown_with_the_alert(
+    buddy_site: BuddySite, tmp_path: Path
+) -> None:
+    closing = "<html><head><script>alert('하루 신청 한도'); window.close();</script></head><body></body></html>"
+    driver, events, _ = buddy_site(closing)
+
+    state, reason = _request_with_reason(driver, events, tmp_path)
+
+    assert (state, "하루 신청 한도" in reason) == ("UNKNOWN", True)
+    assert events == []
+
+
+def test_request_with_an_alert_on_the_post_after_the_window_opens_never_sends_the_request(
+    buddy_site: BuddySite, tmp_path: Path
+) -> None:
+    post = BUDDY_POST_PAGE.replace(
+        "return false;", "setTimeout(() => alert('잠시 후 다시 시도해 주세요.'), 0); return false;"
+    )
+    driver, events, _ = buddy_site(_buddy_first(), post=post)
+
+    state, reason = _request_with_reason(driver, events, tmp_path)
+
+    assert (state, "잠시 후 다시 시도해 주세요." in reason) == ("UNKNOWN", True)
+    assert "last" not in events
+
+
+def test_request_after_an_alert_on_the_post_since_it_was_opened_never_opens_the_window(
+    buddy_site: BuddySite, context: BrowserContext, tmp_path: Path
+) -> None:
+    driver, events, _ = buddy_site(_buddy_first())
+    driver._tab().evaluate("() => alert('공감 한도')")
+
+    state, reason = _request_with_reason(driver, events, tmp_path)
+
+    assert (state, "공감 한도" in reason) == ("UNKNOWN", True)
+    assert (events, [page.url for page in context.pages if "BuddyAdd" in page.url]) == ([], [])
+
+
+def test_request_after_an_alert_that_reaches_the_driver_only_while_it_finds_the_button_never_opens_the_window(
+    buddy_site: BuddySite, context: BrowserContext, tmp_path: Path
+) -> None:
+    driver, events, _ = buddy_site(_buddy_first())
+    driver._tab().evaluate("() => { setTimeout(() => alert('늦게 온 공감 한도'), 0); }")
+    time.sleep(1)
+
+    state, reason = _request_with_reason(driver, events, tmp_path)
+
+    assert (state, "늦게 온 공감 한도" in reason) == ("UNKNOWN", True)
+    assert (events, [page.url for page in context.pages if "BuddyAdd" in page.url]) == ([], [])
 
 
 def test_request_window_that_never_draws_a_known_form_is_unknown_and_sends_nothing(
@@ -706,17 +792,22 @@ def test_request_whose_message_box_differs_from_the_message_fails_before_recordi
 
 
 @pytest.mark.parametrize(
-    ("alert", "state"),
-    [("잠시 후 다시 시도해 주세요.", "UNKNOWN"), ("서로이웃 신청 진행중입니다.", "PENDING")],
+    ("alert", "state", "reason"),
+    [
+        ("잠시 후 다시 시도해 주세요.", "UNKNOWN", "잠시 후 다시 시도해 주세요."),
+        ("서로이웃 신청 진행중입니다.", "PENDING", "이미 서로이웃을 신청해 둔"),
+    ],
     ids=["unknown_alert", "pending_alert"],
 )
 def test_request_with_an_alert_while_typing_the_message_never_clicks_the_last_next(
-    buddy_site: BuddySite, tmp_path: Path, alert: str, state: str
+    buddy_site: BuddySite, tmp_path: Path, alert: str, state: str, reason: str
 ) -> None:
     alerting = _message_box_with(f"if(!window.done){{window.done=1;alert('{alert}');}}")
     driver, events, _ = buddy_site(_buddy_first(), after_first=alerting)
 
-    assert _request(driver, events, tmp_path) == state
+    found, why = _request_with_reason(driver, events, tmp_path)
+
+    assert (found, reason in why) == (state, True)
     assert events == ["first"]
 
 
@@ -746,7 +837,9 @@ def test_request_with_an_alert_after_the_message_is_checked_never_clicks_the_las
 
     monkeypatch.setattr(page_module, "_before_last_next", check_then_alert)
 
-    assert (_request(driver, events, tmp_path), events) == ("UNKNOWN", ["first"])
+    state, reason = _request_with_reason(driver, events, tmp_path)
+
+    assert (state, "쉬는 사이 알림" in reason, events) == ("UNKNOWN", True, ["first"])
 
 
 def test_request_with_an_alert_on_the_post_instead_of_a_window_keeps_the_alert_as_an_unknown_window(
@@ -990,3 +1083,39 @@ def test_comment_typing_stops_once_the_focus_leaves_the_field_so_its_keys_never_
         )
 
     assert (tab.evaluate("() => window.registered === true"), clicks) == (False, [])
+
+
+ALERT_AFTER_LIKE_PAGE = COMMENT_PAGE.replace(
+    "</button></div></div><script>",
+    f'</button></div><ul></ul></div><div id="area_sympathy{COMMENT_LOG_NO}"><div class="my_reaction">'
+    '<a class="u_likeit_button _face off" aria-pressed="false" role="button"'
+    ' style="display:inline-block;width:20px;height:20px"></a></div></div><script>',
+).replace(
+    "</script>",
+    "document.querySelector('button.u_cbox_btn_upload').addEventListener('click', () => {"
+    " const item = document.createElement('li'); item.className = 'u_cbox_comment';"
+    " item.setAttribute('data-info', 'mine:true');"
+    " const contents = document.createElement('span'); contents.className = 'u_cbox_contents';"
+    " contents.textContent = field.innerText; item.appendChild(contents);"
+    " document.querySelector('ul').appendChild(item); });"
+    "document.querySelector('a._face').addEventListener('click', (event) => {"
+    " event.target.className = 'u_likeit_button _face on'; event.target.setAttribute('aria-pressed', 'true');"
+    " setTimeout(() => alert('공감 한도'), 0); });"
+    "</script>",
+)
+
+
+def test_comment_with_an_alert_that_comes_with_the_like_after_the_register_click_stops_the_run(
+    context: BrowserContext, write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(page_module, "PAUSE_SECONDS", (0.0, 0.0))
+    typing = {"typing_ms_min = 100": "typing_ms_min = 0", "typing_ms_max = 300": "typing_ms_max = 0"}
+    driver = ChromeCommentDriver(context, load_settings(write_config(typing), tmp_path / ".env"), random.Random(7))
+    tab = driver._tab()
+    tab.set_content(ALERT_AFTER_LIKE_PAGE)
+    driver._frame, driver._log_no = tab.main_frame, COMMENT_LOG_NO
+
+    with pytest.raises(CommentStop, match="「등록」 뒤 확인창이 떴습니다: .*공감 한도"):
+        driver.post_comment(
+            COMMENT_TEXT, shots_dir=tmp_path / "shots", before_click=lambda: None, after_posted=lambda: None
+        )

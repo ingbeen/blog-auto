@@ -472,7 +472,10 @@ class ChromeCommentDriver:
         after_posted()
         box.screenshot(path=shots_dir / "after-submit.png")
         self._pause()
-        return Posted(liked=self._like(frame, log_no, shots_dir))
+        liked = self._like(frame, log_no, shots_dir)
+        if self._dialogs:
+            raise CommentStop(FailureKind.OTHER, f"「등록」 뒤 확인창이 떴습니다: {self._dialogs}")
+        return Posted(liked=liked)
 
     def request_buddy(
         self,
@@ -485,6 +488,31 @@ class ChromeCommentDriver:
         button = _visible_buddy_button(frame)
         button.scroll_into_view_if_needed()
         self._pause()
+        dialogs: list[str] = []
+
+        def keep(dialog: Dialog) -> None:
+            dialogs.append(f"{dialog.type}: {dialog.message}")
+            if dialog.page is not self._page:
+                dialog.dismiss()
+
+        self._context.on("dialog", keep)
+        try:
+            if self._dialogs:
+                return BuddyResult(
+                    "UNKNOWN", f"신청 창을 열기 전 글 화면에 확인창 {self._dialogs} — 신청 창을 열지 않았습니다"
+                )
+            return self._open_and_request(button, dialogs, message, shots_dir, before_click)
+        finally:
+            self._context.remove_listener("dialog", keep)
+
+    def _open_and_request(
+        self,
+        button: Locator,
+        dialogs: list[str],
+        message: str,
+        shots_dir: Path,
+        before_click: Callable[[], None],
+    ) -> BuddyResult:
         seen = len(self._dialogs)
         try:
             with self._context.expect_page(timeout=BUDDY_WINDOW_TIMEOUT_MS) as info:
@@ -497,13 +525,6 @@ class ChromeCommentDriver:
                 )
             raise
         popup = info.value
-        dialogs: list[str] = []
-
-        def keep(dialog: Dialog) -> None:
-            dialogs.append(f"{dialog.type}: {dialog.message}")
-            dialog.dismiss()
-
-        popup.on("dialog", keep)
         shots_dir.mkdir(parents=True, exist_ok=True)
         try:
             return self._request_in(popup, dialogs, message, shots_dir, before_click)
@@ -519,7 +540,11 @@ class ChromeCommentDriver:
         shots_dir: Path,
         before_click: Callable[[], None],
     ) -> BuddyResult:
-        popup.wait_for_load_state("load")
+        try:
+            popup.wait_for_load_state("load")
+        except PlaywrightError:
+            if not dialogs:
+                raise
         _wait_in_window(popup, dialogs, lambda: popup.locator(BUDDY_WINDOW_FORMS).count() > 0)
         if dialogs:
             return BuddyResult("UNKNOWN", f"신청 창을 연 뒤 확인창 {dialogs} — 아무것도 누르지 않았습니다")
