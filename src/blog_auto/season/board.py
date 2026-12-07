@@ -152,18 +152,11 @@ def _line(
     measures: Mapping[str, SeasonMeasure],
 ) -> SeasonLine:
     event = item.event
-    if item.publish_from is not None and item.publish_to is not None:
-        row = publish_row(event, today=today, window_from=item.publish_from, window_to=item.publish_to)
-    else:
-        row = publish_row(
-            event,
-            today=today,
-            window_from=event.start - timedelta(days=config.publish_lead_days_max),
-            window_to=event.start - timedelta(days=config.publish_lead_days_min),
-        )
     signature = event_signature(event)
-    deadline = deadline_of(row, today=today)
     measure = measures.get(signature)
+    window_from, window_to = _window(item, measure, config)
+    row = publish_row(event, today=today, window_from=window_from, window_to=window_to)
+    deadline = deadline_of(row, today=today)
     if signature in written or _mentioned(event.name, item.keyword, recent_keys):
         state: LineState = "written"
     elif item.day_off and event.start in underway:
@@ -179,6 +172,16 @@ def _line(
     else:
         state = "waiting"
     return SeasonLine(row, item.source, item.keyword, deadline, state, signature, measure)
+
+
+def _window(item: StoredEvent, measure: SeasonMeasure | None, config: SeasonConfig) -> tuple[date, date]:
+    start = item.event.start
+    if item.publish_from is not None and item.publish_to is not None:
+        return item.publish_from, item.publish_to
+    if measure is not None and measure.terms is not None and measure.rise_lead_days is not None:
+        end = start - timedelta(days=max(measure.rise_lead_days, 0) + config.publish_before_rise_days)
+        return end - timedelta(days=config.publish_lead_days_max - config.publish_lead_days_min), end
+    return start - timedelta(days=config.publish_lead_days_max), start - timedelta(days=config.publish_lead_days_min)
 
 
 def _days_off_under_way(days_off: Collection[date], *, today: date) -> set[date]:

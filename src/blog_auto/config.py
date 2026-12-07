@@ -303,13 +303,22 @@ class SeasonConfig(_Section):
     volume_min: PositiveInt
     measure_every_days: PositiveInt
     measure_strip_words: tuple[NonEmptyStr, ...]
+    rise_peak_ratio: Annotated[float, Field(gt=0.0, le=1.0)]
+    publish_before_rise_days: NonNegativeInt
 
     @model_validator(mode="after")
     def _check_lead_range(self) -> Self:
         _require_not_greater(
             self.publish_lead_days_min, self.publish_lead_days_max, "publish_lead_days_min", "publish_lead_days_max"
         )
+        _require_not_greater(
+            self.publish_before_rise_days + 2, self.horizon_days, "publish_before_rise_days + 2", "horizon_days"
+        )
         return self
+
+    @property
+    def rise_lookback_days(self) -> int:
+        return self.horizon_days - 1 - self.publish_before_rise_days
 
 
 class WriterConfig(_Section):

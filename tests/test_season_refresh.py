@@ -62,8 +62,19 @@ SPECIAL_FIXTURES = {
 }
 
 
+RECORDED_MONTHS = frozenset({("2026", "12"), ("2027", "01")})
+
+
 def _fixture(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def _one_division(operation: str, year: str, month: str) -> str:
+    if operation != "get24DivisionsInfo":
+        return EMPTY_DATA_GO
+    item = {"dateKind": "03", "dateName": "절기", "isHoliday": "N", "kst": "1200 ", "locdate": int(f"{year}{month}15")}
+    body = {"items": {"item": item}, "numOfRows": 100, "pageNo": 1, "totalCount": 1}
+    return json.dumps({"response": {"header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."}, "body": body}})
 
 
 @dataclass
@@ -83,10 +94,14 @@ class FakeApi:
                 return httpx.Response(self.data_go_status, text=GATEWAY_NOT_REGISTERED)
             if request.url.path.endswith("/searchFestival2"):
                 return httpx.Response(200, text=_fixture("tour-searchfestival2-20261201.json"))
-            name = SPECIAL_FIXTURES.get((request.url.path.rsplit("/", 1)[1], request.url.params["solMonth"]))
-            if name is None or self.special_empty:
+            operation = request.url.path.rsplit("/", 1)[1]
+            year, month = request.url.params["solYear"], request.url.params["solMonth"]
+            if self.special_empty:
                 return httpx.Response(200, text=EMPTY_DATA_GO)
-            return httpx.Response(200, text=_fixture(name))
+            if (year, month) not in RECORDED_MONTHS:
+                return httpx.Response(200, text=_one_division(operation, year, month))
+            name = SPECIAL_FIXTURES.get((operation, month))
+            return httpx.Response(200, text=EMPTY_DATA_GO if name is None else _fixture(name))
         if request.url.path == "/search/v1/news":
             items = [{"title": title, "description": "", "pubDate": "p"} for title in self.news_titles]
             return httpx.Response(200, json={"items": items})
@@ -274,6 +289,10 @@ def test_a_first_refresh_fetches_every_source_and_a_second_one_the_same_day_call
     assert _labels(first) == [
         "특일 2026-12",
         "특일 2027-01",
+        "작년 특일 2025-11",
+        "작년 특일 2025-12",
+        "작년 특일 2026-01",
+        "작년 특일 2026-02",
         "관광정보 행사",
         "뉴스 일정 — 새 기사 1건에서",
         "재테크 · 정책 일정 2027-01 · 2027-02",
@@ -418,10 +437,23 @@ def test_a_first_fill_fetches_the_horizon_months_and_researches_the_next_two_mon
 
     assert due == SeasonDue(
         special_months=(date(2026, 12, 1), date(2027, 1, 1)),
+        last_year_months=(date(2025, 11, 1), date(2025, 12, 1), date(2026, 1, 1), date(2026, 2, 1)),
         festivals=True,
         news=True,
         annual_months=(date(2027, 1, 1), date(2027, 2, 1)),
         money_months=(date(2027, 1, 1), date(2027, 2, 1)),
+    )
+
+
+def test_last_years_months_around_the_horizon_are_fetched_once_and_never_again() -> None:
+    long_ago = _at(date(2026, 1, 1))
+    fetched = {label: long_ago for label in ("2025-11", "2025-12", "2026-01", "2026-02", "2026-12", "2027-01")}
+
+    due = _due({"SPECIAL_DAY": fetched}, date(2026, 12, 22))
+
+    assert (due.last_year_months, due.special_months) == (
+        (date(2026, 3, 1),),
+        (date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)),
     )
 
 

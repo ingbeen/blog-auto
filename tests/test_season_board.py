@@ -54,7 +54,7 @@ def _board(
     )
 
 
-def _measured(stored: StoredEvent, score: int | None) -> SeasonMeasure:
+def _measured(stored: StoredEvent, score: int | None, rise_lead_days: int | None = None) -> SeasonMeasure:
     return SeasonMeasure(
         signature=event_signature(stored.event),
         terms=(),
@@ -65,6 +65,7 @@ def _measured(stored: StoredEvent, score: int | None) -> SeasonMeasure:
         last_year_term=None,
         last_year_volume=None,
         score=score,
+        rise_lead_days=rise_lead_days,
     )
 
 
@@ -96,6 +97,38 @@ def test_the_day_its_window_ends_an_event_falls_back_to_the_late_deadline_instea
     line = _line(_board(_stored("스케이트장", _in(14))), "스케이트장")
 
     assert (line.row.late, line.deadline, line.state) == (False, _in(12), "window")
+
+
+@pytest.mark.parametrize(
+    ("rise_lead_days", "window_in"),
+    [(5, (15, 22)), (0, (20, 27)), (-2, (20, 27)), (None, (9, 16))],
+    ids=["rise_before_start", "rise_on_start", "rise_after_start", "rise_unknown"],
+)
+def test_a_window_ends_three_days_before_last_years_rise_and_lasts_as_long_as_the_book_window(
+    rise_lead_days: int | None, window_in: tuple[int, int]
+) -> None:
+    event = _stored("축제", _in(30))
+
+    row = _line(_board(event, measures=[_measured(event, 50000, rise_lead_days)]), "축제").row
+
+    assert (row.publish_from, row.publish_to) == (_in(window_in[0]), _in(window_in[1]))
+
+
+def test_a_rise_measured_without_ai_terms_does_not_move_the_window() -> None:
+    event = _stored("청어", _in(30))
+
+    measure = replace(_measured(event, 19790, 5), terms=None)
+    row = _line(_board(event, measures=[measure]), "청어").row
+
+    assert (row.publish_from, row.publish_to) == (_in(9), _in(16))
+
+
+def test_a_manual_window_wins_over_last_years_rise() -> None:
+    manual = _stored("제야의 종", _in(30), source="MANUAL", window=(_in(23), _in(28)))
+
+    row = _line(_board(manual, measures=[_measured(manual, 115558, 0)]), "제야의 종").row
+
+    assert (row.publish_from, row.publish_to) == (_in(23), _in(28))
 
 
 def test_an_event_whose_window_has_not_opened_is_waiting() -> None:

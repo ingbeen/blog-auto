@@ -286,6 +286,8 @@ def test_themes_must_be_distinct_naver_theme_labels(
         ),
         ("card_lines_min = 2", "card_lines_min = 5", "writer"),
         ("title_card_avoid_recent_count = 3", "title_card_avoid_recent_count = 8", "images"),
+        ("publish_before_rise_days = 3", "publish_before_rise_days = 41", "season"),
+        ("rise_peak_ratio = 0.25", "rise_peak_ratio = 0.0", "season.rise_peak_ratio"),
     ],
 )
 def test_invalid_value_is_rejected_with_location(

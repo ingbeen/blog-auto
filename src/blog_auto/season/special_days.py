@@ -12,6 +12,9 @@ KST_TIME_DIGITS = 4
 SATURDAY = 5
 WEEKEND_DAYS = 2
 SUBSTITUTE_HOLIDAY = "대체공휴일"
+TEMPORARY_HOLIDAY = "임시공휴일"
+LONG_HOLIDAY_SUFFIX = " 연휴"
+NAME_JOINER = " · "
 
 
 def parse_special_days(text: str) -> list[SeasonEvent]:
@@ -54,7 +57,7 @@ def fold_long_holidays(
         if end == known_to:
             detail += " 이상 — 다음 달 특일을 받으면 확정"
         label = _run_label([name for day in sorted(names) if start <= day <= end for name in names[day]])
-        folded.append(SeasonEvent("holiday", f"{label} 연휴", start, end, detail, LONG_HOLIDAY_SOURCE))
+        folded.append(SeasonEvent("holiday", f"{label}{LONG_HOLIDAY_SUFFIX}", start, end, detail, LONG_HOLIDAY_SOURCE))
     covered = [(event.start, event.end) for event in folded]
     kept = [
         event
@@ -62,6 +65,14 @@ def fold_long_holidays(
         if not ((event.start, event.name) in off and any(start <= event.start <= end for start, end in covered))
     ]
     return [*kept, *folded], problems
+
+
+def holiday_names(name: str) -> list[str]:
+    return name.removesuffix(LONG_HOLIDAY_SUFFIX).split(NAME_JOINER)
+
+
+def names_a_day(name: str) -> bool:
+    return SUBSTITUTE_HOLIDAY not in name and TEMPORARY_HOLIDAY not in name
 
 
 def merge_special_days(groups: Iterable[Sequence[SeasonEvent]]) -> list[SeasonEvent]:
@@ -94,7 +105,7 @@ def _off_runs(holidays: Mapping[date, Sequence[str]], known_from: date, known_to
 def _run_label(names: Sequence[str]) -> str:
     unique = list(dict.fromkeys(names))
     named = [name for name in unique if not name.startswith(SUBSTITUTE_HOLIDAY)]
-    return " · ".join(named or unique)
+    return NAME_JOINER.join(named or unique)
 
 
 def _name(item: Mapping[str, Any]) -> str:

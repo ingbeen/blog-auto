@@ -122,6 +122,7 @@ def test_a_new_measure_keeps_the_terms_asked_before_and_a_new_answer_keeps_the_m
         last_year_term="화천산천어축제",
         last_year_volume=172050,
         score=172050,
+        rise_lead_days=-2,
         raw={"terms": {"화천산천어축제": 34410}},
         now=LATER,
     )
@@ -129,7 +130,7 @@ def test_a_new_measure_keeps_the_terms_asked_before_and_a_new_answer_keeps_the_m
 
     assert season_measures(connection) == {
         "sig": SeasonMeasure(
-            "sig", ("산천어축제",), True, LATER, "화천산천어축제", 34410, "화천산천어축제", 172050, 172050
+            "sig", ("산천어축제",), True, LATER, "화천산천어축제", 34410, "화천산천어축제", 172050, 172050, -2
         )
     }
 
@@ -143,6 +144,7 @@ def test_a_measure_without_terms_asked_reads_back_as_not_asked(connection: sqlit
         last_year_term=None,
         last_year_volume=None,
         score=None,
+        rise_lead_days=None,
         raw={},
         now=NOW,
     )

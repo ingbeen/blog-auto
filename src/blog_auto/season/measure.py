@@ -15,12 +15,13 @@ from blog_auto.collector.command import call_limits
 from blog_auto.collector.datalab import MAX_GROUPS_PER_REQUEST, DatalabClient
 from blog_auto.collector.http import ApiCaller, CollectorError
 from blog_auto.collector.searchad import MAX_HINTS_PER_REQUEST, SearchAdClient
-from blog_auto.config import Settings
+from blog_auto.config import SeasonConfig, Settings
 from blog_auto.db.connection import transaction
-from blog_auto.db.season import save_measure, save_terms
+from blog_auto.db.season import events_starting, fetched_periods, save_measure, save_terms
 from blog_auto.runlog import RunLog
 from blog_auto.season.ai import TermAgent, TermAgentFactory
 from blog_auto.season.board import LineState, SeasonLine, load_board
+from blog_auto.season.months import last_year_months, month_label
 from blog_auto.season.refresh import STOP_KINDS, SeasonReport, claude_season_agent_factory
 from blog_auto.season.terms import SuggestedTerms, TermInput, accept_terms
 from blog_auto.season.volume import (
@@ -28,10 +29,13 @@ from blog_auto.season.volume import (
     MEASURABLE_MIN,
     best_term,
     last_year_estimate,
+    last_year_start,
     last_year_term,
+    rise_lead_days,
     score_of,
     search_terms,
     series_start,
+    year_back,
 )
 from blog_auto.text import compact
 
@@ -41,11 +45,18 @@ Series = Mapping[str, Mapping[date, float]]
 
 
 @dataclass(frozen=True)
+class _Anchor:
+    last_year_start: date
+    rise_known: bool
+
+
+@dataclass(frozen=True)
 class _Plan:
     line: SeasonLine
     terms: tuple[str, ...]
     last_year_terms: tuple[str, ...]
     fresh: SuggestedTerms | None
+    anchor: _Anchor
 
 
 def measure_due(lines: Sequence[SeasonLine], *, today: date, every_days: int) -> list[SeasonLine]:
@@ -80,7 +91,16 @@ def measure_in_run(
         return
     factory = agent_factory or claude_season_agent_factory(settings)
     fresh = _fresh_terms(due, lambda: factory(connection, run_id, run_log), report, today=today)
-    plans = [_plan(line, fresh.get(line.signature), settings.season.measure_strip_words) for line in due]
+    anchors, unanchored = _anchors(connection, due)
+    if unanchored:
+        report.problems.append(
+            f"작년 특일을 받지 못해 공휴일 일정 {unanchored}건은 작년 같은 날짜로 어림하고"
+            " 검색이 오르기 시작한 날은 재지 않았습니다(작년 특일을 받은 뒤 다시 잴 때 잽니다)"
+        )
+    plans = [
+        _plan(line, fresh.get(line.signature), settings.season.measure_strip_words, anchors[line.signature])
+        for line in due
+    ]
     with httpx.Client(timeout=settings.collector.request_timeout_seconds, transport=transport) as client:
         caller = ApiCaller(
             client,
@@ -110,7 +130,11 @@ def measure_in_run(
         )
     stamp = iso(now())
     with transaction(connection):
-        unmeasurable = [plan for plan in complete if not _store(connection, plan, volumes, series, last_day, now=stamp)]
+        unmeasurable = [
+            plan
+            for plan in complete
+            if not _store(connection, plan, volumes, series, last_day, season=settings.season, now=stamp)
+        ]
     report.problems += [
         f"잴 검색어가 없어 저장하지 않은 시즌 일정(다음 갱신에 검색어를 다시 묻습니다): {plan.line.row.event.name}"
         for plan in unmeasurable
@@ -163,7 +187,34 @@ def _fresh_terms(
     return {signatures[item_id]: answer for item_id, answer in accepted.items()}
 
 
-def _plan(line: SeasonLine, fresh: SuggestedTerms | None, strip_words: Sequence[str]) -> _Plan:
+def _anchors(connection: sqlite3.Connection, lines: Sequence[SeasonLine]) -> tuple[dict[str, _Anchor], int]:
+    holidays = [line.row.event for line in lines if line.row.event.kind == "holiday"]
+    special: list[tuple[date, str]] = []
+    if holidays:
+        stored = events_starting(
+            connection,
+            start_from=min(last_year_months(min(event.start for event in holidays))),
+            start_to=max(event.end for event in holidays),
+        )
+        special = [(item.event.start, item.event.name) for item in stored if item.source == "SPECIAL_DAY"]
+    fetched = fetched_periods(connection, "SPECIAL_DAY")
+    anchors: dict[str, _Anchor] = {}
+    missing = 0
+    for line in lines:
+        event = line.row.event
+        if event.kind == "holiday" and not all(month_label(m) in fetched for m in last_year_months(event.start)):
+            missing += 1
+            anchors[line.signature] = _Anchor(year_back(event.start), rise_known=False)
+            continue
+        found = last_year_start(event, special)
+        if found is None:
+            anchors[line.signature] = _Anchor(year_back(event.start), rise_known=False)
+        else:
+            anchors[line.signature] = _Anchor(found, rise_known=True)
+    return anchors, missing
+
+
+def _plan(line: SeasonLine, fresh: SuggestedTerms | None, strip_words: Sequence[str], anchor: _Anchor) -> _Plan:
     event = line.row.event
     stored = line.measure
     answer = fresh
@@ -177,7 +228,7 @@ def _plan(line: SeasonLine, fresh: SuggestedTerms | None, strip_words: Sequence[
         strip_words=strip_words,
     )
     shifted = () if event.kind in CURRENT_ONLY_KINDS else tuple(dict.fromkeys(last_year_term(t) for t in terms))
-    return _Plan(line, tuple(terms), shifted, fresh)
+    return _Plan(line, tuple(terms), shifted, fresh, anchor)
 
 
 def _volumes(client: SearchAdClient, plans: Sequence[_Plan], report: SeasonReport) -> dict[str, int] | None:
@@ -236,7 +287,10 @@ def _series(
         )
         return {}, yesterday
     datalab = DatalabClient(caller, ApiHubAuth(client_id, client_secret))
-    start = series_start(plan.line.row.event.start for plan in plans if plan.last_year_terms)
+    start = series_start(
+        (plan.anchor.last_year_start for plan in plans if plan.last_year_terms),
+        lookback_days=settings.season.rise_lookback_days,
+    )
     ordered = sorted(wanted, key=lambda term: -wanted[term])
     series: dict[str, dict[date, float]] = {}
     for first in range(0, len(ordered), MAX_GROUPS_PER_REQUEST):
@@ -265,6 +319,7 @@ def _store(
     series: Series,
     last_day: date,
     *,
+    season: SeasonConfig,
     now: str,
 ) -> bool:
     current = best_term(plan.terms, volumes)
@@ -273,8 +328,17 @@ def _store(
     event = plan.line.row.event
     last = best_term(plan.last_year_terms, volumes)
     estimate = None
+    rise = None
     if last is not None and last[0] in series:
-        estimate = last_year_estimate(last[1], series[last[0]], start=event.start, last_day=last_day)
+        anchor = plan.anchor.last_year_start
+        estimate = last_year_estimate(last[1], series[last[0]], last_year_start=anchor, last_day=last_day)
+        if plan.anchor.rise_known:
+            rise = rise_lead_days(
+                series[last[0]],
+                last_year_start=anchor,
+                lookback_days=season.rise_lookback_days,
+                peak_ratio=season.rise_peak_ratio,
+            )
     if plan.fresh is not None:
         save_terms(connection, plan.line.signature, plan.fresh.terms, common_name=plan.fresh.common_name, now=now)
     save_measure(
@@ -285,6 +349,7 @@ def _store(
         last_year_term=None if estimate is None or last is None else last[0],
         last_year_volume=estimate,
         score=score_of(event.kind, current[1], estimate),
+        rise_lead_days=rise,
         raw={"terms": {term: volumes[term] for term in (*plan.terms, *plan.last_year_terms) if term in volumes}},
         now=now,
     )

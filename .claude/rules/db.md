@@ -35,7 +35,7 @@ paths:
 | `season_fetches` | 출처마다 받은 기록 — 기간은 특일이면 받은 달, 연례 행사 · 재테크 · 정책 일정이면 찾은 달, 관광정보 · 뉴스는 빈 글자. 갱신의 «받을 때가 됐는가»를 이 기록으로 가른다 |
 | `season_retries` | 다시 찾기로 남긴 첫 실패 — 기간은 연례 행사 · 재테크 · 정책 일정이면 찾은 달(출처마다 따로). 이 줄이 있는 달의 두 번째 실패는 `season_fetches` 에 기록해 다시 찾지 않는다(`.claude/rules/season-yearly.md` 「다시 찾기」) |
 | `season_news_seen` | 뉴스 일정 AI 에 넘긴 기사의 제목 글자 — 다시 넘기지 않는다 |
-| `season_measures` | 시즌 일정 표식(종류 · 이름 · 시작일)마다 한 줄 — AI 가 낸 검색어(`TERMS` NULL = AI 검색어로 잰 측정이 아직 없음 — 묻지 않았거나, 받았지만 측정과 함께 저장하지 못함)와 마지막 측정(검색어 · 지금 월간 · 작년 어림 · 검색수 · `MEASURED_AT`). AI 검색어는 그것으로 잰 측정과 같은 트랜잭션에서만 저장하고, 측정을 다시 저장해도 그대로 둔다 (`.claude/rules/season-volume.md`) |
+| `season_measures` | 시즌 일정 표식(종류 · 이름 · 시작일)마다 한 줄 — AI 가 낸 검색어(`TERMS` NULL = AI 검색어로 잰 측정이 아직 없음 — 묻지 않았거나, 받았지만 측정과 함께 저장하지 못함)와 마지막 측정(검색어 · 지금 월간 · 작년 어림 · 검색수 · 작년 검색이 오르기 시작한 날까지의 일수 `RISE_LEAD_DAYS`(NULL = 모름) · `MEASURED_AT` — 비면 다음 갱신이 다시 잰다). AI 검색어는 그것으로 잰 측정과 같은 트랜잭션에서만 저장하고, 측정을 다시 저장해도 그대로 둔다 (`.claude/rules/season-volume.md`) |
 | `photo_calls` | 생성 사진 요청 한 번(`.claude/rules/photo.md` 「생성 사진」) — Cloudflare 계정은 가입 이메일, 뉴런은 응답 헤더 `cf-ai-neurons`, 결과는 OK · LIMIT · CAPACITY · AUTH · FAILED · MANUAL(기록 전 사용을 사람이 넣은 행), 날짜는 UTC. 계정마다 하루 뉴런을 이 표로 센다 |
 
 `keyword_snapshots` 칸의 뜻:

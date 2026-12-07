@@ -50,7 +50,7 @@ from blog_auto.season.annual import SOURCE as ANNUAL_SOURCE
 from blog_auto.season.datago import SPECIAL_DAY_OPERATIONS, DataGoClient
 from blog_auto.season.events import SeasonEvent, SeasonSourceError
 from blog_auto.season.festivals import parse_festivals
-from blog_auto.season.months import add_months, month_first, month_label, month_last
+from blog_auto.season.months import add_months, last_year_months, month_first, month_label, month_last
 from blog_auto.season.schedules import accept_schedules, month_queries, news_inputs, title_key
 from blog_auto.season.special_days import merge_special_days, parse_days_off, parse_special_days
 from blog_auto.season.table import horizon_last_day
@@ -59,6 +59,8 @@ from blog_auto.text import compact
 WHOLE = ""
 AHEAD_MONTHS = (1, 2)
 STOP_KINDS = frozenset({FailureKind.AUTH, FailureKind.LIMIT})
+SPECIAL_LABEL = "특일"
+LAST_YEAR_SPECIAL_LABEL = "작년 특일"
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,7 @@ class FindYearly(Protocol):
 @dataclass(frozen=True)
 class SeasonDue:
     special_months: tuple[date, ...]
+    last_year_months: tuple[date, ...]
     festivals: bool
     news: bool
     annual_months: tuple[date, ...]
@@ -96,12 +99,21 @@ class SeasonDue:
 
     @property
     def nothing(self) -> bool:
-        return not (self.special_months or self.festivals or self.news or self.annual_months or self.money_months)
+        return not (
+            self.special_months
+            or self.last_year_months
+            or self.festivals
+            or self.news
+            or self.annual_months
+            or self.money_months
+        )
 
     def labels(self) -> list[str]:
         labels: list[str] = []
         if self.special_months:
-            labels.append(f"특일 {_months(self.special_months)}")
+            labels.append(f"{SPECIAL_LABEL} {_months(self.special_months)}")
+        if self.last_year_months:
+            labels.append(f"{LAST_YEAR_SPECIAL_LABEL} {_months(self.last_year_months)}")
         if self.festivals:
             labels.append("관광정보 행사")
         if self.news:
@@ -130,14 +142,17 @@ def due_sources(connection: sqlite3.Connection, config: SeasonConfig, *, today: 
 def plan_due(fetches: Mapping[SeasonSource, Mapping[str, str]], config: SeasonConfig, *, today: date) -> SeasonDue:
     special = fetches.get("SPECIAL_DAY", {})
     months: list[date] = []
+    last_year: set[date] = set()
     month = month_first(today)
     while month <= horizon_last_day(today, config.horizon_days):
         fetched = special.get(month_label(month))
         if fetched is None or _day(fetched) <= today - timedelta(days=config.special_every_days):
             months.append(month)
+        last_year.update(last_year_months(month))
         month = add_months(month, 1)
     return SeasonDue(
         special_months=tuple(months),
+        last_year_months=tuple(sorted(past for past in last_year if month_label(past) not in special)),
         festivals=_stale(fetches.get("FESTIVAL", {}), today=today, every_days=config.festival_every_days),
         news=_stale(fetches.get("NEWS", {}), today=today, every_days=config.news_every_days),
         annual_months=_yearly_months(fetches.get("ANNUAL", {}), today=today),
@@ -190,7 +205,7 @@ def refresh_in_run(
             known_secrets=settings.secret_values(),
             sleep=sleep,
         )
-        if due.special_months or due.festivals:
+        if due.special_months or due.last_year_months or due.festivals:
             refresh.data_go(caller, due)
         if due.news or due.annual_months or due.money_months:
             agent = (agent_factory or claude_season_agent_factory(settings))(connection, run_id, run_log)
@@ -232,26 +247,28 @@ class _Refresh:
             )
             return
         client = DataGoClient(caller, key)
-        for month in due.special_months:
-            if not self._special_month(client, month):
+        months = [(month, SPECIAL_LABEL) for month in due.special_months]
+        months += [(month, LAST_YEAR_SPECIAL_LABEL) for month in due.last_year_months]
+        for month, label in months:
+            if not self._special_month(client, month, label):
                 return
         if due.festivals:
             self._festivals(client)
 
-    def _special_month(self, client: DataGoClient, month: date) -> bool:
+    def _special_month(self, client: DataGoClient, month: date, label: str) -> bool:
         try:
             texts = [text for operation in SPECIAL_DAY_OPERATIONS for text in client.special_days(operation, month)]
             events = merge_special_days([parse_special_days(text) for text in texts])
             days_off = {pair for text in texts for pair in parse_days_off(text)}
         except CollectorError as exc:
-            self._report.warnings.append(f"특일 {month_label(month)}: {exc}")
+            self._report.warnings.append(f"{label} {month_label(month)}: {exc}")
             return exc.kind not in STOP_KINDS
         except SeasonSourceError as exc:
-            self._report.warnings.append(f"특일 {month_label(month)}: {exc}")
+            self._report.warnings.append(f"{label} {month_label(month)}: {exc}")
             return True
         last = month_last(month)
         outside = [event for event in events if not month <= event.start <= last]
-        self._report.problems += [f"특일 {month_label(month)} 밖의 날 뺌: {e.name} {e.start}" for e in outside]
+        self._report.problems += [f"{label} {month_label(month)} 밖의 날 뺌: {e.name} {e.start}" for e in outside]
         stored = [
             StoredEvent("SPECIAL_DAY", _day_key(event), event, day_off=(event.start, event.name) in days_off)
             for event in events
@@ -259,7 +276,7 @@ class _Refresh:
         ]
         if not stored:
             self._report.warnings.append(
-                f"특일 {month_label(month)}: 응답은 정상인데 0건이라 저장된 특일을 그대로 두었습니다"
+                f"{label} {month_label(month)}: 응답은 정상인데 0건이라 저장된 특일을 그대로 두었습니다"
                 " — 다음 실행에서 다시 받습니다"
             )
             return True
@@ -274,7 +291,7 @@ class _Refresh:
                 run_id=self._run_id,
                 event_count=len(stored),
             )
-        self._report.fetched.append(f"특일 {month_label(month)} {len(stored)}건")
+        self._report.fetched.append(f"{label} {month_label(month)} {len(stored)}건")
         return True
 
     def _festivals(self, client: DataGoClient) -> None:

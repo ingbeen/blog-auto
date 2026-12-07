@@ -15,7 +15,7 @@ from blog_auto.clock import KST, iso
 from blog_auto.config import Settings, load_settings
 from blog_auto.db.connection import connect, transaction
 from blog_auto.db.runs import start_run
-from blog_auto.db.season import SeasonMeasure, StoredEvent, season_measures, upsert_events
+from blog_auto.db.season import SeasonMeasure, StoredEvent, record_fetch, season_measures, upsert_events
 from blog_auto.runlog import RunLog, new_run_key
 from blog_auto.season.board import SeasonLine, event_signature, load_board
 from blog_auto.season.events import SeasonEvent, SeasonKind
@@ -182,6 +182,107 @@ def test_a_due_event_is_stored_with_its_largest_term_and_last_years_estimate(set
         172050,
     )
     assert (measure.terms, report.fetched, report.warnings) == (("화천 산천어축제",), ["시즌 검색량 1건"], [])
+
+
+RECENT = _flat(date(2026, 11, 1), date(2026, 11, 30), 1.0)
+
+
+def _around(anchor: date, first_offset: int) -> dict[date, float]:
+    return _flat(anchor + timedelta(days=first_offset), anchor + timedelta(days=7), 10.0)
+
+
+def _datalab_bodies(api: FakeApi) -> list[dict[str, object]]:
+    return [json.loads(request.content) for request in api.requests if request.url.path == "/search-trend/v1/search"]
+
+
+def test_last_years_rise_is_stored_from_one_request_reaching_back_past_the_lookback(settings: Settings) -> None:
+    [event] = _store(settings, ("제야의 종", "festival", FESTIVAL_START))
+    anchor = date(2025, 12, 20)
+    api = FakeApi(volumes={"제야의종": 2730}, series={"제야의종": {**_around(anchor, -4), **RECENT}})
+
+    _measure(settings, api, FakeTermAgent(picks=[_pick("e1")]))
+
+    measure = _measures(settings)[event_signature(event)]
+    lookback = settings.season.rise_lookback_days
+    assert (measure.rise_lead_days, [body["startDate"] for body in _datalab_bodies(api)]) == (
+        3,
+        [(anchor - timedelta(days=lookback + 6)).isoformat()],
+    )
+
+
+def _store_holiday(settings: Settings, *days: tuple[str, date]) -> list[SeasonEvent]:
+    stored = [SeasonEvent("holiday", name, day, day, "", "test") for name, day in days]
+    with _db(settings) as connection, transaction(connection):
+        upsert_events(
+            connection,
+            [StoredEvent("SPECIAL_DAY", f"{event.start:%Y%m%d}-{event.name}", event, day_off=True) for event in stored],
+            now=iso(NOW),
+        )
+    return stored
+
+
+def _record_special_months(settings: Settings, *labels: str) -> None:
+    with _db(settings) as connection, transaction(connection):
+        for label in labels:
+            record_fetch(connection, "SPECIAL_DAY", label, fetched_at=iso(NOW), run_id=None, event_count=1)
+
+
+HOLIDAY = date(2026, 12, 23)
+LAST_YEAR_HOLIDAY = date(2026, 1, 2)
+
+
+def test_a_holidays_rise_is_measured_from_the_same_holiday_last_year(settings: Settings) -> None:
+    [event, _] = _store_holiday(settings, ("설날", HOLIDAY), ("설날", LAST_YEAR_HOLIDAY))
+    _record_special_months(settings, "2025-11", "2025-12", "2026-01")
+    api = FakeApi(volumes={"설날": 50000}, series={"설날": {**_around(LAST_YEAR_HOLIDAY, -3), **RECENT}})
+
+    report = _measure(settings, api, FakeTermAgent(picks=[_pick("e1")]))
+
+    assert (_measures(settings)[event_signature(event)].rise_lead_days, report.problems) == (2, [])
+
+
+def test_a_holiday_without_last_years_special_days_is_estimated_from_the_same_date_without_a_rise(
+    settings: Settings,
+) -> None:
+    [event, _] = _store_holiday(settings, ("설날", HOLIDAY), ("설날", LAST_YEAR_HOLIDAY))
+    _record_special_months(settings, "2025-11", "2025-12")
+    api = FakeApi(volumes={"설날": 50000}, series={"설날": {**_around(LAST_YEAR_HOLIDAY, -3), **RECENT}})
+
+    report = _measure(settings, api, FakeTermAgent(picks=[_pick("e1")]))
+
+    measure = _measures(settings)[event_signature(event)]
+    assert (measure.rise_lead_days, measure.last_year_volume is not None) == (None, True)
+    assert report.problems == [
+        "작년 특일을 받지 못해 공휴일 일정 1건은 작년 같은 날짜로 어림하고"
+        " 검색이 오르기 시작한 날은 재지 않았습니다(작년 특일을 받은 뒤 다시 잴 때 잽니다)"
+    ]
+
+
+def test_a_long_holiday_whose_holidays_moved_differently_is_stored_without_a_rise(settings: Settings) -> None:
+    _store_holiday(
+        settings,
+        ("어린이날", HOLIDAY),
+        ("부처님오신날", HOLIDAY),
+        ("어린이날", date(2025, 12, 23)),
+        ("부처님오신날", LAST_YEAR_HOLIDAY),
+    )
+    joint = SeasonEvent("holiday", "어린이날 · 부처님오신날 연휴", HOLIDAY, HOLIDAY + timedelta(days=1), "", "test")
+    with _db(settings) as connection, transaction(connection):
+        upsert_events(
+            connection,
+            [StoredEvent("MANUAL", "joint", joint, publish_from=date(2026, 12, 5), publish_to=date(2026, 12, 12))],
+            now=iso(NOW),
+        )
+    _record_special_months(settings, "2025-11", "2025-12", "2026-01")
+    terms = ("어린이날부처님오신날연휴", "어린이날", "부처님오신날")
+    series = {term: dict(RECENT) for term in terms} | {terms[0]: {**_around(date(2025, 12, 23), -3), **RECENT}}
+    api = FakeApi(volumes=dict.fromkeys(terms, 50000), series=series)
+
+    report = _measure(settings, api, FakeTermAgent())
+
+    measure = _measures(settings)[event_signature(joint)]
+    assert (measure.rise_lead_days, measure.last_year_volume is not None) == (None, True)
+    assert not any(problem.startswith("작년 특일을 받지 못해") for problem in report.problems)
 
 
 def test_a_release_with_a_common_name_is_scored_by_its_other_terms_now_and_becomes_weak(settings: Settings) -> None:

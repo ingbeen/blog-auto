@@ -334,7 +334,7 @@ def _line(
 
 
 def test_a_season_candidate_shows_the_ai_its_measured_term_and_volume() -> None:
-    measure = SeasonMeasure("sig", ("화천 산천어축제",), False, "t", "화천산천어축제", 34410, None, None, 172050)
+    measure = SeasonMeasure("sig", ("화천 산천어축제",), False, "t", "화천산천어축제", 34410, None, None, 172050, None)
     board = SeasonBoard(
         TODAY, (_line("얼음나라화천 산천어축제", "urgent", 1, measure), _line("약한 축제", "weak", 1)), ()
     )
@@ -360,7 +360,7 @@ def test_a_season_candidate_shows_the_ai_its_measured_term_and_volume() -> None:
 
 @pytest.mark.parametrize(("terms", "score"), [(("검색어",), 9), (None, 172050), (("검색어",), None)])
 def test_a_season_candidate_hides_a_volume_that_cannot_judge(terms: tuple[str, ...] | None, score: int | None) -> None:
-    measure = SeasonMeasure("sig", terms, False, "t", "검색어", score, None, None, score)
+    measure = SeasonMeasure("sig", terms, False, "t", "검색어", score, None, None, score, None)
 
     [candidate] = season_pool(
         SeasonBoard(TODAY, (_line("축제", "urgent", 1, measure),), ()), window_max=5, season_max=1, money_max=1

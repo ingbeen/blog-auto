@@ -223,6 +223,30 @@ def test_v12_db_marks_the_existing_comments_as_list_comments(tmp_path: Path) -> 
     assert tuple(row) == ("a_blog", "COMMENTED", "LIST")
 
 
+def test_v16_db_gains_the_rise_column_and_clears_when_each_season_measure_was_taken(tmp_path: Path) -> None:
+    path = tmp_path / "blog.db"
+    old = sqlite3.connect(path, autocommit=True)
+    for statements in MIGRATIONS[:16]:
+        apply_migration(old, statements)
+    old.execute("PRAGMA user_version = 16")
+    old.execute(
+        "INSERT INTO season_measures (SIGNATURE, TERMS, COMMON_NAME, MEASURED_AT, TERM, VOLUME, SCORE, UPDATED_AT)"
+        " VALUES ('festival|제야의종타종행사|2026-12-31', '[\"제야의 종\"]', 0, '2026-12-06T19:07:36+09:00',"
+        " '제야의종', 2730, 115558, '2026-12-06T19:07:36+09:00')"
+    )
+    old.close()
+
+    opened = connect(path)
+    version = schema_version(opened)
+    row = opened.execute(
+        "SELECT TERMS, MEASURED_AT, TERM, VOLUME, SCORE, RISE_LEAD_DAYS FROM season_measures"
+    ).fetchone()
+    opened.close()
+
+    assert version == SCHEMA_VERSION
+    assert tuple(row) == ('["제야의 종"]', None, "제야의종", 2730, 115558, None)
+
+
 def test_reopening_keeps_data_and_version(tmp_path: Path) -> None:
     path = tmp_path / "blog.db"
     first = connect(path)

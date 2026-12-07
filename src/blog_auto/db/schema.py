@@ -326,6 +326,12 @@ _V16_STATEMENTS = (
 )
 
 
+_V17_STATEMENTS = (
+    "ALTER TABLE season_measures ADD COLUMN RISE_LEAD_DAYS INTEGER",
+    "UPDATE season_measures SET MEASURED_AT = NULL",
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_STATEMENTS,
     _V2_STATEMENTS,
@@ -343,6 +349,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V14_STATEMENTS,
     _V15_STATEMENTS,
     _V16_STATEMENTS,
+    _V17_STATEMENTS,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

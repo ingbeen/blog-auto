@@ -2,12 +2,14 @@ from datetime import date, timedelta
 
 import pytest
 
-from blog_auto.season.events import SeasonKind
+from blog_auto.season.events import SeasonEvent, SeasonKind
 from blog_auto.season.volume import (
     best_term,
     is_weak,
     last_year_estimate,
+    last_year_start,
     last_year_term,
+    rise_lead_days,
     score_of,
     search_terms,
     series_start,
@@ -15,6 +17,7 @@ from blog_auto.season.volume import (
 
 STRIP = ("개봉일", "공개일", "방송일")
 LAST_DAY = date(2026, 12, 5)
+ANCHOR = date(2025, 12, 31)
 
 
 def _terms(
@@ -74,41 +77,195 @@ def _flat(start: date, end: date, ratio: float) -> dict[date, float]:
 
 
 def test_last_year_estimate_scales_the_volume_by_last_years_window_over_the_recent_thirty_days() -> None:
-    start = date(2026, 12, 31)
     series = {**_flat(date(2025, 12, 9), date(2026, 1, 7), 10.0), **_flat(date(2026, 11, 6), LAST_DAY, 1.0)}
 
-    assert last_year_estimate(2730, series, start=start, last_day=LAST_DAY) == 27300
+    assert last_year_estimate(2730, series, last_year_start=ANCHOR, last_day=LAST_DAY) == 27300
 
 
 def test_last_years_window_is_twenty_two_days_before_to_seven_days_after_the_start() -> None:
-    start = date(2026, 12, 31)
     inside = {date(2025, 12, 9): 30.0, date(2026, 1, 7): 30.0}
     outside = {date(2025, 12, 8): 1000.0, date(2026, 1, 8): 1000.0}
     recent = _flat(date(2026, 11, 6), LAST_DAY, 1.0)
 
-    assert last_year_estimate(300, {**inside, **outside, **recent}, start=start, last_day=LAST_DAY) == 600
+    assert last_year_estimate(300, {**inside, **outside, **recent}, last_year_start=ANCHOR, last_day=LAST_DAY) == 600
 
 
 def test_no_last_year_estimate_without_recent_searches_to_scale_by() -> None:
     series = _flat(date(2025, 12, 9), date(2026, 1, 7), 10.0)
 
-    assert last_year_estimate(2730, series, start=date(2026, 12, 31), last_day=LAST_DAY) is None
+    assert last_year_estimate(2730, series, last_year_start=ANCHOR, last_day=LAST_DAY) is None
 
 
 def test_no_last_year_estimate_below_the_measurable_volume() -> None:
     series = {**_flat(date(2025, 12, 9), date(2026, 1, 7), 10.0), **_flat(date(2026, 11, 6), LAST_DAY, 1.0)}
 
-    assert last_year_estimate(9, series, start=date(2026, 12, 31), last_day=LAST_DAY) is None
+    assert last_year_estimate(9, series, last_year_start=ANCHOR, last_day=LAST_DAY) is None
+
+
+def _event(name: str, start: date, end: date | None = None, kind: SeasonKind = "holiday") -> SeasonEvent:
+    return SeasonEvent(kind, name, start, end or start, "", "test")
+
+
+def _days(name: str, *days: date) -> list[tuple[date, str]]:
+    return [(day, name) for day in days]
 
 
 def test_a_leap_day_start_compares_with_the_last_day_of_february_last_year() -> None:
-    series = {**_flat(date(2027, 2, 6), date(2027, 3, 7), 5.0), **_flat(date(2028, 1, 9), date(2028, 2, 7), 1.0)}
-
-    assert last_year_estimate(100, series, start=date(2028, 2, 29), last_day=date(2028, 2, 7)) == 500
+    assert last_year_start(_event("축제", date(2028, 2, 29), kind="festival"), []) == date(2027, 2, 28)
 
 
-def test_the_series_starts_at_the_earliest_last_year_window() -> None:
-    assert series_start([date(2027, 1, 9), date(2026, 12, 31)]) == date(2025, 12, 9)
+def test_a_non_holiday_compares_with_the_same_date_last_year_even_when_a_holiday_shares_its_name() -> None:
+    special = [*_days("추석", date(2027, 9, 14)), *_days("추석", date(2026, 9, 25))]
+
+    assert last_year_start(_event("추석", date(2027, 9, 14), kind="festival"), special) == date(2026, 9, 14)
+
+
+def test_a_lunar_holiday_compares_with_the_same_holiday_last_year() -> None:
+    special = [
+        *_days("추석", date(2027, 9, 14), date(2027, 9, 15), date(2027, 9, 16)),
+        *_days("추석", date(2026, 9, 24), date(2026, 9, 25), date(2026, 9, 26)),
+    ]
+
+    assert last_year_start(_event("추석 연휴", date(2027, 9, 14), date(2027, 9, 16)), special) == date(2026, 9, 24)
+
+
+def test_a_long_holiday_starting_before_the_holiday_keeps_that_lead_last_year() -> None:
+    special = [*_days("추석", date(2027, 9, 14)), *_days("추석", date(2026, 9, 24))]
+
+    assert last_year_start(_event("추석 연휴", date(2027, 9, 11), date(2027, 9, 16)), special) == date(2026, 9, 21)
+
+
+def test_a_fixed_date_holiday_compares_with_the_same_date_last_year() -> None:
+    special = [*_days("1월1일", date(2027, 1, 1)), *_days("1월1일", date(2026, 1, 1))]
+
+    assert last_year_start(_event("1월1일 연휴", date(2027, 1, 1), date(2027, 1, 3)), special) == date(2026, 1, 1)
+
+
+LATER_CHUSEOK = [
+    *_days("추석", date(2028, 10, 2), date(2028, 10, 3), date(2028, 10, 4)),
+    *_days("추석", date(2027, 9, 14), date(2027, 9, 15), date(2027, 9, 16)),
+]
+
+
+@pytest.mark.parametrize(
+    ("event", "anchor"),
+    [
+        (_event("추석 연휴", date(2028, 9, 30), date(2028, 10, 4)), date(2027, 9, 12)),
+        (_event("추석", date(2028, 10, 3)), date(2027, 9, 15)),
+    ],
+    ids=["long_holiday_from_two_days_before", "second_day_alone"],
+)
+def test_a_holiday_later_than_last_year_keeps_its_place_in_last_years_run(event: SeasonEvent, anchor: date) -> None:
+    assert last_year_start(event, LATER_CHUSEOK) == anchor
+
+
+@pytest.mark.parametrize(
+    ("event", "special"),
+    [
+        (
+            _event("개천절 · 추석 · 한글날 연휴", date(2025, 10, 3), date(2025, 10, 9)),
+            [
+                *_days("개천절", date(2025, 10, 3), date(2024, 10, 3)),
+                *_days("추석", date(2025, 10, 5), date(2025, 10, 6), date(2025, 10, 7)),
+                *_days("추석", date(2024, 9, 16), date(2024, 9, 17), date(2024, 9, 18)),
+                *_days("한글날", date(2025, 10, 9), date(2024, 10, 9)),
+            ],
+        ),
+        (
+            _event("어린이날 · 부처님오신날 연휴", date(2025, 5, 3), date(2025, 5, 6)),
+            [
+                *_days("어린이날", date(2025, 5, 5), date(2024, 5, 5)),
+                *_days("부처님오신날", date(2025, 5, 5), date(2024, 5, 15)),
+            ],
+        ),
+    ],
+    ids=["chuseok_with_fixed_holidays", "children_and_buddha_together"],
+)
+def test_a_long_holiday_whose_holidays_moved_differently_has_no_last_year_start(
+    event: SeasonEvent, special: list[tuple[date, str]]
+) -> None:
+    assert last_year_start(event, special) is None
+
+
+def test_a_long_holiday_of_two_holidays_uses_the_one_found_in_both_years() -> None:
+    special = [*_days("부처님오신날", date(2027, 5, 13)), *_days("부처님오신날", date(2026, 5, 24))]
+
+    event = _event("어린이날 · 부처님오신날 연휴", date(2027, 5, 13), date(2027, 5, 16))
+
+    assert last_year_start(event, special) == date(2026, 5, 24)
+
+
+def test_holidays_named_only_as_substitute_or_temporary_are_not_matched_by_name() -> None:
+    special = [
+        *_days("대체공휴일", date(2027, 2, 9), date(2026, 3, 2)),
+        *_days("임시공휴일", date(2027, 2, 5), date(2026, 3, 3)),
+        *_days("설날", date(2027, 2, 6), date(2026, 2, 16)),
+    ]
+
+    alone = last_year_start(_event("대체공휴일", date(2027, 2, 9)), special)
+    with_seollal = last_year_start(_event("임시공휴일 · 설날 연휴", date(2027, 2, 5), date(2027, 2, 9)), special)
+
+    assert (alone, with_seollal) == (None, date(2026, 2, 15))
+
+
+@pytest.mark.parametrize(
+    "special",
+    [[], _days("추석", date(2027, 9, 14)), [*_days("추석", date(2027, 9, 14)), *_days("추석", date(2026, 8, 13))]],
+    ids=["no_special_days", "no_holiday_last_year", "last_year_holiday_too_far"],
+)
+def test_a_holiday_not_found_last_year_has_no_last_year_start(special: list[tuple[date, str]]) -> None:
+    assert last_year_start(_event("추석 연휴", date(2027, 9, 14), date(2027, 9, 16)), special) is None
+
+
+@pytest.mark.parametrize(("lookback_days", "start"), [(10, date(2025, 12, 9)), (38, date(2025, 11, 17))])
+def test_the_series_starts_early_enough_for_both_the_estimate_window_and_the_rise_lookback(
+    lookback_days: int, start: date
+) -> None:
+    assert series_start([date(2026, 1, 9), ANCHOR], lookback_days=lookback_days) == start
+
+
+def _rise(series: dict[date, float], lookback_days: int = 38) -> int | None:
+    return rise_lead_days(series, last_year_start=ANCHOR, lookback_days=lookback_days, peak_ratio=0.25)
+
+
+def _from(offset: int, until: int = 7) -> dict[date, float]:
+    return _flat(ANCHOR + timedelta(days=offset), ANCHOR + timedelta(days=until), 10.0)
+
+
+@pytest.mark.parametrize("peak_ratio", [0.0, 1.01])
+def test_a_peak_ratio_outside_zero_to_one_is_refused(peak_ratio: float) -> None:
+    with pytest.raises(ValueError, match="비율"):
+        rise_lead_days(_from(-4), last_year_start=ANCHOR, lookback_days=38, peak_ratio=peak_ratio)
+
+
+def test_the_rise_is_the_first_day_the_seven_day_average_reaches_a_quarter_of_its_peak() -> None:
+    assert _rise(_from(-4)) == 3
+
+
+def test_a_rise_after_the_start_is_a_negative_lead() -> None:
+    assert _rise(_from(2)) == -3
+
+
+def test_a_spike_after_seven_days_past_the_start_does_not_set_the_peak() -> None:
+    assert _rise({**_from(-4), ANCHOR + timedelta(days=8): 10000.0}) == 3
+
+
+@pytest.mark.parametrize(
+    "series",
+    [{}, _flat(ANCHOR - timedelta(days=50), ANCHOR + timedelta(days=7), 10.0)],
+    ids=["no_searches", "already_searched_before_the_lookback"],
+)
+def test_no_rise_without_searches_or_when_they_were_already_up_at_the_first_looked_day(
+    series: dict[date, float],
+) -> None:
+    assert _rise(series) is None
+
+
+@pytest.mark.parametrize(("lookback_days", "lead"), [(10, None), (11, 10)])
+def test_a_rise_on_the_first_looked_day_is_unknown_but_one_day_later_is_kept(
+    lookback_days: int, lead: int | None
+) -> None:
+    assert _rise(_from(-11), lookback_days=lookback_days) == lead
 
 
 @pytest.mark.parametrize(

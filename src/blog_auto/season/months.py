@@ -2,6 +2,7 @@ import calendar
 from datetime import date
 
 MONTHS_IN_YEAR = 12
+LAST_YEAR_MONTH_OFFSETS = (-13, -12, -11)
 
 
 def month_first(day: date) -> date:
@@ -15,6 +16,10 @@ def month_last(day: date) -> date:
 def add_months(day: date, months: int) -> date:
     index = day.year * MONTHS_IN_YEAR + (day.month - 1) + months
     return date(index // MONTHS_IN_YEAR, index % MONTHS_IN_YEAR + 1, 1)
+
+
+def last_year_months(day: date) -> tuple[date, ...]:
+    return tuple(add_months(day, offset) for offset in LAST_YEAR_MONTH_OFFSETS)
 
 
 def month_label(day: date) -> str:

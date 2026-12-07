@@ -35,6 +35,7 @@ class SeasonMeasure:
     last_year_term: str | None
     last_year_volume: int | None
     score: int | None
+    rise_lead_days: int | None
 
 
 def save_terms(
@@ -57,16 +58,17 @@ def save_measure(
     last_year_term: str | None,
     last_year_volume: int | None,
     score: int | None,
+    rise_lead_days: int | None,
     raw: Mapping[str, Any],
     now: str,
 ) -> None:
     connection.execute(
         "INSERT INTO season_measures (SIGNATURE, MEASURED_AT, TERM, VOLUME, LAST_YEAR_TERM, LAST_YEAR_VOLUME, SCORE,"
-        " RAW_JSON, UPDATED_AT) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " RISE_LEAD_DAYS, RAW_JSON, UPDATED_AT) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT (SIGNATURE) DO UPDATE SET MEASURED_AT = excluded.MEASURED_AT, TERM = excluded.TERM,"
         " VOLUME = excluded.VOLUME, LAST_YEAR_TERM = excluded.LAST_YEAR_TERM,"
-        " LAST_YEAR_VOLUME = excluded.LAST_YEAR_VOLUME, SCORE = excluded.SCORE, RAW_JSON = excluded.RAW_JSON,"
-        " UPDATED_AT = excluded.UPDATED_AT",
+        " LAST_YEAR_VOLUME = excluded.LAST_YEAR_VOLUME, SCORE = excluded.SCORE,"
+        " RISE_LEAD_DAYS = excluded.RISE_LEAD_DAYS, RAW_JSON = excluded.RAW_JSON, UPDATED_AT = excluded.UPDATED_AT",
         (
             signature,
             now,
@@ -75,6 +77,7 @@ def save_measure(
             last_year_term,
             last_year_volume,
             score,
+            rise_lead_days,
             json.dumps(raw, ensure_ascii=False),
             now,
         ),
@@ -252,6 +255,7 @@ def _measure(row: sqlite3.Row) -> SeasonMeasure:
         last_year_term=_text(row["LAST_YEAR_TERM"]),
         last_year_volume=_int(row["LAST_YEAR_VOLUME"]),
         score=_int(row["SCORE"]),
+        rise_lead_days=_int(row["RISE_LEAD_DAYS"]),
     )
 
 
