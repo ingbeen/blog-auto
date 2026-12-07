@@ -37,9 +37,10 @@ ORIGIN_LABELS: Mapping[SeasonSource, str] = {
     "FESTIVAL": "관광정보",
     "NEWS": "뉴스",
     "ANNUAL": "연례 행사",
+    "MONEY": "재테크 · 정책 일정",
     "MANUAL": "손 표",
 }
-ORIGIN_PRIORITY: tuple[SeasonSource, ...] = ("MANUAL", "ANNUAL", "SPECIAL_DAY", "FESTIVAL", "NEWS")
+ORIGIN_PRIORITY: tuple[SeasonSource, ...] = ("MANUAL", "MONEY", "ANNUAL", "SPECIAL_DAY", "FESTIVAL", "NEWS")
 LATE_LAST_SAVE_DAYS = 2
 NAME_KEY_MIN = 2
 LOAD_PAST_MONTHS = 1

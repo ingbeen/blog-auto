@@ -1,8 +1,11 @@
 from dataclasses import dataclass
 from datetime import date
-from typing import Literal
+from typing import Literal, get_args
 
-SeasonKind = Literal["holiday", "festival", "release", "seasonal"]
+DateKind = Literal["holiday", "festival", "release", "seasonal"]
+MoneyKind = Literal["policy", "economy", "finance", "realestate"]
+SeasonKind = Literal[DateKind, MoneyKind]
+MONEY_KINDS: frozenset[SeasonKind] = frozenset(get_args(MoneyKind))
 
 
 class SeasonSourceError(Exception):

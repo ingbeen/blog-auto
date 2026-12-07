@@ -8,7 +8,7 @@ from typing import Any, Literal, get_args
 from blog_auto.db.keywords import STATUS_SKIPPED, STATUS_USED
 from blog_auto.season.events import SeasonEvent, SeasonKind
 
-SeasonSource = Literal["SPECIAL_DAY", "FESTIVAL", "NEWS", "ANNUAL", "MANUAL"]
+SeasonSource = Literal["SPECIAL_DAY", "FESTIVAL", "NEWS", "ANNUAL", "MONEY", "MANUAL"]
 SOURCES: tuple[SeasonSource, ...] = get_args(SeasonSource)
 KEYS_PER_QUERY = 500
 

@@ -79,6 +79,7 @@ def _builders() -> dict[str, dict[str, Any]]:
             fixed_format=None,
             choosable=settings.collector.topics,
             season_max=1,
+            money_max=1,
         ),
         "research.md": research_variables(
             today=TODAY,
@@ -130,6 +131,7 @@ def _builders() -> dict[str, dict[str, Any]]:
                 other_max_retries=2,
                 candidate_multiplier=3,
                 season_posts_max=1,
+                money_posts_max=1,
             ),
         ),
         "factcheck.md": factcheck_variables(
@@ -170,6 +172,20 @@ def _builders() -> dict[str, dict[str, Any]]:
             official_domains=["go.kr"],
             topic_policy="정책",
         ),
+        "season_money.md": annual_variables(
+            today=TODAY,
+            month_from=date(2027, 1, 1),
+            month_to=date(2027, 2, 28),
+            known=[SeasonEvent("seasonal", "새해 해돋이", date(2027, 1, 1), date(2027, 1, 1), "", "연례 행사 x")],
+            last_year=[
+                LastYearEvent(
+                    "year-end-tax-simplified",
+                    SeasonEvent("policy", "연말정산 간소화", date(2026, 1, 15), date(2026, 1, 15), "", "x"),
+                )
+            ],
+            official_domains=["go.kr"],
+            topic_policy="정책",
+        ),
         "season_terms.md": terms_variables(
             [TermInput("e1", "기독탄신일 연휴", "holiday", date(2026, 12, 25), "")], today=TODAY
         ),
@@ -187,6 +203,7 @@ def _builders() -> dict[str, dict[str, Any]]:
         "comment.md",
         "season_schedule.md",
         "season_annual.md",
+        "season_money.md",
         "season_terms.md",
     ],
 )
@@ -214,6 +231,7 @@ def test_select_format_rule_appears_only_when_fixed() -> None:
         "themes": settings.blog.themes,
         "choosable": settings.collector.topics,
         "season_max": 0,
+        "money_max": 0,
     }
 
     fixed = render_prompt("select.md", **select_variables(candidate, fixed_format="finance", **common))

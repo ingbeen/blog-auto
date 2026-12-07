@@ -22,7 +22,7 @@
 | --- | --- |
 | 공통 | `code.md`(코드 규칙), `docs.md`(문서 규칙) |
 | 에이전트 · 계정 | `agent.md`(호출 · 격리 · 실패 갈래), `accounts.md`(계정 고르기 · 사용률) |
-| 수집 | `collector.md`(트렌드 후보 · 검색량), `season.md`(시즌 달력), `season-volume.md`(시즌 검색량) |
+| 수집 | `collector.md`(트렌드 후보 · 검색량), `season.md`(시즌 달력), `season-volume.md`(시즌 검색량), `season-yearly.md`(연례 조사) |
 | 작성 · 검사 | `select.md`(선정), `writer.md`(리서치 · 작성 · AI 마무리), `gates.md`(기계 검사), `style.md`(말투 팩) |
 | 이미지 · 조립 | `images.md`(카드 · 차트 · 렌더), `photo.md`(생성 사진), `package.md`(조립 · 글 패키지) |
 | 임시저장 | `browser.md`(전용 크롬), `publisher.md`(동작 계획), `save.md`(저장 순서), `guard.md`(클릭 가드), `naver-editor.md` · `naver-editor-input.md`(에디터 사실) |

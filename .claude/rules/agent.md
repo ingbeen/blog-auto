@@ -32,7 +32,7 @@ paths:
   - `--effort` 선택지(`src/blog_auto/config.py` 의 `Effort`)는 `claude --help`(CLI 2.1.280)에서 옮겼다 — CLI 가 선택지를 바꾸면 설정 모델도 고친다
 - **`--max-budget-usd` 는 과금 방지가 아니라 폭주 감지** — 구독에서도 그 단계를 끊는다
 - **`--allowedTools` 에 단계 도구를 다시 적는다** — `--permission-prompts none` 이면 허용 목록 밖의 도구는 묻지 않고 거부된다 (`[실측] 2026-11-17`)
-- **시스템 프롬프트(`[agent] system_prompt_file`)는 CLI 기본 프롬프트에 덧붙인다**(`--append-system-prompt-file`) — 바꿔 쓰는 플래그(`--system-prompt-file`)는 싣지 않는다. 왜: replace 는 기본 프롬프트의 도구 안내까지 빼서 도구를 쓰는 단계(리서치 · 연례 행사 찾기)에 위험하고, `[실측] 2026-11-17` 방식마다 2회 — 평균 비용 차이(append 0.920 · replace 0.843 USD)가 같은 방식 안의 편차와 비슷했다
+- **시스템 프롬프트(`[agent] system_prompt_file`)는 CLI 기본 프롬프트에 덧붙인다**(`--append-system-prompt-file`) — 바꿔 쓰는 플래그(`--system-prompt-file`)는 싣지 않는다. 왜: replace 는 기본 프롬프트의 도구 안내까지 빼서 도구를 쓰는 단계(리서치 · 연례 행사 · 재테크 · 정책 일정 찾기)에 위험하고, `[실측] 2026-11-17` 방식마다 2회 — 평균 비용 차이(append 0.920 · replace 0.843 USD)가 같은 방식 안의 편차와 비슷했다
 - **환경변수는 화이트리스트만** 넘긴다 — 목록은 `FIXED_ENV` · `build_env`, 넘긴 키가 정확히 그것뿐인지는 테스트가 고정한다. `PATH` 는 claude 실행 파일 위치로 시작하고, 토큰은 호출할 때마다 그 호출의 계정 토큰 파일(`.claude/rules/accounts.md` 「계정 고르기」)에서 읽는다 — 계정 우선순위가 비면 키 파일. `DISABLE_AUTOUPDATER` 는 실행 중 업데이트를 막는다
   - `FIXED_ENV` 의 끄는 스위치(이름에 `DISABLE`)와 `--setting-sources user,project`. 왜: `[실측] 2026-11-17` `CLAUDE_CONFIG_DIR` 격리로도 위쪽 폴더의 전역 · 저장소 `CLAUDE.md` 와 저장소 git 상태가 실렸고(입력 캐시 36052 토큰 → 끈 뒤 7653), git 루트의 `.claude/settings.local.json` 이 적용됐다 — `--setting-sources` 는 local 을 빼서 그 파일을 읽지 않게 한다
   - 저장소의 지침 파일을 막는 것은 `CLAUDE_CODE_DISABLE_CLAUDE_MDS` 하나다 — `[실측] 2026-12-03`(CLI 2.1.280, InstructionsLoaded 훅으로 셈) 끄는 스위치 없이 cwd 를 `agent/` 로 두면 루트 · `agent/` 의 `CLAUDE.md` 와 `paths` 없는 규칙 파일이 모두 세션 시작에 실렸고, `FIXED_ENV` 를 주면 하나도 실리지 않았다(공식 문서에는 `CLAUDE.md` 만 적혀 있다). 공유 설정 `.claude/settings.json` 은 cwd 의 것만 읽혀, 루트 설정의 훅은 돌지 않고 cwd 아래 설정의 훅은 돌았다. 그래서 `agent/` 아래에는 `CLAUDE.md` · `.claude/` 를 두지 않는다 — 그곳의 설정은 파이프라인이 읽고, 지침 파일은 이 스위치 하나만이 막는다
@@ -77,7 +77,7 @@ paths:
 | 글 작성 | 선정 · 리서치 · 작성 · 검증 · 일러스트 · 생성 사진 확인 (`.claude/rules/select.md` · `.claude/rules/writer.md`). 기계 검사(`.claude/rules/gates.md` 「검사」)와 AI 검증을 함께 돌려 걸린 것을 재작성 단계가 고친다. 숫자 대조에 걸린 숫자는 AI 검증이 id 로 판정하고 스크립트는 관용 표현 · 글 구성만 통과로 받는다 |
 | 말투 팩 | 추출 · 수치 분석은 기계, `tone.md` 작성은 사람 + 개발 세션의 Claude (`.claude/rules/style.md` 「말투 팩 · 스타일 추출」) |
 | 임시저장 | 쓰지 않는다 — 누를 요소는 이름표 · 개수로만 찾고 클릭 가드를 거친다 (`.claude/rules/guard.md` 「클릭 가드」) |
-| 시즌 달력 | 뉴스에서 개봉 · 공개 · 방송 · 중계 일정 뽑기 — 이름 · 날짜 · 어디서를 기사 글자로 다시 검사. 다음 두 달의 연례 행사 찾기(웹 검색) — 키 형식 · 기간 · 공식 출처가 열리는지 다시 검사 (`.claude/rules/season.md` 「시즌 달력」). 일정마다 사람들이 칠 검색어 내기 — 글자 · 개수를 다시 검사하고 검색수는 코드가 잰다 (`.claude/rules/season-volume.md` 「잴 검색어」) |
+| 시즌 달력 | 뉴스에서 개봉 · 공개 · 방송 · 중계 일정 뽑기 — 이름 · 날짜 · 어디서를 기사 글자로 다시 검사. 다음 두 달의 연례 행사 · 재테크 · 정책 일정 찾기(웹 검색, 따로 한 번씩) — 키 형식 · 기간 · 공식 출처가 열리는지 다시 검사 (`.claude/rules/season.md` 「시즌 달력」). 일정마다 사람들이 칠 검색어 내기 — 글자 · 개수를 다시 검사하고 검색수는 코드가 잰다 (`.claude/rules/season-volume.md` 「잴 검색어」) |
 | 댓글 | 글 하나에 댓글 하나 — 등록할 수 있는 글인지 화면으로 먼저 본 뒤 부르고, 기계 검사에 걸리면 사유를 넣어 다시 쓴다 (`.claude/rules/commenter.md` 「이웃 글 댓글 · 공감」). 「등록」 · 공감은 AI 가 아니라 좁은 가드가 누른다 (`.claude/rules/guard.md` 「클릭 가드」) |
 
 ## 실패 처리

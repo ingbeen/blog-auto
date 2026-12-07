@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import httpx
 import pytest
@@ -11,9 +11,10 @@ from pydantic import SecretStr
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
 from blog_auto.collector.http import Api, ApiCaller, ApiResponse, CallLimit
+from blog_auto.config import Topic
 from blog_auto.season.annual import AnnualItem, AnnualPick, accept_annual
 from blog_auto.season.datago import DataGoClient, classify_datago
-from blog_auto.season.events import SeasonEvent, SeasonSourceError
+from blog_auto.season.events import SeasonEvent, SeasonKind, SeasonSourceError
 from blog_auto.season.festivals import parse_festivals
 from blog_auto.season.schedules import (
     NewsInput,
@@ -606,6 +607,7 @@ def _accept_annual(
 ) -> tuple[list[tuple[str, SeasonEvent]], list[str]]:
     return accept_annual(
         AnnualPick(items=list(items)),
+        cite_label="연례 행사",
         month_from=date(2027, 1, 1),
         month_to=date(2027, 2, 28),
         official_domains=(".go.kr", "kasi.re.kr"),
@@ -666,3 +668,7 @@ def test_the_same_annual_key_twice_in_one_year_is_kept_once() -> None:
 
     assert [key for key, _ in accepted] == ["bosingak-bell-2027"]
     assert "같은 키" in problems[0]
+
+
+def test_every_format_is_a_season_kind_so_a_new_format_must_join_the_date_or_money_kinds() -> None:
+    assert set(get_args(SeasonKind)) == set(get_args(Topic))

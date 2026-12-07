@@ -1,10 +1,10 @@
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -36,7 +36,17 @@ from blog_auto.db.season import (
 from blog_auto.gates.sources import LINK_CHECK_AGENT, UrlChecker, UrlStatus
 from blog_auto.runlog import RunLog
 from blog_auto.season.ai import ClaudeSeasonAgent, SeasonAgent, SeasonAgentFactory
-from blog_auto.season.annual import STEP_SEASON_ANNUAL, LastYearEvent, accept_annual, key_of
+from blog_auto.season.annual import (
+    MONEY_SOURCE,
+    STEP_SEASON_ANNUAL,
+    STEP_SEASON_MONEY,
+    AnnualPick,
+    LastYearEvent,
+    MoneyPick,
+    accept_annual,
+    key_of,
+)
+from blog_auto.season.annual import SOURCE as ANNUAL_SOURCE
 from blog_auto.season.datago import SPECIAL_DAY_OPERATIONS, DataGoClient
 from blog_auto.season.events import SeasonEvent, SeasonSourceError
 from blog_auto.season.festivals import parse_festivals
@@ -52,15 +62,41 @@ STOP_KINDS = frozenset({FailureKind.AUTH, FailureKind.LIMIT})
 
 
 @dataclass(frozen=True)
+class YearlySearch:
+    source: SeasonSource
+    label: str
+    label_topic: str
+    step: str
+
+
+ANNUAL_SEARCH = YearlySearch("ANNUAL", ANNUAL_SOURCE, f"{ANNUAL_SOURCE}는", STEP_SEASON_ANNUAL)
+MONEY_SEARCH = YearlySearch("MONEY", MONEY_SOURCE, f"{MONEY_SOURCE}은", STEP_SEASON_MONEY)
+
+
+class FindYearly(Protocol):
+    def __call__(
+        self,
+        *,
+        today: date,
+        month_from: date,
+        month_to: date,
+        known: Sequence[SeasonEvent],
+        last_year: Sequence[LastYearEvent],
+        official_domains: Sequence[str],
+    ) -> AnnualPick | MoneyPick: ...
+
+
+@dataclass(frozen=True)
 class SeasonDue:
     special_months: tuple[date, ...]
     festivals: bool
     news: bool
     annual_months: tuple[date, ...]
+    money_months: tuple[date, ...]
 
     @property
     def nothing(self) -> bool:
-        return not (self.special_months or self.festivals or self.news or self.annual_months)
+        return not (self.special_months or self.festivals or self.news or self.annual_months or self.money_months)
 
     def labels(self) -> list[str]:
         labels: list[str] = []
@@ -71,7 +107,9 @@ class SeasonDue:
         if self.news:
             labels.append("뉴스 일정")
         if self.annual_months:
-            labels.append(f"연례 행사 {_months(self.annual_months)}")
+            labels.append(f"{ANNUAL_SEARCH.label} {_months(self.annual_months)}")
+        if self.money_months:
+            labels.append(f"{MONEY_SEARCH.label} {_months(self.money_months)}")
         return labels
 
 
@@ -98,12 +136,12 @@ def plan_due(fetches: Mapping[SeasonSource, Mapping[str, str]], config: SeasonCo
         if fetched is None or _day(fetched) <= today - timedelta(days=config.special_every_days):
             months.append(month)
         month = add_months(month, 1)
-    annual = fetches.get("ANNUAL", {})
     return SeasonDue(
         special_months=tuple(months),
         festivals=_stale(fetches.get("FESTIVAL", {}), today=today, every_days=config.festival_every_days),
         news=_stale(fetches.get("NEWS", {}), today=today, every_days=config.news_every_days),
-        annual_months=() if month_label(today) in annual else tuple(add_months(today, n) for n in AHEAD_MONTHS),
+        annual_months=_yearly_months(fetches.get("ANNUAL", {}), today=today),
+        money_months=_yearly_months(fetches.get("MONEY", {}), today=today),
     )
 
 
@@ -154,12 +192,14 @@ def refresh_in_run(
         )
         if due.special_months or due.festivals:
             refresh.data_go(caller, due)
-        if due.news or due.annual_months:
+        if due.news or due.annual_months or due.money_months:
             agent = (agent_factory or claude_season_agent_factory(settings))(connection, run_id, run_log)
             if due.news:
                 refresh.news(caller, agent)
+            if due.money_months:
+                refresh.yearly(MONEY_SEARCH, agent.find_money, due.money_months, link_transport=link_transport)
             if due.annual_months:
-                refresh.annual(agent, due.annual_months, link_transport=link_transport)
+                refresh.yearly(ANNUAL_SEARCH, agent.find_annual, due.annual_months, link_transport=link_transport)
     run_log.event("season", "refreshed", **report.as_dict())
     return report
 
@@ -314,8 +354,13 @@ class _Refresh:
                 )
         self._report.fetched.append(f"뉴스 일정 — 새 기사 {len(inputs)}건에서 {len(stored)}건")
 
-    def annual(
-        self, agent: SeasonAgent, months: tuple[date, ...], *, link_transport: httpx.BaseTransport | None
+    def yearly(
+        self,
+        search: YearlySearch,
+        find: FindYearly,
+        months: tuple[date, ...],
+        *,
+        link_transport: httpx.BaseTransport | None,
     ) -> None:
         month_from, month_to = months[0], month_last(months[-1])
         known = [item.event for item in events_starting(self._connection, start_from=month_from, start_to=month_to)]
@@ -324,11 +369,11 @@ class _Refresh:
             for item in events_starting(
                 self._connection, start_from=add_months(month_from, -12), start_to=month_last(add_months(month_to, -12))
             )
-            if item.source == "ANNUAL"
+            if item.source == search.source
         ]
         domains = self._settings.writer.official_domains
         try:
-            pick = agent.find_annual(
+            pick = find(
                 today=self._today,
                 month_from=month_from,
                 month_to=month_to,
@@ -337,13 +382,13 @@ class _Refresh:
                 official_domains=domains,
             )
         except AgentStepError as exc:
-            if not self._spent_on(STEP_SEASON_ANNUAL):
+            if not self._spent_on(search.step):
                 self._report.warnings.append(
-                    f"연례 행사 AI 실패({exc.kind}) — 비용이 들지 않아 다음 실행에서 다시 찾습니다"
+                    f"{search.label} AI 실패({exc.kind}) — 비용이 들지 않아 다음 실행에서 다시 찾습니다"
                     f"(다시 찾기 횟수에 세지 않음): {exc}"
                 )
                 return
-            self._annual_failed(months, f"연례 행사 AI 실패({exc.kind}) —", detail=str(exc), stored=[])
+            self._yearly_failed(search, months, f"{search.label} AI 실패({exc.kind}) —", detail=str(exc), stored=[])
             return
         with httpx.Client(
             follow_redirects=True,
@@ -360,27 +405,32 @@ class _Refresh:
                 return not check.is_dead
 
             found, problems = accept_annual(
-                pick, month_from=month_from, month_to=month_to, official_domains=domains, url_alive=alive
+                pick,
+                cite_label=search.label,
+                month_from=month_from,
+                month_to=month_to,
+                official_domains=domains,
+                url_alive=alive,
             )
         self._report.problems += problems
         offline = bool(checked) and all(status is UrlStatus.UNREACHABLE for status in checked.values())
-        stored = [StoredEvent("ANNUAL", key, event) for key, event in found]
+        stored = [StoredEvent(search.source, key, event) for key, event in found]
         if offline:
-            cause = f"연례 행사: 출처 {len(checked)}곳에 모두 접속하지 못해(네트워크)"
-            self._annual_failed(months, cause, detail=None, stored=stored)
+            cause = f"{search.label}: 출처 {len(checked)}곳에 모두 접속하지 못해(네트워크)"
+            self._yearly_failed(search, months, cause, detail=None, stored=stored)
             return
         moment = iso(self._now())
         with transaction(self._connection):
             upsert_events(self._connection, stored, now=moment)
             record_fetch(
                 self._connection,
-                "ANNUAL",
+                search.source,
                 month_label(self._today),
                 fetched_at=moment,
                 run_id=self._run_id,
                 event_count=len(stored),
             )
-        self._report.fetched.append(f"연례 행사 {_months(months)} {len(stored)}건")
+        self._report.fetched.append(f"{search.label} {_months(months)} {len(stored)}건")
 
     def _spent_on(self, step: str) -> bool:
         if self._run_id is None:
@@ -391,22 +441,33 @@ class _Refresh:
             for call in run_agent_calls(self._connection, self._run_id)
         )
 
-    def _annual_failed(
-        self, months: tuple[date, ...], cause: str, *, detail: str | None, stored: list[StoredEvent]
+    def _yearly_failed(
+        self,
+        search: YearlySearch,
+        months: tuple[date, ...],
+        cause: str,
+        *,
+        detail: str | None,
+        stored: list[StoredEvent],
     ) -> None:
         period = month_label(self._today)
         moment = iso(self._now())
         with transaction(self._connection):
             upsert_events(self._connection, stored, now=moment)
-            second = has_retry(self._connection, "ANNUAL", period)
+            second = has_retry(self._connection, search.source, period)
             if second:
                 record_fetch(
-                    self._connection, "ANNUAL", period, fetched_at=moment, run_id=self._run_id, event_count=len(stored)
+                    self._connection,
+                    search.source,
+                    period,
+                    fetched_at=moment,
+                    run_id=self._run_id,
+                    event_count=len(stored),
                 )
             else:
-                record_retry(self._connection, "ANNUAL", period, failed_at=moment, run_id=self._run_id)
+                record_retry(self._connection, search.source, period, failed_at=moment, run_id=self._run_id)
         outcome = (
-            f"이 달 두 번째 실패라 {_months(months)} 연례 행사는 다시 찾지 않습니다"
+            f"이 달 두 번째 실패라 {_months(months)} {search.label_topic} 다시 찾지 않습니다"
             if second
             else "다음 실행에서 한 번 더 찾습니다"
         )
@@ -415,6 +476,10 @@ class _Refresh:
 
 def _months(months: tuple[date, ...]) -> str:
     return " · ".join(month_label(month) for month in months)
+
+
+def _yearly_months(periods: Mapping[str, str], *, today: date) -> tuple[date, ...]:
+    return () if month_label(today) in periods else tuple(add_months(today, n) for n in AHEAD_MONTHS)
 
 
 def _stale(periods: Mapping[str, str], *, today: date, every_days: int) -> bool:

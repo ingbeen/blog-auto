@@ -88,7 +88,7 @@ uv run blog save --post-dir runs/<실행 키>/<글 폴더> --confirm    # post.j
 ```bash
 uv run blog doctor             # 환경 점검 — Claude 인증 · 격리는 짧은 실제 호출 1번
 uv run blog notify test        # 텔레그램 시험 한 통 — 지금 무음인지도 보여 준다
-uv run blog season --refresh   # 받을 때가 된 출처만 받고 잴 때가 된 일정의 검색수를 재 표를 보인다 — 뉴스 일정 · 연례 행사 · 처음 보는 일정의 검색어는 AI 비용 (예약 실행이 쉴 때)
+uv run blog season --refresh   # 받을 때가 된 출처만 받고 잴 때가 된 일정의 검색수를 재 표를 보인다 — 뉴스 일정 · 연례 행사 · 재테크 · 정책 일정 · 처음 보는 일정의 검색어는 AI 비용 (예약 실행이 쉴 때)
 ```
 
 ### 사용 한도 · 계정

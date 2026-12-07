@@ -315,7 +315,7 @@ def _select(
 ) -> list[Pick]:
     today = moment.date()
     recent_since = iso(moment - timedelta(days=settings.writer.select_recent_days))
-    season_max = 0
+    season_max = money_max = 0
     if request.keyword is not None:
         candidates: list[Candidate] = [manual_candidate(connection, request.keyword.strip(), request.fmt)]
         count = 1
@@ -329,9 +329,15 @@ def _select(
         )
         count = request.pick
         season_max = min(settings.writer.season_posts_max, count)
-        if season_max:
+        money_max = min(settings.writer.money_posts_max, count)
+        if season_max or money_max:
             board = load_board(connection, settings.season, today=today, recent_since=recent_since)
-            candidates += season_pool(board, window_max=count * settings.writer.candidate_multiplier)
+            candidates += season_pool(
+                board,
+                window_max=count * settings.writer.candidate_multiplier,
+                season_max=season_max,
+                money_max=money_max,
+            )
             outcome.season_due = due_sources(connection, settings.season, today=today).labels()
     if not candidates:
         days = settings.writer.select_candidate_days
@@ -355,6 +361,7 @@ def _select(
             fixed_format=request.fmt,
             choosable=choosable,
             season_max=season_max,
+            money_max=money_max,
         ),
     )
     result, session_id = call_with_retry(
@@ -375,6 +382,7 @@ def _select(
         fixed_format=request.fmt,
         choosable=choosable,
         season_max=season_max,
+        money_max=money_max,
         themes=settings.blog.themes,
     )
     outcome.select_problems = problems

@@ -187,6 +187,15 @@ def test_a_manual_row_wins_over_the_same_event_from_news_and_keeps_its_window() 
     ]
 
 
+def test_a_money_schedule_wins_over_the_same_event_from_the_annual_research() -> None:
+    annual = _stored("자동차세 연납 신청", _in(20), source="ANNUAL", kind="seasonal")
+    money = _stored("자동차세 연납 신청", _in(20), source="MONEY", kind="policy")
+
+    board = _board(annual, money)
+
+    assert [(line.origin, line.row.event.kind) for line in board.lines] == [("MONEY", "policy")]
+
+
 def test_only_events_starting_from_today_to_the_last_day_of_the_horizon_are_lines() -> None:
     events = [_stored(name, _in(days)) for name, days in (("어제", -1), ("오늘", 0), ("마지막 날", 41), ("밖", 42))]
 

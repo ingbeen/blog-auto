@@ -7,6 +7,7 @@ from typing import Any, get_args
 
 import pytest
 
+from blog_auto.agent.prompts import render_prompt
 from blog_auto.config import REPO_ROOT, Topic, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
@@ -95,6 +96,7 @@ def test_candidates_for_the_ai_show_a_tiny_decline_as_zero_not_minus_zero() -> N
         fixed_format=None,
         choosable=ALL_FORMATS,
         season_max=0,
+        money_max=0,
     )
 
     assert '"growth": "+0%"' in variables["candidates_json"]
@@ -115,6 +117,7 @@ def test_only_choosable_formats_are_offered_to_the_ai() -> None:
         fixed_format=None,
         choosable=("policy", "economy"),
         season_max=0,
+        money_max=0,
     )
 
     assert variables["formats"].splitlines() == [
@@ -147,6 +150,7 @@ def _accept(*selected: SelectedTopic, rejected: list[str] | None = None, **optio
         fixed_format=options.get("fmt"),
         choosable=options.get("choosable", ALL_FORMATS),
         season_max=options.get("season_max", 0),
+        money_max=options.get("money_max", 0),
         themes=THEMES,
     )
     return [pick.candidate.id for pick in picks], problems
@@ -184,7 +188,14 @@ def test_fixed_format_overrides_and_intent_is_trimmed() -> None:
     result = SelectResult(selected=[_selected("c4", "economy")], rejected=[])
 
     picks, problems = accept_selection(
-        result, CANDIDATES, count=1, fixed_format="finance", choosable=ALL_FORMATS, season_max=0, themes=THEMES
+        result,
+        CANDIDATES,
+        count=1,
+        fixed_format="finance",
+        choosable=ALL_FORMATS,
+        season_max=0,
+        money_max=0,
+        themes=THEMES,
     )
 
     assert (picks[0].format, picks[0].search_intent) == ("finance", "c4 의도")
@@ -201,6 +212,7 @@ def test_a_format_outside_the_choosable_ones_falls_back_to_the_candidate_topic()
         fixed_format=None,
         choosable=("policy", "economy"),
         season_max=0,
+        money_max=0,
         themes=THEMES,
     )
 
@@ -232,11 +244,18 @@ def _season(candidate_id: str, name: str, *, kind: SeasonKind = "festival", keyw
 
 
 def _season_pick(
-    candidates: list[Candidate], *selected: SelectedTopic, season_max: int = 1
+    candidates: list[Candidate], *selected: SelectedTopic, season_max: int = 1, money_max: int = 1
 ) -> tuple[list[tuple[str, str, str]], list[str]]:
     result = SelectResult(selected=list(selected), rejected=[])
     picks, problems = accept_selection(
-        result, candidates, count=3, fixed_format=None, choosable=("policy",), season_max=season_max, themes=THEMES
+        result,
+        candidates,
+        count=3,
+        fixed_format=None,
+        choosable=("policy",),
+        season_max=season_max,
+        money_max=money_max,
+        themes=THEMES,
     )
     return [(pick.candidate.id, pick.candidate.keyword, pick.format) for pick in picks], problems
 
@@ -299,11 +318,18 @@ def test_a_season_pick_is_compared_with_other_picks_by_its_chosen_keyword() -> N
     assert "비슷한 키워드" in problems[0]
 
 
-def _line(name: str, state: LineState, deadline_in: int, measure: SeasonMeasure | None = None) -> SeasonLine:
+def _line(
+    name: str,
+    state: LineState,
+    deadline_in: int,
+    measure: SeasonMeasure | None = None,
+    *,
+    kind: SeasonKind = "festival",
+) -> SeasonLine:
     start = TODAY + timedelta(days=20)
-    event = SeasonEvent("festival", name, start, start, "", "test")
+    event = SeasonEvent(kind, name, start, start, "", "test")
     row = SeasonRow(event, TODAY, start - timedelta(days=14), False)
-    signature = f"festival|{name}|{start}"
+    signature = f"{kind}|{name}|{start}"
     return SeasonLine(row, "FESTIVAL", None, TODAY + timedelta(days=deadline_in), state, signature, measure)
 
 
@@ -313,7 +339,7 @@ def test_a_season_candidate_shows_the_ai_its_measured_term_and_volume() -> None:
         TODAY, (_line("얼음나라화천 산천어축제", "urgent", 1, measure), _line("약한 축제", "weak", 1)), ()
     )
 
-    [candidate] = season_pool(board, window_max=5)
+    [candidate] = season_pool(board, window_max=5, season_max=1, money_max=1)
     variables = select_variables(
         [candidate],
         count=1,
@@ -325,6 +351,7 @@ def test_a_season_candidate_shows_the_ai_its_measured_term_and_volume() -> None:
         fixed_format=None,
         choosable=("policy",),
         season_max=1,
+        money_max=1,
     )
 
     [view] = json.loads(variables["candidates_json"])
@@ -335,7 +362,9 @@ def test_a_season_candidate_shows_the_ai_its_measured_term_and_volume() -> None:
 def test_a_season_candidate_hides_a_volume_that_cannot_judge(terms: tuple[str, ...] | None, score: int | None) -> None:
     measure = SeasonMeasure("sig", terms, False, "t", "검색어", score, None, None, score)
 
-    [candidate] = season_pool(SeasonBoard(TODAY, (_line("축제", "urgent", 1, measure),), ()), window_max=5)
+    [candidate] = season_pool(
+        SeasonBoard(TODAY, (_line("축제", "urgent", 1, measure),), ()), window_max=5, season_max=1, money_max=1
+    )
 
     assert candidate.season is not None
     assert (candidate.season.volume, candidate.season.search_term) == (None, None)
@@ -355,12 +384,97 @@ def test_the_season_pool_takes_urgent_lines_then_a_limited_number_of_window_line
         (),
     )
 
-    pool = season_pool(board, window_max=1)
+    pool = season_pool(board, window_max=1, season_max=1, money_max=1)
 
     assert [(c.id, c.keyword, c.season is not None and c.season.urgent) for c in pool] == [
         ("s1", "급함", True),
         ("s2", "기간 안 1", False),
     ]
+
+
+def test_the_season_pool_counts_window_lines_separately_for_money_schedules() -> None:
+    board = SeasonBoard(
+        TODAY,
+        (
+            _line("기간 안 축제 1", "window", 1),
+            _line("기간 안 축제 2", "window", 2),
+            _line("연말정산 간소화", "window", 3, kind="policy"),
+        ),
+        (),
+    )
+
+    pool = season_pool(board, window_max=1, season_max=1, money_max=1)
+
+    assert [c.keyword for c in pool] == ["기간 안 축제 1", "연말정산 간소화"]
+
+
+@pytest.mark.parametrize(("season_max", "money_max", "names"), [(0, 1, ["자동차세 연납"]), (1, 0, ["축제"])])
+def test_the_season_pool_leaves_out_the_group_whose_limit_is_zero(
+    season_max: int, money_max: int, names: list[str]
+) -> None:
+    board = SeasonBoard(TODAY, (_line("축제", "urgent", 1), _line("자동차세 연납", "urgent", 1, kind="policy")), ())
+
+    pool = season_pool(board, window_max=5, season_max=season_max, money_max=money_max)
+
+    assert [c.keyword for c in pool] == names
+
+
+@pytest.mark.parametrize(
+    ("season_max", "picked", "dropped"),
+    [
+        (1, ["s1", "s2"], ["재테크 · 정책 일정 글 상한 1편 초과 버림: s3 부가세 확정신고"]),
+        (
+            0,
+            ["s2"],
+            [
+                "시즌 글 상한 0편 초과 버림: s1 서울빛초롱축제",
+                "재테크 · 정책 일정 글 상한 1편 초과 버림: s3 부가세 확정신고",
+            ],
+        ),
+    ],
+)
+def test_money_schedules_and_other_season_picks_have_separate_limits(
+    season_max: int, picked: list[str], dropped: list[str]
+) -> None:
+    candidates = [
+        _season("s1", "서울빛초롱축제"),
+        _season("s2", "자동차세 연납", kind="policy"),
+        _season("s3", "부가세 확정신고", kind="policy"),
+    ]
+
+    picks, problems = _season_pick(
+        candidates,
+        _chosen("s1", "서울빛초롱축제", theme="국내여행"),
+        _chosen("s2", "자동차세 연납", "policy"),
+        _chosen("s3", "부가세 확정신고", "policy"),
+        season_max=season_max,
+        money_max=1,
+    )
+
+    assert [pick[0] for pick in picks] == picked
+    assert problems == dropped
+
+
+@pytest.mark.parametrize(("kind", "limits"), [("festival", (1, 0)), ("policy", (0, 1))])
+def test_each_season_limit_is_offered_only_when_its_kind_of_candidate_exists(
+    kind: SeasonKind, limits: tuple[int, int]
+) -> None:
+    variables = select_variables(
+        [_season("s1", "일정", kind=kind)],
+        count=2,
+        today=TODAY,
+        recent=[],
+        topic_policy="정책",
+        formats=FORMATS,
+        themes=THEMES,
+        fixed_format=None,
+        choosable=("policy",),
+        season_max=1,
+        money_max=1,
+    )
+
+    assert (variables["season_max"], variables["money_max"]) == limits
+    assert "7. **시즌 후보**" in render_prompt("select.md", **variables)
 
 
 @pytest.mark.parametrize(("with_season", "season_max"), [(False, 0), (True, 1)])
@@ -380,6 +494,7 @@ def test_the_season_rule_is_offered_only_when_season_candidates_exist(with_seaso
         fixed_format=None,
         choosable=("policy",),
         season_max=1,
+        money_max=1,
     )
 
     assert variables["season_max"] == season_max
@@ -406,6 +521,7 @@ def _themes_of(
         fixed_format=fixed_format,
         choosable=ALL_FORMATS,
         season_max=1,
+        money_max=1,
         themes=THEMES,
     )
     return [(pick.format, pick.theme) for pick in picks], problems
@@ -475,6 +591,7 @@ def test_theme_lists_are_offered_only_for_formats_that_have_one(with_season: boo
         fixed_format=None,
         choosable=("policy",),
         season_max=1,
+        money_max=1,
     )
 
     assert variables["themes"].splitlines() == lines

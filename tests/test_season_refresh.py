@@ -19,7 +19,7 @@ from blog_auto.db.connection import connect
 from blog_auto.db.runs import AgentCallRecord, record_agent_call, start_run
 from blog_auto.db.season import SeasonSource, StoredEvent, fetched_periods, upsert_events
 from blog_auto.runlog import RunLog, new_run_key
-from blog_auto.season.annual import STEP_SEASON_ANNUAL, AnnualItem, AnnualPick, LastYearEvent
+from blog_auto.season.annual import AnnualItem, AnnualPick, LastYearEvent, MoneyItem, MoneyPick
 from blog_auto.season.events import SeasonEvent
 from blog_auto.season.refresh import SeasonDue, SeasonReport, due_sources, plan_due, refresh_in_run
 from blog_auto.season.schedules import NewsInput, ScheduleItem, SchedulePick
@@ -107,8 +107,10 @@ class Spent:
 class FakeAgent:
     schedules: list[SchedulePick | AgentStepError] = field(default_factory=list)
     annual: list[AnnualPick | AgentStepError | Spent] = field(default_factory=list)
+    money: list[MoneyPick | AgentStepError | Spent] = field(default_factory=list)
     schedule_inputs: list[list[str]] = field(default_factory=list)
     annual_calls: list[dict[str, Any]] = field(default_factory=list)
+    money_calls: list[dict[str, Any]] = field(default_factory=list)
     connection: sqlite3.Connection | None = None
     run_id: int | None = None
 
@@ -137,20 +139,42 @@ class FakeAgent:
             {"month_from": month_from, "month_to": month_to, "known": known, "last_year": list(last_year)}
         )
         item = self.annual.pop(0) if self.annual else AnnualPick(items=[])
+        self._fail_if_error(item)
+        if not isinstance(item, AnnualPick):
+            raise AssertionError(f"연례 행사 답이 아님: {item!r}")
+        return item
+
+    def find_money(
+        self,
+        *,
+        today: date,
+        month_from: date,
+        month_to: date,
+        known: Sequence[SeasonEvent],
+        last_year: Sequence[LastYearEvent],
+        official_domains: Sequence[str],
+    ) -> MoneyPick:
+        self.money_calls.append({"month_from": month_from, "month_to": month_to, "last_year": list(last_year)})
+        item = self.money.pop(0) if self.money else MoneyPick(items=[])
+        self._fail_if_error(item)
+        if not isinstance(item, MoneyPick):
+            raise AssertionError(f"재테크 · 정책 일정 답이 아님: {item!r}")
+        return item
+
+    def _fail_if_error(self, item: object) -> None:
         if isinstance(item, Spent):
             if self.connection is None:
                 raise AssertionError("비용을 남길 DB 연결이 없습니다 — _refresh 로 부르세요")
-            record = _spent_record(item.cost_usd, item.elapsed_seconds, f"spent-{self.run_id}")
+            record = _spent_record(item.error.step, item.cost_usd, item.elapsed_seconds, f"spent-{self.run_id}")
             record_agent_call(self.connection, self.run_id, record)
             raise item.error
         if isinstance(item, AgentStepError):
             raise item
-        return item
 
 
-def _spent_record(cost_usd: float | None, elapsed_seconds: float, session_id: str) -> AgentCallRecord:
+def _spent_record(step: str, cost_usd: float | None, elapsed_seconds: float, session_id: str) -> AgentCallRecord:
     return AgentCallRecord(
-        step=STEP_SEASON_ANNUAL,
+        step=step,
         post_id=None,
         session_id=session_id,
         model="m",
@@ -252,6 +276,7 @@ def test_a_first_refresh_fetches_every_source_and_a_second_one_the_same_day_call
         "특일 2027-01",
         "관광정보 행사",
         "뉴스 일정 — 새 기사 1건에서",
+        "재테크 · 정책 일정 2027-01 · 2027-02",
         "연례 행사 2027-01 · 2027-02",
     ]
     assert (first.warnings, second.fetched, api.requests, len(agent.schedule_inputs)) == ([], [], [], 1)
@@ -334,7 +359,11 @@ def test_without_the_data_go_key_the_other_sources_still_refresh(write_config: W
 
     assert "DATA_GO_KR_SERVICE_KEY" in report.warnings[0]
     assert api.data_go_requests() == 0
-    assert _labels(report) == ["뉴스 일정 — 새 기사 1건에서", "연례 행사 2027-01 · 2027-02"]
+    assert _labels(report) == [
+        "뉴스 일정 — 새 기사 1건에서",
+        "재테크 · 정책 일정 2027-01 · 2027-02",
+        "연례 행사 2027-01 · 2027-02",
+    ]
 
 
 def test_last_years_annual_events_go_to_the_ai_under_their_base_key(settings: Settings) -> None:
@@ -392,6 +421,7 @@ def test_a_first_fill_fetches_the_horizon_months_and_researches_the_next_two_mon
         festivals=True,
         news=True,
         annual_months=(date(2027, 1, 1), date(2027, 2, 1)),
+        money_months=(date(2027, 1, 1), date(2027, 2, 1)),
     )
 
 
@@ -642,3 +672,97 @@ def test_counting_an_annual_failure_without_a_run_record_is_an_invariant_violati
             sleep=lambda _: None,
             agent_factory=lambda *_: agent,
         )
+
+
+MONEY_COSTLY = Spent(AgentStepError("SEASON_MONEY", FailureKind.OTHER, "응답 모양"), cost_usd=1.84)
+
+
+def _money_item(**fields: str) -> MoneyItem:
+    values = {
+        "key": "year-end-tax-simplified",
+        "name": "연말정산 간소화 서비스 개통",
+        "kind": "policy",
+        "start": "2027-01-15",
+        "end": "",
+        "where": "홈택스",
+        "source": "https://www.nts.go.kr/x",
+    }
+    return MoneyItem.model_validate({**values, **fields})
+
+
+def _money_warnings(report: SeasonReport) -> list[str]:
+    return [warning for warning in report.warnings if warning.startswith("재테크 · 정책 일정")]
+
+
+def test_money_research_is_due_by_its_own_record_even_after_this_months_annual_research() -> None:
+    due = _due({"ANNUAL": {"2026-12": _at(date(2026, 12, 1))}}, date(2026, 12, 7))
+
+    assert (due.annual_months, due.money_months) == ((), (date(2027, 1, 1), date(2027, 2, 1)))
+
+
+def test_money_schedules_are_stored_under_their_own_source_and_month_record(settings: Settings) -> None:
+    agent = FakeAgent(annual=[AnnualPick(items=[_annual_item()])], money=[MoneyPick(items=[_money_item()])])
+
+    _refresh(settings, FakeApi(), agent)
+
+    with _db(settings) as connection:
+        rows = connection.execute(
+            "SELECT SOURCE, EVENT_KEY, KIND, CITE FROM season_events WHERE SOURCE IN ('ANNUAL', 'MONEY')"
+            " ORDER BY SOURCE"
+        ).fetchall()
+    assert [tuple(row) for row in rows] == [
+        ("ANNUAL", "new-year-sunrise-2027", "seasonal", "연례 행사 https://www.kasa.go.kr/sunrise"),
+        ("MONEY", "year-end-tax-simplified-2027", "policy", "재테크 · 정책 일정 https://www.nts.go.kr/x"),
+    ]
+    assert (_fetched(settings, "ANNUAL"), _fetched(settings, "MONEY")) == ({"2026-12"}, {"2026-12"})
+
+
+def test_the_annual_search_gets_this_runs_money_schedules_as_already_known(settings: Settings) -> None:
+    agent = FakeAgent(money=[MoneyPick(items=[_money_item()])])
+
+    _refresh(settings, FakeApi(), agent)
+
+    assert "연말정산 간소화 서비스 개통" in [event.name for event in agent.annual_calls[0]["known"]]
+
+
+def test_last_years_events_go_only_to_the_search_that_found_them(settings: Settings) -> None:
+    sunrise = SeasonEvent("seasonal", "새해 해돋이", date(2026, 1, 1), date(2026, 1, 1), "", "연례 행사 x")
+    tax = SeasonEvent("policy", "연말정산 간소화", date(2026, 1, 15), date(2026, 1, 15), "", "재테크 · 정책 일정 x")
+    with _db(settings) as connection:
+        upsert_events(
+            connection,
+            [
+                StoredEvent("ANNUAL", "new-year-sunrise-2026", sunrise),
+                StoredEvent("MONEY", "year-end-tax-simplified-2026", tax),
+            ],
+            now=iso(NOW),
+        )
+    agent = FakeAgent()
+
+    _refresh(settings, FakeApi(), agent)
+
+    assert agent.annual_calls[0]["last_year"] == [LastYearEvent("new-year-sunrise", sunrise)]
+    assert agent.money_calls[0]["last_year"] == [LastYearEvent("year-end-tax-simplified", tax)]
+
+
+def test_an_annual_failure_does_not_count_toward_the_money_search(settings: Settings) -> None:
+    free = AgentStepError("SEASON_MONEY", FailureKind.LIMIT, "여유 있는 계정이 없습니다")
+    _refresh(settings, FakeApi(), FakeAgent(annual=[COSTLY], money=[free]))
+
+    report = _refresh(settings, FakeApi(), FakeAgent(money=[MONEY_COSTLY]), now=NOW + timedelta(hours=1))
+
+    assert _money_warnings(report) == [
+        "재테크 · 정책 일정 AI 실패(other) — 다음 실행에서 한 번 더 찾습니다: [SEASON_MONEY] 응답 모양"
+    ]
+    assert (_fetched(settings, "ANNUAL"), _fetched(settings, "MONEY")) == ({"2026-12"}, set())
+
+
+def test_a_second_costly_money_failure_in_the_month_stops_the_money_search(settings: Settings) -> None:
+    _refresh(settings, FakeApi(), FakeAgent(money=[MONEY_COSTLY]))
+
+    report = _refresh(settings, FakeApi(), FakeAgent(money=[MONEY_COSTLY]), now=NOW + timedelta(hours=1))
+
+    assert (
+        "이 달 두 번째 실패라 2027-01 · 2027-02 재테크 · 정책 일정은 다시 찾지 않습니다" in _money_warnings(report)[0]
+    )
+    assert _fetched(settings, "MONEY") == {"2026-12"}

@@ -9,11 +9,14 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel
 
 from blog_auto.gates.sources import is_official
-from blog_auto.season.events import SeasonEvent, SeasonKind
+from blog_auto.season.events import DateKind, MoneyKind, SeasonEvent
 
 STEP_SEASON_ANNUAL = "SEASON_ANNUAL"
 PROMPT = "season_annual.md"
 SOURCE = "연례 행사"
+STEP_SEASON_MONEY = "SEASON_MONEY"
+MONEY_PROMPT = "season_money.md"
+MONEY_SOURCE = "재테크 · 정책 일정"
 END_UNKNOWN = "끝 날짜 미확인"
 KEY_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
@@ -21,7 +24,7 @@ KEY_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 class AnnualItem(BaseModel):
     key: str
     name: str
-    kind: SeasonKind
+    kind: DateKind
     start: str
     end: str
     where: str
@@ -30,6 +33,20 @@ class AnnualItem(BaseModel):
 
 class AnnualPick(BaseModel):
     items: list[AnnualItem]
+
+
+class MoneyItem(BaseModel):
+    key: str
+    name: str
+    kind: MoneyKind
+    start: str
+    end: str
+    where: str
+    source: str
+
+
+class MoneyPick(BaseModel):
+    items: list[MoneyItem]
 
 
 @dataclass(frozen=True)
@@ -88,8 +105,9 @@ def annual_variables(
 
 
 def accept_annual(
-    pick: AnnualPick,
+    pick: AnnualPick | MoneyPick,
     *,
+    cite_label: str,
     month_from: date,
     month_to: date,
     official_domains: Collection[str],
@@ -98,7 +116,8 @@ def accept_annual(
     accepted: list[tuple[str, SeasonEvent]] = []
     problems: list[str] = []
     seen: set[str] = set()
-    for item in pick.items:
+    items: Sequence[AnnualItem | MoneyItem] = pick.items
+    for item in items:
         key, name, source = item.key.strip(), item.name.strip(), item.source.strip()
         end_text = item.end.strip()
         start, end = _iso_day(item.start), _iso_day(end_text)
@@ -124,7 +143,7 @@ def accept_annual(
         else:
             seen.add(annual_key(key, start))
             detail = " · ".join(part for part in (item.where.strip(), "" if end else END_UNKNOWN) if part)
-            event = SeasonEvent(item.kind, name, start, end or start, detail, f"{SOURCE} {source}")
+            event = SeasonEvent(item.kind, name, start, end or start, detail, f"{cite_label} {source}")
             accepted.append((annual_key(key, start), event))
     return accepted, problems
 

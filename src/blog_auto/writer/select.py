@@ -11,6 +11,7 @@ from blog_auto.db.keywords import STATUS_NEW, TrendRow, find_keyword_id, query_t
 from blog_auto.db.posts import RecentPost
 from blog_auto.models import SelectedTopic, SelectResult
 from blog_auto.season.board import ORIGIN_LABELS, SeasonBoard, SeasonLine
+from blog_auto.season.events import MONEY_KINDS
 from blog_auto.season.volume import MEASURABLE_MIN
 from blog_auto.text import compact
 
@@ -81,9 +82,16 @@ def candidate_pool(
     return [_candidate(f"c{number}", row) for number, row in enumerate(rows, start=1)]
 
 
-def season_pool(board: SeasonBoard, *, window_max: int) -> list[Candidate]:
-    urgent = [line for line in board.lines if line.state == "urgent"]
-    window = [line for line in board.lines if line.state == "window"][:window_max]
+def season_pool(board: SeasonBoard, *, window_max: int, season_max: int, money_max: int) -> list[Candidate]:
+    lines = [line for line in board.lines if (money_max if _is_money(line.row.event.kind) else season_max) > 0]
+    urgent = [line for line in lines if line.state == "urgent"]
+    taken = {True: 0, False: 0}
+    window: list[SeasonLine] = []
+    for line in lines:
+        money = _is_money(line.row.event.kind)
+        if line.state == "window" and taken[money] < window_max:
+            window.append(line)
+            taken[money] += 1
     return [
         _season_candidate(f"{SEASON_ID_PREFIX}{number}", line)
         for number, line in enumerate([*urgent, *window], start=1)
@@ -109,15 +117,19 @@ def select_variables(
     fixed_format: Topic | None,
     choosable: Sequence[Topic],
     season_max: int,
+    money_max: int,
 ) -> dict[str, Any]:
     listed: list[Topic] = list(choosable)
     for candidate in candidates:
         if candidate.season is not None and candidate.season.kind not in listed:
             listed.append(candidate.season.kind)
+    seasons = [candidate.season for candidate in candidates if candidate.season is not None]
     return {
         "today": today.isoformat(),
         "count": count,
-        "season_max": season_max if any(candidate.season is not None for candidate in candidates) else 0,
+        "season_max": season_max if any(not _is_money(season.kind) for season in seasons) else 0,
+        "money_max": money_max if any(_is_money(season.kind) for season in seasons) else 0,
+        "money_kinds": " · ".join(f"`{kind}`" for kind in TOPICS if kind in MONEY_KINDS),
         "keyword_chars_max": SEASON_KEYWORD_CHARS_MAX,
         "candidates_json": _json([_candidate_view(candidate) for candidate in candidates]),
         "recent_posts_json": _json(
@@ -158,6 +170,7 @@ def accept_selection(
     fixed_format: Topic | None,
     choosable: Collection[Topic],
     season_max: int,
+    money_max: int,
     themes: Mapping[Topic, Sequence[str]],
 ) -> tuple[list[Pick], list[str]]:
     by_id = {candidate.id: candidate for candidate in candidates}
@@ -181,8 +194,11 @@ def accept_selection(
             problems.append(f"같은 후보를 두 번 고름: {entry.id} {candidate.keyword}")
             continue
         if candidate.season is not None:
-            if sum(pick.candidate.season is not None for pick in picks) >= season_max:
-                problems.append(f"시즌 글 상한 {season_max}편 초과 버림: {entry.id} {candidate.keyword}")
+            money = _is_money(candidate.season.kind)
+            cap = money_max if money else season_max
+            if sum(_season_group(pick.candidate) == money for pick in picks) >= cap:
+                what = "재테크 · 정책 일정" if money else "시즌"
+                problems.append(f"{what} 글 상한 {cap}편 초과 버림: {entry.id} {candidate.keyword}")
                 continue
             keyword, problem = _season_keyword(entry, candidate.keyword, candidate.season)
             if problem is not None:
@@ -228,6 +244,14 @@ def _theme(given: str | None, fmt: Topic, keyword: str, allowed: Sequence[str]) 
     if chosen in allowed:
         return chosen, None
     return allowed[0], f"글 주제가 {fmt} 목록 밖이라 첫째로: {keyword} {shown} → 「{allowed[0]}」"
+
+
+def _is_money(kind: Topic) -> bool:
+    return kind in MONEY_KINDS
+
+
+def _season_group(candidate: Candidate) -> bool | None:
+    return None if candidate.season is None else _is_money(candidate.season.kind)
 
 
 def _similar(left: str, right: str) -> bool:

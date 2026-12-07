@@ -189,6 +189,7 @@ class AgentStepsConfig(_Section):
     comment: StepConfig
     season_schedule: StepConfig
     season_annual: StepConfig
+    season_money: StepConfig
     season_terms: StepConfig
 
 
@@ -342,6 +343,7 @@ class WriterConfig(_Section):
     other_max_retries: NonNegativeInt
     candidate_multiplier: PositiveInt
     season_posts_max: NonNegativeInt
+    money_posts_max: NonNegativeInt
 
     @model_validator(mode="after")
     def _check_length_range(self) -> Self:
