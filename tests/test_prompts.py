@@ -132,6 +132,8 @@ def _builders() -> dict[str, dict[str, Any]]:
                 candidate_multiplier=3,
                 season_posts_max=1,
                 money_posts_max=1,
+                evergreen_topics=("policy",),
+                evergreen_skip_terms=("계산기", "조회"),
             ),
         ),
         "factcheck.md": factcheck_variables(

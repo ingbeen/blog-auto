@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 from typing import Any, get_args
 
+from blog_auto.collector.scoring import exclusion_term
 from blog_auto.config import FormatConfig, Topic, as_topic
 from blog_auto.db.keywords import STATUS_NEW, TrendRow, find_keyword_id, query_trends
 from blog_auto.db.posts import RecentPost
@@ -59,6 +60,7 @@ class Candidate:
     search_increase: float | None
     rising: bool
     season: SeasonInfo | None = None
+    evergreen: bool = False
 
 
 @dataclass(frozen=True)
@@ -71,7 +73,14 @@ class Pick:
 
 
 def candidate_pool(
-    connection: sqlite3.Connection, *, topics: Sequence[Topic], per_topic: int, today: date, days: int
+    connection: sqlite3.Connection,
+    *,
+    topics: Sequence[Topic],
+    per_topic: int,
+    today: date,
+    days: int,
+    evergreen_topics: Collection[Topic],
+    skip_terms: Sequence[str],
 ) -> list[Candidate]:
     since = (today - timedelta(days=days - 1)).isoformat()
     rows = [
@@ -79,7 +88,37 @@ def candidate_pool(
         for topic in topics
         for row in query_trends(connection, since=since, topic=topic.upper(), status=STATUS_NEW, limit=per_topic)
     ]
-    return [_candidate(f"c{number}", row) for number, row in enumerate(rows, start=1)]
+    pooled = {row.keyword_id for row in rows}
+    evergreen = [
+        row
+        for topic in topics
+        if topic in evergreen_topics
+        for row in _evergreen_rows(
+            connection, topic, since=since, pooled=pooled, skip_terms=skip_terms, limit=per_topic
+        )
+    ]
+    return [_candidate(f"c{number}", row) for number, row in enumerate(rows, start=1)] + [
+        replace(_candidate(f"c{number}", row), evergreen=True)
+        for number, row in enumerate(evergreen, start=len(rows) + 1)
+    ]
+
+
+def _evergreen_rows(
+    connection: sqlite3.Connection,
+    topic: Topic,
+    *,
+    since: str,
+    pooled: Collection[int],
+    skip_terms: Sequence[str],
+    limit: int,
+) -> list[TrendRow]:
+    rows = query_trends(connection, since=since, topic=topic.upper(), status=STATUS_NEW, limit=None, order="volume")
+    kept = [
+        row
+        for row in rows
+        if not row.rising and row.keyword_id not in pooled and exclusion_term(row.keyword, skip_terms) is None
+    ]
+    return kept[:limit]
 
 
 def season_pool(board: SeasonBoard, *, window_max: int, season_max: int, money_max: int) -> list[Candidate]:

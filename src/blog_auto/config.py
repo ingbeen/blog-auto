@@ -364,6 +364,8 @@ class WriterConfig(_Section):
     candidate_multiplier: PositiveInt
     season_posts_max: NonNegativeInt
     money_posts_max: NonNegativeInt
+    evergreen_topics: tuple[Topic, ...]
+    evergreen_skip_terms: tuple[NonEmptyStr, ...]
 
     @model_validator(mode="after")
     def _check_length_range(self) -> Self:
@@ -647,6 +649,16 @@ class Settings(BaseSettings):
                 + " 표를 적으세요"
             )
         return value
+
+    @model_validator(mode="after")
+    def _check_evergreen_topics(self) -> Self:
+        outside = [topic for topic in self.writer.evergreen_topics if topic not in self.collector.topics]
+        if outside:
+            raise ValueError(
+                f"[writer] evergreen_topics 의 주제 {', '.join(outside)} 가 수집 주제([collector] topics) 밖입니다"
+                " — 그 주제는 수집 결과가 없습니다 → [collector] topics 에 넣거나 evergreen_topics 에서 빼세요"
+            )
+        return self
 
     def secret_values(self) -> tuple[str, ...]:
         values = (getattr(self, name) for name in type(self).model_fields)

@@ -2,13 +2,21 @@ import json
 import sqlite3
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 STATUS_NEW = "NEW"
 STATUS_EXCLUDED = "EXCLUDED"
 STATUS_USED = "USED"
 STATUS_SKIPPED = "SKIPPED"
 STATUSES_KEPT_BY_COLLECT = frozenset({STATUS_USED, STATUS_SKIPPED})
+
+TrendOrder = Literal["trend", "volume"]
+_MONTHLY_VOLUME_DESC = "COALESCE(s.MONTHLY_PC, 0) + COALESCE(s.MONTHLY_MOBILE, 0) DESC"
+_TREND_ORDER_BY: Mapping[TrendOrder, str] = {
+    "trend": "COALESCE(s.RISING, 0) DESC, COALESCE(s.SEARCH_INCREASE, 0) DESC, s.ORIGIN <> 'NEWS', "
+    f"{_MONTHLY_VOLUME_DESC}, k.KEYWORD",
+    "volume": f"{_MONTHLY_VOLUME_DESC}, k.KEYWORD",
+}
 
 
 def save_keyword(
@@ -154,11 +162,13 @@ def query_trends(
     since: str,
     topic: str | None,
     status: str | None,
-    limit: int,
+    limit: int | None,
     keyword: str | None = None,
+    order: TrendOrder = "trend",
 ) -> list[TrendRow]:
+    limit_clause = "" if limit is None else "LIMIT :limit"
     rows = connection.execute(
-        """
+        f"""
         WITH latest AS (
             SELECT KEYWORD_ID, MAX(COLLECTED_ON) AS COLLECTED_ON
             FROM keyword_snapshots WHERE COLLECTED_ON >= :since GROUP BY KEYWORD_ID
@@ -170,9 +180,8 @@ def query_trends(
         JOIN keywords k ON k.ID = s.KEYWORD_ID
         WHERE (:topic IS NULL OR k.TOPIC = :topic) AND (:status IS NULL OR k.STATUS = :status)
           AND (:keyword IS NULL OR k.KEYWORD = :keyword)
-        ORDER BY COALESCE(s.RISING, 0) DESC, COALESCE(s.SEARCH_INCREASE, 0) DESC, s.ORIGIN <> 'NEWS',
-                 COALESCE(s.MONTHLY_PC, 0) + COALESCE(s.MONTHLY_MOBILE, 0) DESC, k.KEYWORD
-        LIMIT :limit
+        ORDER BY {_TREND_ORDER_BY[order]}
+        {limit_clause}
         """,
         {"since": since, "topic": topic, "status": status, "limit": limit, "keyword": keyword},
     ).fetchall()

@@ -350,6 +350,8 @@ other_max_retries = 2                           # 'other' 실패 재시도 횟�
 candidate_multiplier = 4                        # 선정 단계에 넘길 후보 수 = 주제마다 편수 × 이 값
 season_posts_max = 1                            # 한 실행에서 쓰는 시즌 · 일정 글(재테크 · 정책 일정 제외) 상한 — 0 이면 고르지 않는다
 money_posts_max = 1                             # 한 실행에서 쓰는 재테크 · 정책 일정 글 상한 — 0 이면 고르지 않는다
+evergreen_topics = ["policy"]                   # 뜨는 후보가 아니어도 월간 검색수 순으로 선정 후보에 더할 주제 — [collector] topics 안에서
+evergreen_skip_terms = ["계산기", "조회"]          # 위 후보에서 뺄 낱말 — 공백 무시
 
 [gates]
 min_queries = 3

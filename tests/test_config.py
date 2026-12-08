@@ -78,6 +78,13 @@ def test_format_table_keys_are_the_formats(write_config: WriteConfig, tmp_path: 
         load_settings(config_file, tmp_path / ".env")
 
 
+def test_evergreen_topics_must_be_collected_topics(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({'evergreen_topics = ["policy"]': 'evergreen_topics = ["policy", "holiday"]'})
+
+    with pytest.raises(ConfigError, match=r"evergreen_topics 의 주제 holiday 가 수집 주제\(\[collector\] topics\) 밖"):
+        load_settings(config_file, tmp_path / ".env")
+
+
 def test_tracked_config_leaves_blog_and_account_values_to_the_local_file() -> None:
     data = tomllib.loads(DEFAULT_CONFIG_FILE.read_text(encoding="utf-8"))
 

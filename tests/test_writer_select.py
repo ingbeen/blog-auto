@@ -41,13 +41,45 @@ def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     opened.close()
 
 
-def _add(connection: sqlite3.Connection, keyword: str, topic: str, increase: float, day: str = "2026-11-18") -> int:
-    keyword_id = save_keyword(connection, keyword=keyword, topic=topic, exclusion_reason=None, now=NOW)
+def _add(
+    connection: sqlite3.Connection,
+    keyword: str,
+    topic: str,
+    increase: float | None,
+    day: str = "2026-11-18",
+    *,
+    volume: int = 300,
+    rising: bool | None = False,
+    excluded: str | None = None,
+) -> int:
+    keyword_id = save_keyword(connection, keyword=keyword, topic=topic, exclusion_reason=excluded, now=NOW)
     upsert_snapshot(
         connection,
-        Snapshot(keyword_id, day, "SEED", 100, 200, "높음", 1.24, increase, False, {}),
+        Snapshot(keyword_id, day, "SEED", 100, volume - 100, "높음", 1.24, increase, bool(rising), {}),
     )
+    if rising is None:
+        connection.execute("UPDATE keyword_snapshots SET RISING = NULL WHERE KEYWORD_ID = ?", (keyword_id,))
     return keyword_id
+
+
+def _pool(
+    connection: sqlite3.Connection,
+    topics: tuple[Topic, ...],
+    per_topic: int,
+    *,
+    evergreen_topics: tuple[Topic, ...] = ("policy",),
+    skip_terms: tuple[str, ...] = (),
+) -> list[tuple[str, str, bool]]:
+    pool = candidate_pool(
+        connection,
+        topics=topics,
+        per_topic=per_topic,
+        today=TODAY,
+        days=7,
+        evergreen_topics=evergreen_topics,
+        skip_terms=skip_terms,
+    )
+    return [(c.id, c.keyword, c.evergreen) for c in pool]
 
 
 def test_pool_takes_top_per_topic_not_global_top(connection: sqlite3.Connection) -> None:
@@ -61,7 +93,15 @@ def test_pool_takes_top_per_topic_not_global_top(connection: sqlite3.Connection)
     ]:
         _add(connection, keyword, topic, increase)
 
-    pool = candidate_pool(connection, topics=("policy", "economy", "finance"), per_topic=2, today=TODAY, days=7)
+    pool = candidate_pool(
+        connection,
+        topics=("policy", "economy", "finance"),
+        per_topic=2,
+        today=TODAY,
+        days=7,
+        evergreen_topics=(),
+        skip_terms=(),
+    )
 
     assert [(c.id, c.keyword, c.topic) for c in pool] == [
         ("c1", "주휴수당계산기", "policy"),
@@ -77,9 +117,74 @@ def test_pool_ignores_collections_older_than_the_window(connection: sqlite3.Conn
     _add(connection, "근로장려금", "POLICY", 5, day="2026-11-12")
     _add(connection, "연말정산", "POLICY", 9, day="2026-11-11")
 
-    pool = candidate_pool(connection, topics=("policy",), per_topic=5, today=TODAY, days=7)
+    pool = candidate_pool(
+        connection, topics=("policy",), per_topic=5, today=TODAY, days=7, evergreen_topics=(), skip_terms=()
+    )
 
     assert [c.keyword for c in pool] == ["근로장려금"]
+
+
+def test_evergreen_candidates_are_the_largest_monthly_volumes_after_the_trend_pool(
+    connection: sqlite3.Connection,
+) -> None:
+    _add(connection, "근로장려금", "POLICY", 3000, rising=True)
+    _add(connection, "연말정산", "POLICY", 500)
+    _add(connection, "에너지바우처", "POLICY", -50, volume=78_700)
+    _add(connection, "고용보험", "POLICY", 10, volume=81_700)
+    _add(connection, "문화누리카드", "POLICY", None, volume=148_900, rising=None)
+
+    pool = _pool(connection, ("policy",), 2)
+
+    assert pool == [
+        ("c1", "근로장려금", False),
+        ("c2", "연말정산", False),
+        ("c3", "문화누리카드", True),
+        ("c4", "고용보험", True),
+    ]
+
+
+def test_evergreen_candidates_leave_out_keywords_already_in_the_trend_pool(connection: sqlite3.Connection) -> None:
+    _add(connection, "연말정산", "POLICY", 800, volume=900_000)
+    _add(connection, "고용보험", "POLICY", None, volume=81_700)
+
+    pool = _pool(connection, ("policy",), 1)
+
+    assert pool == [("c1", "연말정산", False), ("c2", "고용보험", True)]
+
+
+def test_evergreen_candidates_leave_out_rising_not_new_and_old_keywords(connection: sqlite3.Connection) -> None:
+    _add(connection, "근로장려금", "POLICY", 5000, rising=True)
+    _add(connection, "국가장학금", "POLICY", 4000, volume=800_000, rising=True)
+    _add(connection, "청년도약계좌", "POLICY", None, volume=700_000, excluded="제외 키워드: 선거")
+    _add(connection, "자녀장려금", "POLICY", None, day="2026-11-11", volume=600_000)
+    _add(connection, "고용보험", "POLICY", None, volume=81_700)
+
+    pool = _pool(connection, ("policy",), 1)
+
+    assert pool == [("c1", "근로장려금", False), ("c2", "고용보험", True)]
+
+
+def test_evergreen_candidates_skip_terms_ignoring_spaces_but_not_other_words(connection: sqlite3.Connection) -> None:
+    _add(connection, "근로장려금", "POLICY", 3000, rising=True)
+    _add(connection, "퇴직금계산기", "POLICY", None, volume=400_000)
+    _add(connection, "건강보험료조회", "POLICY", None, volume=300_000)
+    _add(connection, "주휴수당 계산 기", "POLICY", None, volume=200_000)
+    _add(connection, "소득세계산법", "POLICY", None, volume=10_000)
+
+    pool = _pool(connection, ("policy",), 1, skip_terms=("계산기", "조회"))
+
+    assert [keyword for _, keyword, evergreen in pool if evergreen] == ["소득세계산법"]
+
+
+def test_evergreen_candidates_come_only_from_evergreen_topics(connection: sqlite3.Connection) -> None:
+    _add(connection, "근로장려금", "POLICY", 3000, rising=True)
+    _add(connection, "고용보험", "POLICY", None, volume=81_700)
+    _add(connection, "주담대금리", "REALESTATE", 3000, rising=True)
+    _add(connection, "부동산경매", "REALESTATE", None, volume=500_000)
+
+    pool = _pool(connection, ("policy", "realestate"), 1)
+
+    assert [keyword for _, keyword, evergreen in pool if evergreen] == ["고용보험"]
 
 
 def test_candidates_for_the_ai_show_a_tiny_decline_as_zero_not_minus_zero() -> None:

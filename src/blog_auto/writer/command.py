@@ -326,6 +326,8 @@ def _select(
             per_topic=request.pick * settings.writer.candidate_multiplier,
             today=today,
             days=settings.writer.select_candidate_days,
+            evergreen_topics=settings.writer.evergreen_topics,
+            skip_terms=settings.writer.evergreen_skip_terms,
         )
         count = request.pick
         season_max = min(settings.writer.season_posts_max, count)
