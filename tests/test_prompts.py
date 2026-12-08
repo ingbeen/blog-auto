@@ -108,6 +108,7 @@ def _builders() -> dict[str, dict[str, Any]]:
                 illustration_max=1,
                 photo_min=2,
                 photo_max=3,
+                photo_offset_max=0.2,
                 line_chars_max=50,
                 block_lines_max=5,
                 thumbnail_line_chars_max=10,
@@ -214,6 +215,17 @@ def test_code_passes_exactly_the_header_variables(name: str) -> None:
 
     assert set(variables) == header_names(name)
     assert "변수:" not in render_prompt(name, **variables)
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "count"),
+    [(1, 1, "글마다 정확히 1장"), (2, 3, "글마다 2 ~ 3장")],
+    ids=["single_number", "range"],
+)
+def test_write_prompt_states_the_photo_count_as_one_number_when_min_equals_max(low: int, high: int, count: str) -> None:
+    variables = {**_builders()["write.md"], "photo_min": low, "photo_max": high}
+
+    assert count in render_prompt("write.md", **variables)
 
 
 @pytest.mark.parametrize("fmt", get_args(Topic))

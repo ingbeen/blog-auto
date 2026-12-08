@@ -395,7 +395,9 @@ class _PostFlow:
             rules=run.rules,
             limits=DraftLimits(
                 illustration_max=settings.writer.illustration_max,
+                photo_min=settings.writer.photo_min,
                 photo_max=settings.writer.photo_max,
+                photo_offset_max=settings.writer.photo_offset_max,
                 length_min=settings.writer.length_min,
                 length_max=settings.writer.length_max,
                 keyword_count_min=settings.writer.keyword_count_min,

@@ -34,7 +34,9 @@ KIND_LABELS: Mapping[str, str] = {
 @dataclass(frozen=True)
 class DraftLimits:
     illustration_max: int
+    photo_min: int
     photo_max: int
+    photo_offset_max: float
     length_min: int
     length_max: int
     keyword_count_min: int
@@ -82,7 +84,9 @@ def mechanical_failures(
         fmt=fmt,
         fmt_config=fmt_config,
         illustration_max=limits.illustration_max,
+        photo_min=limits.photo_min,
         photo_max=limits.photo_max,
+        photo_offset_max=limits.photo_offset_max,
         chart_series=chart_series,
         sticker_emotions=sticker_emotions,
         length_min=limits.length_min,

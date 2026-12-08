@@ -59,7 +59,9 @@ def _draft(blocks: list[Block], thumbnail: tuple[str, ...] = ("근로장려금",
 def _check(draft: PostDraft, fmt: Topic = "policy", **overrides: Any) -> list[str]:
     options: dict[str, Any] = {
         "illustration_max": 1,
+        "photo_min": 0,
         "photo_max": 3,
+        "photo_offset_max": 0.2,
         "chart_series": ("base_rate",),
         "sticker_emotions": (),
         "length_min": 1,
@@ -175,6 +177,102 @@ def test_photos_pass_up_to_the_limit_and_fail_above_it() -> None:
 
     assert _check(draft, photo_max=2) == []
     assert any("생성 사진이 2장" in reason for reason in _check(draft, photo_max=1))
+
+
+PHOTO = _image("photo", "a bowl of rice.")
+CLOSING_CARD = _image("summary", "한눈에 정리\n신청은 정부24 에서\n최대 330만 원")
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "passes"),
+    [(50, 50, True), (30, 70, True), (70, 30, True), (29, 71, False), (71, 29, False)],
+    ids=["middle", "lower_edge", "upper_edge", "below_band", "above_band"],
+)
+def test_single_photo_must_sit_near_the_middle_between_the_title_card_and_the_closing_card(
+    before: int, after: int, passes: bool
+) -> None:
+    draft = _draft([_p("가" * before), PHOTO, _p("가" * after), CLOSING_CARD])
+
+    reasons = _check(draft, photo_offset_max=0.2)
+
+    assert (reasons == []) is passes, reasons
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "passes"), [(10, 50, False), (30, 30, True)], ids=["body_middle", "gap_middle"]
+)
+def test_single_photo_is_centered_in_the_widest_gap_the_other_images_leave(
+    before: int, after: int, passes: bool
+) -> None:
+    blocks: list[Block] = [_p("가" * 40), _image("chart", "base_rate"), _p("가" * before), PHOTO, _p("가" * after)]
+    draft = _draft([*blocks, CLOSING_CARD])
+
+    reasons = _check(draft, photo_offset_max=0.2)
+
+    assert (reasons == []) is passes, reasons
+
+
+@pytest.mark.parametrize(
+    ("first", "passes"),
+    [(40, True), (41, True), (50, True), (51, False), (60, False)],
+    ids=["tie", "near_tie", "at_width_limit", "past_width_limit", "wider"],
+)
+def test_photo_may_sit_in_the_middle_of_a_gap_as_wide_as_the_widest(first: int, passes: bool) -> None:
+    blocks: list[Block] = [_p("가" * first), _image("chart", "base_rate"), _p("가" * 20), PHOTO, _p("가" * 20)]
+    draft = _draft([*blocks, CLOSING_CARD])
+
+    reasons = _check(draft, photo_offset_max=0.2)
+
+    assert (reasons == []) is passes, reasons
+
+
+def test_photo_centered_in_a_narrower_gap_leaves_the_wide_gap_empty_and_fails() -> None:
+    schedule = _image("schedule", "신청 일정\n신청 · 12월 1일 ~ 15일\n장소 · 주민센터")
+    draft = _draft([_p("가" * 20), PHOTO, _p("가" * 20), schedule, _p("가" * 60), CLOSING_CARD])
+
+    reasons = _check(draft, photo_offset_max=0.2)
+
+    assert len(reasons) == 1
+    assert reasons[0].startswith("블록 1(생성 사진)")
+
+
+@pytest.mark.parametrize("second", [50, 48], ids=["tie", "near_tie"])
+def test_photo_centered_in_a_narrow_gap_fails_even_when_the_two_widest_gaps_tie(second: int) -> None:
+    blocks: list[Block] = [_p("가" * 50), _image("chart", "base_rate"), _p("가" * second), CLOSING_CARD]
+    draft = _draft([*blocks, _p("가" * 5), PHOTO, _p("가" * 5)])
+
+    reasons = _check(draft, photo_offset_max=0.2)
+
+    assert len(reasons) == 1
+    assert reasons[0].startswith("블록 5(생성 사진)")
+
+
+def test_post_with_fewer_photos_than_the_minimum_is_sent_back_to_add_one() -> None:
+    draft = _draft([_p("가" * 50), _p("가" * 50), CLOSING_CARD])
+
+    reasons = _check(draft, photo_min=1, photo_max=1)
+
+    assert len(reasons) == 1
+    assert reasons[0].startswith("생성 사진이 0장입니다 — 최소 1장")
+
+
+def test_photo_over_the_limit_is_only_told_to_go_not_where_to_move() -> None:
+    draft = _draft([_p("가" * 10), PHOTO, _p("가" * 90), CLOSING_CARD])
+
+    reasons = _check(draft, photo_max=0)
+
+    assert len(reasons) == 1
+    assert reasons[0].startswith("생성 사진이 1장입니다 — 최대 0장")
+
+
+def test_misplaced_photo_reason_names_the_block_at_the_middle_of_the_widest_gap() -> None:
+    draft = _draft([_p("가" * 10), PHOTO, _p("가" * 30), _p("가" * 30), _p("가" * 30), CLOSING_CARD])
+
+    reasons = _check(draft, photo_offset_max=0.2)
+
+    assert len(reasons) == 1
+    assert reasons[0].startswith("블록 1(생성 사진)")
+    assert "블록 3 근처" in reasons[0]
 
 
 def test_chart_must_use_offered_series() -> None:

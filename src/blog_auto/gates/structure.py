@@ -1,5 +1,6 @@
 import re
 from collections.abc import Collection, Sequence
+from itertools import pairwise
 
 from blog_auto.config import FormatConfig, Topic
 from blog_auto.models import (
@@ -41,7 +42,9 @@ def check_structure(
     fmt: Topic,
     fmt_config: FormatConfig,
     illustration_max: int,
+    photo_min: int,
     photo_max: int,
+    photo_offset_max: float,
     chart_series: Collection[str],
     sticker_emotions: Collection[str],
     length_min: int,
@@ -66,6 +69,13 @@ def check_structure(
     photos = sum(isinstance(block, ImageBlock) and block.kind == "photo" for block in draft.blocks)
     if photos > photo_max:
         reasons.append(f"생성 사진이 {photos}장입니다 — 최대 {photo_max}장. 이해를 가장 돕는 자리만 남기세요")
+    elif photos < photo_min:
+        reasons.append(
+            f"생성 사진이 {photos}장입니다 — 최소 {photo_min}장. 다른 이미지 사이가 가장 넓게 빈 곳의 가운데쯤,"
+            " 큰 절의 첫 문단 바로 뒤에 두세요"
+        )
+    else:
+        reasons += check_photo_position(draft.blocks, photo_offset_max)
     for index, block in enumerate(draft.blocks):
         if isinstance(block, ImageBlock) and block.kind == "chart" and block.spec not in chart_series:
             reasons.append(
@@ -80,6 +90,49 @@ def check_structure(
             f"본문이 공백 빼고 {length}자입니다 — {length_min} ~ {length_max}자로 맞추세요 (공백 · 표 · 이미지 제외)"
         )
     return reasons
+
+
+def check_photo_position(blocks: Sequence[Block], offset_max: float) -> list[str]:
+    photos = [index for index, block in enumerate(blocks) if isinstance(block, ImageBlock) and block.kind == "photo"]
+    if len(photos) != 1:
+        return []
+    photo = photos[0]
+    position = photo_at = 0
+    anchors = [0]
+    text_ends: list[tuple[int, int]] = []
+    for index, block in enumerate(blocks):
+        if index == photo:
+            photo_at = position
+        elif isinstance(block, ImageBlock):
+            anchors.append(position)
+        else:
+            position += sum(len("".join(line.split())) for line in block.text_lines())
+            text_ends.append((index, position))
+    anchors.append(position)
+    gaps = list(pairwise(anchors))
+    if _evenly_placed(photo_at, gaps, offset_max):
+        return []
+    start, end = max(gaps, key=lambda gap: gap[1] - gap[0])
+    middle = (start + end) / 2
+    near = next((index for index, text_end in text_ends if text_end >= middle), None)
+    if near is None:
+        raise RuntimeError(f"내부 불변조건 위반: 가운데 {middle} 에 이르는 글 블록이 없음 (글 끝 {position})")
+    return [
+        f"블록 {photo}(생성 사진)이 다른 이미지와 고르게 떨어져 있지 않습니다"
+        f" — 제목 카드(글 맨 앞) · 카드 · 차트 · 일러스트 사이가 가장 넓게 빈 곳의 가운데는 블록 {near} 근처입니다."
+        " 사진을 지우지 말고 그 근처 왼쪽 정렬 문단 바로 뒤(되도록 큰 절의 첫 문단 뒤)로 옮기고,"
+        " 장면(spec · alt)을 옮긴 자리의 절에 맞게 고치세요"
+    ]
+
+
+def _evenly_placed(photo_at: int, gaps: Sequence[tuple[int, int]], offset_max: float) -> bool:
+    home = next((index for index, (start, end) in enumerate(gaps) if start <= photo_at <= end), None)
+    if home is None:
+        raise RuntimeError(f"내부 불변조건 위반: 사진 자리 {photo_at} 가 이미지 사이 구간 {list(gaps)} 밖")
+    start, end = gaps[home]
+    widest = max(gap_end - gap_start for gap_start, gap_end in gaps)
+    centered = abs(photo_at - (start + end) / 2) <= offset_max * (end - start)
+    return centered and end - start >= (1 - offset_max) * widest
 
 
 def check_thumbnail(lines: Sequence[str], max_chars: int) -> list[str]:

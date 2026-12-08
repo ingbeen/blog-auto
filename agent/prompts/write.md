@@ -171,7 +171,11 @@
 
 ### 생성 사진 — 장면 문장
 
-프로그램이 `spec` 의 장면 문장으로 펜 담채(펜 선 + 수채) 그림을 만들어 넣는다. 글마다 {{ photo_min }} ~ {{ photo_max }}장, 큰 절의 첫 문단 바로 뒤처럼 글의 흐름을 쉬어 가는 자리에 — 독자가 그 절의 상황을 떠올리게 하는 장면으로.
+프로그램이 `spec` 의 장면 문장으로 펜 담채(펜 선 + 수채) 그림을 만들어 넣는다. 글마다 {% if photo_min == photo_max %}정확히 {{ photo_max }}장{% else %}{{ photo_min }} ~ {{ photo_max }}장{% endif %}.
+
+- 자리는 이미지 간격이 고르게 — 다른 이미지(글 맨 앞에 프로그램이 넣는 제목 카드 · 일정 카드 · 차트 · 일러스트 · 요약 카드) 사이가 가장 넓게 빈 구간의 가운데쯤이다. 일정 카드와 요약 카드만 있는 글이면 본문의 한가운데쯤이다. 그 근처에서 큰 절의 첫 문단 바로 뒤처럼 글의 흐름을 쉬어 가는 자리를 고른다
+- 자리를 먼저 정하고, 독자가 그 절의 상황을 떠올리게 하는 장면을 쓴다
+- 그리기 쉬운 장면으로 — 사진이 확인에 걸려 빠지면 그 자리에 사진이 없다. 사람은 둘까지, 손에 든 물건은 한 손에 하나, 꼭 보여야 할 소품 · 옷차림은 한두 가지. 노점 · 가게 · 거리처럼 글자가 생기기 쉬운 배경은 피한다
 
 - `spec` 은 **영어 산문 한두 문장, 30 ~ 80단어**. 소문자 관사로 시작해 마침표로 끝나는 장면 묘사다 (예: `a smiling Korean woman in her thirties with shoulder-length black hair, wearing a coral knit sweater, opening a small gift box of dried persimmons at a wooden kitchen table.`) — 앞뒤의 그림체 문구는 프로그램이 붙이므로 그림체 · 화풍 말(`watercolor`, `cute`, `dot eyes` 같은)과 사진 · 촬영 · 색감 말(`photo`, `lens`, `depth of field`, `cinematic`, `film grain` 같은)을 쓰지 않는다
 - 순서: 주제 · 동작 → 장소 → 빛 → 구도. 중요한 것을 앞에

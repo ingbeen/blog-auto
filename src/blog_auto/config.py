@@ -340,6 +340,7 @@ class WriterConfig(_Section):
     illustration_max: NonNegativeInt
     photo_min: NonNegativeInt
     photo_max: NonNegativeInt
+    photo_offset_max: UnitInterval
     line_chars_max: PositiveInt
     block_lines_max: PositiveInt
     thumbnail_line_chars_max: PositiveInt
