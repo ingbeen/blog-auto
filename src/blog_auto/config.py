@@ -263,8 +263,19 @@ class CollectorConfig(_Section):
     exclude_terms: tuple[str, ...]
     seeds: dict[Topic, tuple[str, ...]]
     news_queries: dict[Topic, tuple[str, ...]]
+    holiday_news_queries: dict[Topic, dict[NonEmptyStr, tuple[NonEmptyStr, ...]]]
     limits: CollectorLimitsConfig
     ecos_series: tuple[EcosSeriesConfig, ...]
+
+    @model_validator(mode="after")
+    def _check_holiday_topics(self) -> Self:
+        outside = [topic for topic in self.holiday_news_queries if topic not in self.topics]
+        if outside:
+            raise ValueError(
+                f"holiday_news_queries 의 주제 {', '.join(outside)} 가 수집 주제(topics) 밖입니다"
+                " — 수집 주제만 뉴스를 찾습니다 → [collector] topics 에 넣거나 그 주제의 표를 지우세요"
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_news_pool(self) -> Self:

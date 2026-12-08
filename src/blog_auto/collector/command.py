@@ -1,9 +1,9 @@
 import os
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import httpx
@@ -21,11 +21,13 @@ from blog_auto.collector.naver_search import NaverSearchClient
 from blog_auto.collector.phrases import PhraseExtractor
 from blog_auto.collector.pipeline import Collector, CollectSummary, KeywordAgent, PhraseSource, Sources
 from blog_auto.collector.searchad import SearchAdClient
-from blog_auto.config import CollectorLimitsConfig, ConfigError, Settings
+from blog_auto.config import CollectorLimitsConfig, ConfigError, Settings, Topic
 from blog_auto.db.connection import connect
 from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_calls, start_run
+from blog_auto.db.season import events_starting
 from blog_auto.masking import mask_secrets
 from blog_auto.runlog import RunLog, new_run_key
+from blog_auto.season.table import horizon_last_day
 
 COMMAND_COLLECT = "COLLECT"
 REQUIRED_ENV_KEYS = (
@@ -162,6 +164,28 @@ def run_collect(
         connection.close()
 
 
+def holiday_queries(
+    connection: sqlite3.Connection,
+    table: Mapping[Topic, Mapping[str, Sequence[str]]],
+    *,
+    today: date,
+    horizon_days: int,
+) -> dict[Topic, list[str]]:
+    starting = events_starting(connection, start_from=today, start_to=horizon_last_day(today, horizon_days))
+    names = [item.event.name for item in starting if item.event.kind == "holiday"]
+    found: dict[Topic, list[str]] = {}
+    for topic, by_holiday in table.items():
+        queries = [
+            query
+            for holiday, listed in by_holiday.items()
+            if any(holiday in name for name in names)
+            for query in listed
+        ]
+        if queries:
+            found[topic] = queries
+    return found
+
+
 def collect_in_run(
     settings: Settings,
     connection: sqlite3.Connection,
@@ -177,6 +201,12 @@ def collect_in_run(
     agent = (agent_factory or claude_agent_factory(settings))(connection, run_id, run_log)
     config = settings.collector
     secrets = settings.secret_values()
+    today = now().date()
+    holidays = holiday_queries(
+        connection, config.holiday_news_queries, today=today, horizon_days=settings.season.horizon_days
+    )
+    if holidays:
+        run_log.event("collect", "holiday_queries", queries=holidays)
     with httpx.Client(timeout=config.request_timeout_seconds, transport=transport) as client:
         caller = ApiCaller(
             client,
@@ -203,7 +233,9 @@ def collect_in_run(
             phrases=phrase_source(),
             agent=agent,
         )
-        collector = Collector(config, sources, connection, run_log, today=now().date(), now=now, run_id=run_id)
+        collector = Collector(
+            config, sources, connection, run_log, today=today, now=now, run_id=run_id, holiday_queries=holidays
+        )
         try:
             return collector.run(), None
         except CollectorError as exc:

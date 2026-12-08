@@ -1,7 +1,8 @@
 import gzip
 import json
-from collections.abc import Callable, Iterable, Sequence
-from datetime import date, datetime
+import sqlite3
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -9,13 +10,20 @@ import pytest
 
 from blog_auto.clock import KST
 from blog_auto.collector.ai import KeywordReview, NewsKeywordPick, NewsTopicInput, ReviewItem
-from blog_auto.collector.command import run_collect
-from blog_auto.config import ConfigError, Settings, load_settings
+from blog_auto.collector.command import holiday_queries, run_collect
+from blog_auto.config import ConfigError, Settings, Topic, load_settings
 from blog_auto.db.connection import connect
+from blog_auto.db.season import StoredEvent, upsert_events
+from blog_auto.season.events import SeasonEvent, SeasonKind
 
 WriteConfig = Callable[[dict[str, str]], Path]
 FIXTURES = Path(__file__).parent / "fixtures" / "collector"
 NOW = datetime(2026, 11, 18, 0, 10, tzinfo=KST)
+TODAY = NOW.date()
+HORIZON_DAYS = 42
+HOLIDAY_TABLE: dict[Topic, dict[str, list[str]]] = {
+    "policy": {"설날": ["설 명절 지원", "설 연휴 무료"], "추석": ["추석 명절 지원"]}
+}
 ENV = {
     "NAVER_CLIENT_ID": "hub-client-id-0001",
     "NAVER_CLIENT_SECRET": "hub-client-secret-0001",
@@ -133,3 +141,77 @@ def test_ai_review_verdicts_are_linked_to_the_run(write_config: WriteConfig, tmp
     assert outcome.summary is not None
     assert outcome.summary.review.mode == "AI"
     assert review_runs == {run_id}
+
+
+@pytest.fixture
+def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    opened = connect(tmp_path / "blog.db")
+    yield opened
+    opened.close()
+
+
+def _put(connection: sqlite3.Connection, name: str, start: date, kind: SeasonKind = "holiday") -> None:
+    event = SeasonEvent(kind, name, start, start, "", "test")
+    upsert_events(connection, [StoredEvent("MANUAL", f"{start}-{name}", event)], now=NOW.isoformat())
+
+
+@pytest.mark.parametrize(("offset", "joins"), [(0, True), (HORIZON_DAYS - 1, True), (HORIZON_DAYS, False), (-1, False)])
+def test_holiday_queries_join_only_while_the_holiday_starts_within_the_horizon(
+    connection: sqlite3.Connection, offset: int, joins: bool
+) -> None:
+    _put(connection, "설날 연휴", TODAY + timedelta(days=offset))
+
+    found = holiday_queries(connection, HOLIDAY_TABLE, today=TODAY, horizon_days=HORIZON_DAYS)
+
+    assert found == ({"policy": ["설 명절 지원", "설 연휴 무료"]} if joins else {})
+
+
+def test_an_event_named_after_a_holiday_but_not_a_holiday_adds_no_queries(connection: sqlite3.Connection) -> None:
+    _put(connection, "설날 민속 한마당", TODAY + timedelta(days=5), kind="festival")
+
+    found = holiday_queries(connection, HOLIDAY_TABLE, today=TODAY, horizon_days=HORIZON_DAYS)
+
+    assert found == {}
+
+
+def test_several_lines_of_one_holiday_add_its_queries_once(connection: sqlite3.Connection) -> None:
+    for day in range(3):
+        _put(connection, "설날", TODAY + timedelta(days=10 + day))
+    _put(connection, "설날 연휴", TODAY + timedelta(days=9))
+
+    found = holiday_queries(connection, HOLIDAY_TABLE, today=TODAY, horizon_days=HORIZON_DAYS)
+
+    assert found == {"policy": ["설 명절 지원", "설 연휴 무료"]}
+
+
+def test_a_holiday_missing_from_the_table_adds_no_queries(connection: sqlite3.Connection) -> None:
+    _put(connection, "1월1일 연휴", TODAY + timedelta(days=5))
+
+    found = holiday_queries(connection, HOLIDAY_TABLE, today=TODAY, horizon_days=HORIZON_DAYS)
+
+    assert found == {}
+
+
+def test_collect_searches_the_holiday_queries_with_their_topic(write_config: WriteConfig, tmp_path: Path) -> None:
+    settings = _settings(write_config, tmp_path, ENV)
+    seeded = connect(settings.paths.db_file)
+    _put(seeded, "설날 연휴", TODAY + timedelta(days=20))
+    seeded.close()
+    queries: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/search/v1/news":
+            queries.append(request.url.params["query"])
+        return _respond(request)
+
+    run_collect(
+        settings,
+        trigger_type="MANUAL",
+        transport=httpx.MockTransport(respond),
+        now=lambda: NOW,
+        sleep=lambda _: None,
+        phrase_source=NoPhrases,
+        agent_factory=lambda *_: None,
+    )
+
+    assert queries[:4] == ["지원금 신청", "지급 대상", "설 명절 지원", "설 연휴 무료"]

@@ -231,21 +231,29 @@ request_timeout_seconds = 30                    # API 요청 하나의 시간 �
 exclude_terms = [                             # 제외 키워드 — 걸리면 EXCLUDED (AI 검토 전 1차 거름)
     "정당", "의원", "후보", "선거", "탄핵", "여당", "야당",
     "연예인", "열애", "사망", "사고", "범죄",
-    "치료", "질병", "종목 추천", "코인 전망",
+    "질병", "종목 추천", "코인 전망",
     "주가", "시세", "선물", "코인", "종목",
 ]
 
 [collector.seeds]
-policy = ["지원금", "청년 지원", "신청 방법", "바우처", "환급", "연말정산", "근로장려금", "출산 지원"]
+policy = [
+    "지원금", "청년 지원", "신청 방법", "바우처", "환급",
+    "아동수당", "부모급여", "첫만남이용권", "장애인연금", "긴급복지지원",
+    "연말정산", "근로장려금", "출산 지원",
+]
 economy = ["기준금리", "환율", "소비자물가", "경제성장률", "고용동향", "수출"]
 finance = ["예금 금리", "적금", "ISA", "연금저축", "IRP", "파킹통장"]
 realestate = ["청약통장", "월세 지원", "주택담보대출", "전세자금대출", "종부세", "공공임대"]
 
 [collector.news_queries]
-policy = ["지원금 신청", "지급 대상", "달라지는 제도", "세법 개정"]
+policy = ["지원금 신청", "지급 대상", "달라지는 제도", "세법 개정", "신청 시작", "접수 시작", "지급일"]
 economy = ["기준금리 발표", "소비자물가 발표", "고용동향 발표", "가계부채"]
 finance = ["예금 금리", "공매도", "주식 양도세"]
 realestate = ["부동산 대책", "재건축 부담금", "청약 제도", "대출 규제", "주택가격 동향", "주거 지원", "부동산 세금"]
+
+[collector.holiday_news_queries.policy]          # 볼 기간([season] horizon_days)에 시작하는 공휴일 일정 이름에 키가 들어 있으면 이 주제의 뉴스 질의에 더한다
+"설날" = ["설 명절 지원", "설 연휴 무료", "설 성수품"]
+"추석" = ["추석 명절 지원", "추석 연휴 무료", "추석 성수품"]
 
 [collector.limits]                              # 코드가 세는 호출 상한 (KST 날짜 · 달) — 콘솔 한도보다 낮게
 search_per_day = 800                            # 네이버 검색 (수집의 뉴스 · 작성의 블로그 검색)
@@ -329,7 +337,7 @@ official_domains = [                            # 도메인 경계로 판정 —
     ".go.kr", "korea.kr", "bok.or.kr", "fss.or.kr", "kdic.or.kr",
     "nps.or.kr", "nhis.or.kr", "kosis.kr", "kinfa.or.kr",
     "applyhome.co.kr", "lh.or.kr", "khug.or.kr", "reb.or.kr", "realtyprice.kr",
-    "kasi.re.kr", "visitkorea.or.kr",
+    "kasi.re.kr", "visitkorea.or.kr", "korail.com", "letskorail.com",
 ]
 select_candidate_days = 7                       # 선정 후보로 볼 수집 결과의 일수 (오늘 포함)
 select_recent_days = 30                         # 선정이 겹치지 않게 볼 최근 내 글의 일수

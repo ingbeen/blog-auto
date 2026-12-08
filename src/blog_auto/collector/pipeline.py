@@ -1,5 +1,5 @@
 import sqlite3
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from functools import partial
@@ -161,6 +161,7 @@ class Collector:
         today: date,
         now: Callable[[], datetime],
         run_id: int | None = None,
+        holiday_queries: Mapping[Topic, Sequence[str]] | None = None,
     ) -> None:
         self._config = config
         self._sources = sources
@@ -169,6 +170,7 @@ class Collector:
         self._today = today
         self._now = now
         self._run_id = run_id
+        self._holiday_queries: Mapping[Topic, Sequence[str]] = holiday_queries or {}
         self._summary = CollectSummary(topics={topic: TopicSummary() for topic in config.topics})
         self._allowed: set[str] = set()
         self._written: set[int] = set()
@@ -193,7 +195,7 @@ class Collector:
             for batch in _chunks(seeds, MAX_HINTS_PER_REQUEST):
                 for stat in self._guard(Api.SEARCHAD, partial(self._sources.searchad.keyword_stats, batch)) or []:
                     _add(candidates, stat, topic, ORIGIN_SEED)
-            queries = self._config.news_queries.get(topic, ())
+            queries = _dedupe([*self._config.news_queries.get(topic, ()), *self._holiday_queries.get(topic, ())])
             titles: list[str] = []
             for query in queries:
                 items = (

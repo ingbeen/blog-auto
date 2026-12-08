@@ -258,6 +258,7 @@ def test_themes_must_be_distinct_naver_theme_labels(
         ("news_phrase_top_n = 20", "news_phrase_top_n = 50", "collector"),
         ("rising_growth_min = 0.10", "rising_growth_min = 4.5", "collector"),
         ("trend_multiple_cap = 5.0", "trend_multiple_cap = inf", "collector.trend_multiple_cap"),
+        ("[collector.holiday_news_queries.policy]", "[collector.holiday_news_queries.holiday]", "collector"),
         ('weekday_quiet = ["00:00", "08:00"]', 'weekday_quiet = ["22:00", "08:00"]', "notify.weekday_quiet"),
         ('weekend_quiet = ["00:00", "10:00"]', 'weekend_quiet = ["10:00", "10:00"]', "notify.weekend_quiet"),
         ("accounts = []", 'accounts = ["sub3", "../keys"]', "agent.accounts"),

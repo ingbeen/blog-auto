@@ -140,6 +140,7 @@ def _run(
     phrases: FakePhrases | None = None,
     ecos: FakeEcos | None = None,
     agent: "FakeAgent | None" = None,
+    holiday_queries: dict[Topic, list[str]] | None = None,
 ) -> CollectSummary:
     sources = Sources(
         searchad=searchad,
@@ -149,7 +150,9 @@ def _run(
         phrases=phrases or FakePhrases(),
         agent=agent,
     )
-    return Collector(config, sources, connection, EventList(), today=TODAY, now=lambda: NOW).run()
+    return Collector(
+        config, sources, connection, EventList(), today=TODAY, now=lambda: NOW, holiday_queries=holiday_queries
+    ).run()
 
 
 def _stored(connection: sqlite3.Connection) -> dict[str, sqlite3.Row]:
@@ -347,6 +350,22 @@ def test_search_limit_stops_further_calls_but_keeps_rows(
     assert search.news_calls == ["질의1", "질의2"]
     assert summary.exhausted == ["SEARCH"]
     assert "A" in _stored(connection)
+
+
+def test_holiday_queries_follow_the_topic_queries_and_a_repeated_one_is_searched_once(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    search = FakeSearch()
+
+    _run(
+        config,
+        connection,
+        searchad=FakeSearchAd({}),
+        search=search,
+        holiday_queries={"policy": ["설 명절 지원", "뉴스 질의"]},
+    )
+
+    assert search.news_calls == ["뉴스 질의", "설 명절 지원"]
 
 
 def test_auth_failure_stops_collect(config: CollectorConfig, connection: sqlite3.Connection) -> None:
