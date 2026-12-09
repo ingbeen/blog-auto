@@ -15,6 +15,7 @@ from blog_auto.db.posts import STATUS_DRAFTED
 from blog_auto.db.runs import AgentCallUsage, Trigger
 from blog_auto.notify.quiet import WEEKDAY_NAMES
 from blog_auto.publisher.save import SaveOutcome, is_own_resume_note
+from blog_auto.scrape.measure import ScrapeSummary
 from blog_auto.season.refresh import SeasonReport
 from blog_auto.writer.command import WriteOutcome
 from blog_auto.writer.post import PostOutcome
@@ -30,6 +31,7 @@ UNMEASURED = "잴 수 없음"
 ATTENTION = "\N{LARGE RED CIRCLE} 확인 필요"
 STOP_KIND_NAMES = {FailureKind.LIMIT: "한도", FailureKind.AUTH: "인증"}
 CRASHED = "예외로 끝남"
+SCRAPE_ERROR = "스크래핑 실패"
 
 
 @dataclass(frozen=True)
@@ -97,8 +99,11 @@ def summary_message(report: RunReport) -> str:
     return "\n".join(lines)
 
 
-def refusal_message(trigger: Trigger, moment: datetime, reason: str, *, paused: bool) -> str:
-    line = f"{APP} {_when(moment)} {TRIGGER_NAMES[trigger]} 실행을 시작하지 않았습니다 — {reason}"
+def refusal_message(
+    trigger: Trigger, moment: datetime, reason: str, *, paused: bool, command: str | None = None
+) -> str:
+    what = TRIGGER_NAMES[trigger] if command is None else f"{TRIGGER_NAMES[trigger]} {command}"
+    line = f"{APP} {_when(moment)} {what} 실행을 시작하지 않았습니다 — {reason}"
     return "\n".join([*_attention([] if paused else ["실행 시작 안 함"]), line])
 
 
@@ -124,10 +129,11 @@ def failure_alert(
     alert: Alert,
     usage: Sequence[AgentCallUsage] | None,
     run_dir: Path | None,
+    trigger: Trigger = "MANUAL",
 ) -> str:
     text = [
         *_attention(alert.checks),
-        f"{APP} {_when(moment)} {TRIGGER_NAMES['MANUAL']} {command} 실패 알림",
+        f"{APP} {_when(moment)} {TRIGGER_NAMES[trigger]} {command} 실패 알림",
         *alert.lines,
     ]
     if usage is not None:
@@ -148,6 +154,28 @@ def collect_failures(summary: CollectSummary | None, error: str | None) -> Alert
     return Alert(
         lines=[*head, "", *_collect_lines(collect)],
         checks=[*_collect_error_checks(collect), *_collect_warning_checks(collect)],
+    )
+
+
+def scrape_failures(summary: ScrapeSummary | None, error: str | None) -> Alert:
+    warnings = () if summary is None else tuple(summary.warnings)
+    if error is None and not warnings:
+        return Alert(lines=[], checks=[])
+    lines = [] if error is None else [f"[오류] 스크래핑: {error}"]
+    lines += [f"[경고] {warning}" for warning in warnings]
+    if summary is not None:
+        lines += ["", _scrape_line(summary)]
+    checks = [] if error is None else [SCRAPE_ERROR]
+    if warnings:
+        checks.append(f"스크래핑 경고 {len(warnings)}")
+    return Alert(lines=lines, checks=checks)
+
+
+def _scrape_line(summary: ScrapeSummary) -> str:
+    received = sum(1 for value in summary.screens.values() if isinstance(value, int))
+    return (
+        f"스크래핑: 화면 {received} / {len(summary.screens)} · 제목 줄 {summary.lines} · 고른 키워드 {summary.picked}"
+        f" · 검토 통과 {summary.kept} · 뜨는 후보 {summary.rising}"
     )
 
 

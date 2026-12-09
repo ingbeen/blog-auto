@@ -103,12 +103,16 @@ uv run blog account use <계정 이름>  # 지금 계정(doctor · usage)을 바
 ```bash
 uv run blog schedule install   # plist 를 보이고 y 를 받아야 등록 — 시각은 설정 [run] schedule_time
 uv run blog schedule remove    # 해제 — bootout · disable · plist 삭제
+uv run blog schedule install --scrape   # 뉴스 홈 스크래핑 측정 예약 — 시각은 설정 [scrape] schedule_time
+uv run blog schedule status --scrape    # 그 예약의 등록 상태 · 마지막 종료 코드
+uv run blog schedule remove --scrape    # 측정을 접을 때 — 코드 · 설정 키를 걷기 전에
 ```
 
 ### 가끔
 
 ```bash
 uv run blog collect            # 수집만
+uv run blog scrape             # 뉴스 홈 스크래핑 측정 1회 — 설정 [scrape] collect 면 이어서 수집도 (AI 비용)
 uv run blog db backup          # DB 백업 — blog run · post 도 주 1회 한다
 ```
 

@@ -23,12 +23,15 @@ from blog_auto.db.runs import AgentCallUsage
 from blog_auto.db.schema import MIGRATIONS, apply_migration
 from blog_auto.db.season import StoredEvent, upsert_events
 from blog_auto.doctor import CheckResult, Status
+from blog_auto.lock import lock_path, run_lock
 from blog_auto.notify.message import RunComments
 from blog_auto.notify.telegram import NotifyError
 from blog_auto.publisher.command import SaveCommandOutcome
 from blog_auto.publisher.save import SaveOutcome, SaveReport
 from blog_auto.run import RunOutcome, RunRequest
 from blog_auto.schedule import SchedulePaths, ScheduleStatus
+from blog_auto.scrape.command import ScrapeOutcome
+from blog_auto.scrape.measure import ScrapeSummary
 from blog_auto.season.command import SeasonRefreshOutcome
 from blog_auto.season.events import SeasonEvent
 from blog_auto.season.refresh import SeasonReport
@@ -894,3 +897,143 @@ def test_an_alert_that_cannot_be_sent_is_shown_and_keeps_the_exit_code(
 
     assert result.exit_code == 0
     assert "[알림] 알림을 보내지 못했습니다 — 알림을 켰는데" in result.output
+
+
+SCRAPE_DAY = datetime(2026, 12, 9, 22, 30, tzinfo=KST)
+
+
+def _scrape_outcome(run_dir: Path, error: str | None = None) -> ScrapeOutcome:
+    summary = ScrapeSummary(screens={"daum_home": 60, "google_top": 270}, lines=330, picked=12, kept=8, rising=2)
+    return ScrapeOutcome("s", run_dir, 0 if error is None else 1, summary, {}, {}, error)
+
+
+def _scrape_ready(monkeypatch: pytest.MonkeyPatch) -> RecordingSender:
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    monkeypatch.setattr(cli, "now_kst", lambda: SCRAPE_DAY)
+    monkeypatch.setattr(cli, "require_collect_keys", lambda _: None)
+    return sender
+
+
+@pytest.mark.parametrize(("today", "runs"), [(date(2026, 12, 31), True), (date(2027, 1, 1), False)])
+def test_scrape_runs_through_the_last_day_and_starts_nothing_after_it(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, today: date, runs: bool
+) -> None:
+    _scrape_ready(monkeypatch)
+    monkeypatch.setattr(cli, "now_kst", lambda: datetime.combine(today, time(22, 30), tzinfo=KST))
+    started: list[str] = []
+
+    def scrape(*_args: object, **_kwargs: object) -> ScrapeOutcome:
+        started.append("scrape")
+        return _scrape_outcome(tmp_path / "runs" / "s")
+
+    def collect(*_args: object, **_kwargs: object) -> CollectOutcome:
+        started.append("collect")
+        return CollectOutcome("c", tmp_path / "runs" / "c", 0, None, {}, {}, None)
+
+    monkeypatch.setattr(cli, "run_scrape", scrape)
+    monkeypatch.setattr(cli, "run_collect", collect)
+
+    result = runner.invoke(cli.app, ["scrape", "--trigger", "schedule"], env={"COLUMNS": "250"})
+
+    assert result.exit_code == 0, result.output
+    assert started == (["scrape", "collect"] if runs else [])
+    assert ("측정 기간(2026-12-31 까지)이 끝나" in result.output) is not runs
+
+
+def test_a_crashed_scrape_still_runs_the_collection_and_then_fails(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sender = _scrape_ready(monkeypatch)
+    collected: list[str] = []
+
+    def broken(*_args: object, **_kwargs: object) -> ScrapeOutcome:
+        raise RuntimeError("화면 파서 고장")
+
+    def collect(_settings: Settings, *, trigger_type: str) -> CollectOutcome:
+        collected.append(trigger_type)
+        return CollectOutcome("c", tmp_path / "runs" / "c", 0, None, {}, {}, None)
+
+    monkeypatch.setattr(cli, "run_scrape", broken)
+    monkeypatch.setattr(cli, "run_collect", collect)
+
+    result = runner.invoke(cli.app, ["scrape", "--trigger", "schedule"], env={"COLUMNS": "250"})
+
+    assert isinstance(result.exception, RuntimeError)
+    assert "[스크래핑 예외] RuntimeError: 화면 파서 고장" in result.output
+    assert collected == ["SCHEDULE"]
+    assert len(sender.sent) == 1
+    assert sender.sent[0][0].splitlines()[1].endswith("예약 blog scrape 실패 알림")
+    assert "[긴급] 끝나지 못했습니다 — RuntimeError: 화면 파서 고장" in sender.sent[0][0]
+
+
+def test_scheduled_scrape_and_collect_failures_are_each_alerted_as_scheduled(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sender = _scrape_ready(monkeypatch)
+    scraped = _scrape_outcome(tmp_path / "runs" / "s", error="AI 키워드 고르기 실패 — 한도")
+    collected = CollectOutcome("c", tmp_path / "runs" / "c", 1, None, {}, {}, "인증에 실패해 수집을 멈췄습니다")
+    monkeypatch.setattr(cli, "run_scrape", lambda *_args, **_kwargs: scraped)
+    monkeypatch.setattr(cli, "run_collect", lambda *_args, **_kwargs: collected)
+
+    result = runner.invoke(cli.app, ["scrape", "--trigger", "schedule"], env={"COLUMNS": "250"})
+
+    heads = [text.splitlines()[1] for text, _ in sender.sent]
+    assert result.exit_code == 1
+    assert "수집: 저장 - ·" in result.output
+    assert "[수집 실패] 인증에 실패해 수집을 멈췄습니다" in result.output
+    assert len(heads) == 2
+    assert heads[0].endswith("예약 blog scrape 실패 알림") and heads[1].endswith("예약 blog collect 실패 알림")
+    assert sender.sent[0][0].splitlines()[0] == "\N{LARGE RED CIRCLE} 확인 필요 — 스크래핑 실패"
+
+
+@pytest.mark.parametrize(("trigger", "alerts"), [("schedule", 1), ("manual", 0)])
+def test_a_scrape_refused_by_the_lock_alerts_with_its_name_only_when_scheduled(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, trigger: str, alerts: int
+) -> None:
+    sender = _scrape_ready(monkeypatch)
+    monkeypatch.setattr(cli, "run_scrape", lambda *_args, **_kwargs: pytest.fail("돌면 안 됨"))
+
+    with run_lock(lock_path(settings.paths.home_dir)):
+        result = runner.invoke(cli.app, ["scrape", "--trigger", trigger], env={"COLUMNS": "250"})
+
+    assert result.exit_code == 1
+    assert len(sender.sent) == alerts
+    if alerts:
+        assert "예약 blog scrape 실행을 시작하지 않았습니다 — 다른 blog 실행" in sender.sent[0][0]
+
+
+def test_scrape_without_keys_alerts_once_and_skips_the_collection(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    monkeypatch.setattr(cli, "now_kst", lambda: SCRAPE_DAY)
+    monkeypatch.setattr(cli, "run_collect", lambda *_args, **_kwargs: pytest.fail("돌면 안 됨"))
+
+    result = runner.invoke(cli.app, ["scrape", "--trigger", "schedule"], env={"COLUMNS": "250"})
+
+    assert result.exit_code == 1
+    assert "NAVER_CLIENT_ID" in result.output
+    assert len(sender.sent) == 1
+    assert sender.sent[0][0].splitlines()[1].endswith("예약 blog scrape 실패 알림")
+
+
+def test_with_collection_off_a_crashed_scrape_runs_no_collection_and_does_not_say_it_will(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _scrape_ready(monkeypatch)
+    no_collect = settings.model_copy(update={"scrape": settings.scrape.model_copy(update={"collect": False})})
+    monkeypatch.setattr(cli, "load_settings", lambda: no_collect)
+
+    def broken(*_args: object, **_kwargs: object) -> ScrapeOutcome:
+        raise RuntimeError("화면 파서 고장")
+
+    monkeypatch.setattr(cli, "run_scrape", broken)
+    monkeypatch.setattr(cli, "run_collect", lambda *_args, **_kwargs: pytest.fail("돌면 안 됨"))
+
+    result = runner.invoke(cli.app, ["scrape", "--trigger", "schedule"], env={"COLUMNS": "250"})
+
+    assert isinstance(result.exception, RuntimeError)
+    assert "[스크래핑 예외] RuntimeError: 화면 파서 고장" in result.output
+    assert "수집은 이어서 돕니다" not in result.output

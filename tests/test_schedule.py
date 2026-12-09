@@ -12,6 +12,7 @@ from blog_auto.config import Settings, load_settings
 from blog_auto.schedule import (
     LABEL,
     PLIST_FILE_NAME,
+    SCRAPE_JOB,
     ScheduleError,
     SchedulePaths,
     build_plist,
@@ -214,3 +215,45 @@ def test_status_without_plist_tells_to_install(settings: Settings, paths: Schedu
 
     assert "blog schedule install" in result.problems[0]
     assert result.disabled is None
+
+
+def test_scrape_plist_runs_blog_scrape_under_its_own_label_and_logs(paths: SchedulePaths) -> None:
+    content = plistlib.loads(build_plist(time(22, 30), paths, SCRAPE_JOB))
+
+    assert content["Label"] == "local.blog-auto.scrape"
+    assert content["ProgramArguments"] == [
+        "/usr/bin/caffeinate",
+        "-i",
+        str(paths.blog_bin),
+        "scrape",
+        "--trigger",
+        "schedule",
+    ]
+    assert content["StartCalendarInterval"] == {"Hour": 22, "Minute": 30}
+    assert content["StandardOutPath"] == str(paths.log_dir / "scrape.out.log")
+    assert content["StandardErrorPath"] == str(paths.log_dir / "scrape.err.log")
+
+
+def test_scrape_status_checks_the_scrape_time_and_points_to_its_own_install(
+    settings: Settings, paths: SchedulePaths
+) -> None:
+    paths.plist.parent.mkdir(parents=True)
+    paths.plist.write_bytes(build_plist(time(0, 30), paths, SCRAPE_JOB))
+    launchd = FakeLaunchd(loaded=True, disabled_line='\t\t"local.blog-auto.scrape" => disabled\n')
+
+    result = status(paths.plist, settings, runner=launchd, domain=DOMAIN, job=SCRAPE_JOB)
+
+    assert "00:30" in result.problems[0] and "22:30" in result.problems[0]
+    assert "blog schedule install --scrape" in result.problems[0]
+    assert "disabled" in result.problems[1]
+    assert launchd.commands[0] == ["/bin/launchctl", "print", f"{DOMAIN}/local.blog-auto.scrape"]
+
+
+def test_a_disabled_run_job_is_not_read_as_the_scrape_job(settings: Settings, paths: SchedulePaths) -> None:
+    paths.plist.parent.mkdir(parents=True)
+    paths.plist.write_bytes(build_plist(time(22, 30), paths, SCRAPE_JOB))
+    launchd = FakeLaunchd(loaded=True, disabled_line=f'\t\t"{LABEL}" => disabled\n')
+
+    result = status(paths.plist, settings, runner=launchd, domain=DOMAIN, job=SCRAPE_JOB)
+
+    assert (result.problems, result.disabled) == ([], None)

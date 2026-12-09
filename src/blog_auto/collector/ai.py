@@ -18,7 +18,9 @@ from blog_auto.text import compact
 
 STEP_NEWS_KEYWORDS = "NEWS_KEYWORDS"
 STEP_KEYWORD_REVIEW = "KEYWORD_REVIEW"
+STEP_SCRAPE_KEYWORDS = "SCRAPE_KEYWORDS"
 REVIEW_PROMPT = "keyword_review.md"
+SCRAPE_PROMPT = "scrape_keywords.md"
 
 RejectReason = Literal[
     "stock_or_coin",
@@ -201,6 +203,23 @@ class ClaudeKeywordAgent:
         )
         output, _ = self._caller.call(
             STEP_NEWS_KEYWORDS, self._agent.steps.news_keywords, prompt, NewsKeywordPick, raw_dir=self._raw_dir
+        )
+        return output
+
+    def pick_scrape_keywords(
+        self, lines: Sequence[str], frequent_phrases: Sequence[str], *, per_topic: int, today: date
+    ) -> NewsKeywordPick:
+        prompt = render_prompt(
+            SCRAPE_PROMPT,
+            today=today.isoformat(),
+            per_topic=per_topic,
+            topics=" · ".join(self._collect_topics),
+            lines_json=_json(list(lines)),
+            frequent_phrases_json=_json(list(frequent_phrases)),
+            topic_policy=topic_policy(),
+        )
+        output, _ = self._caller.call(
+            STEP_SCRAPE_KEYWORDS, self._agent.steps.scrape_keywords, prompt, NewsKeywordPick, raw_dir=self._raw_dir
         )
         return output
 

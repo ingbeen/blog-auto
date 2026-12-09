@@ -180,6 +180,13 @@ tools = []
 budget_usd = 2.0
 max_turns = 3
 
+[agent.steps.scrape_keywords]                   # 뉴스 홈 제목 줄에서 검색어 고르기 — 스크래핑 측정
+model = "claude-opus-5-5"
+effort = "low"
+tools = []
+budget_usd = 1.0
+max_turns = 3
+
 [agent.steps.comment]                           # 이웃 글 하나를 읽고 댓글 하나 — 댓글 · 공감
 model = "claude-opus-5-5"
 effort = "medium"
@@ -262,6 +269,7 @@ searchad_interval_seconds = 1.0
 searchad_retry_wait_seconds = 60                # 429 를 받으면 이만큼 쉬고 1번만 다시 요청
 ecos_per_day = 100                              # 폭주 방지용
 datago_per_day = 100                            # 공공데이터포털 (시즌 달력의 특일 · 관광정보) — 폭주 방지용
+screen_per_day = 20                             # 스크래핑의 화면 · robots.txt 받기 — 폭주 방지용
 
 [[collector.ecos_series]]                       # 차트용 지표. 코드는 ECOS StatisticItemList 로 확인
 id = "base_rate"
@@ -289,6 +297,28 @@ item_code = "0"                                 # 총지수 (2020=100)
 cycle = "M"
 lookback = 36
 chart_style = "line"
+
+# ---------------------------------------------------------------- 뉴스 홈 스크래핑 (측정)
+[scrape]
+schedule_time = "22:30"                         # launchd 실행 시각 (KST). 바꾼 뒤 `blog schedule install --scrape`
+last_day = 2026-12-31                           # 이 날까지만 돈다 — 지나면 시작하지 않는다
+collect = true                                  # 스크래핑 뒤 같은 실행에서 수집도 돈다
+line_chars_min = 12                             # 제목 줄로 볼 링크 글자 수 하한 (공백 포함)
+
+[[scrape.screens]]                              # 화면마다 — robots 는 robots.txt 의 sha256, 없으면(404) "absent". 다르면 그 호스트의 화면을 받지 않는다
+id = "daum_home"
+url = "https://news.daum.net/"
+robots = "absent"
+
+[[scrape.screens]]
+id = "google_top"                               # 구글 뉴스 한국 「주요 뉴스」
+url = "https://news.google.com/topics/CAAqJggKIiBDQkFTRWdvSUwyMHZNRFZxYUdjU0FtdHZHZ0pMVWlnQVAB?hl=ko&gl=KR&ceid=KR:ko"
+robots = "b7233dfe338c30329a8936be1011b16181f7f4ed47d6175954be90abcf842c07"
+
+[[scrape.screens]]
+id = "google_business"                          # 구글 뉴스 한국 「비즈니스」
+url = "https://news.google.com/topics/CAAqJggKIiBDQkFTRWdvSUwyMHZNRGx6TVdZU0FtdHZHZ0pMVWlnQVAB?hl=ko&gl=KR&ceid=KR:ko"
+robots = "b7233dfe338c30329a8936be1011b16181f7f4ed47d6175954be90abcf842c07"
 
 # ---------------------------------------------------------------- 시즌 달력
 [season]

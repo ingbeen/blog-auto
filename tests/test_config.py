@@ -1,11 +1,12 @@
 import shutil
 import tomllib
 from collections.abc import Callable
-from datetime import time
+from datetime import date, time
 from pathlib import Path
 from typing import get_args
 
 import pytest
+from pydantic import ValidationError
 
 from blog_auto.config import (
     DEFAULT_CONFIG_FILE,
@@ -13,6 +14,7 @@ from blog_auto.config import (
     LOCAL_KEYS,
     REPO_ROOT,
     ConfigError,
+    ScrapeConfig,
     Settings,
     Topic,
     as_topic,
@@ -296,6 +298,11 @@ def test_themes_must_be_distinct_naver_theme_labels(
         ("title_card_avoid_recent_count = 3", "title_card_avoid_recent_count = 8", "images"),
         ("publish_before_rise_days = 3", "publish_before_rise_days = 41", "season"),
         ("rise_peak_ratio = 0.25", "rise_peak_ratio = 0.0", "season.rise_peak_ratio"),
+        ('url = "https://news.daum.net/"', 'url = "http://news.daum.net/"', "scrape.screens.0.url"),
+        ('id = "google_business"', 'id = "google_top"', "scrape.screens"),
+        ('url = "https://news.daum.net/"', 'url = "https://news.google.com/home"', "scrape.screens"),
+        ('robots = "absent"', 'robots = "missing"', "scrape.screens.0.robots"),
+        ('id = "daum_home"', 'id = "Daum Home"', "scrape.screens.0.id"),
     ],
 )
 def test_invalid_value_is_rejected_with_location(
@@ -307,6 +314,13 @@ def test_invalid_value_is_rejected_with_location(
         load_settings(config_file, tmp_path / ".env")
 
     assert f"- {location}" in str(excinfo.value)
+
+
+def test_scrape_needs_at_least_one_screen() -> None:
+    with pytest.raises(ValidationError, match="받을 화면이 없습니다"):
+        ScrapeConfig(
+            schedule_time=time(22, 30), last_day=date(2026, 12, 31), collect=True, line_chars_min=12, screens=()
+        )
 
 
 FIRST_TITLE_CARD_PALETTE = '{ background = "#DDEFE3", accent = "#1B6B50" }'

@@ -21,6 +21,7 @@ class Api(StrEnum):
     SEARCHAD = "SEARCHAD"
     ECOS = "ECOS"
     DATA_GO_KR = "DATA_GO_KR"
+    SCREEN = "SCREEN"
 
 
 class CollectorError(Exception):

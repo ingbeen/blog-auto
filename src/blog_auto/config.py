@@ -1,8 +1,9 @@
 import re
 import tomllib
-from datetime import time
+from datetime import date, time
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, get_args
+from urllib.parse import urlsplit
 
 from pydantic import (
     AfterValidator,
@@ -186,6 +187,7 @@ class AgentStepsConfig(_Section):
     photo_check: StepConfig
     news_keywords: StepConfig
     keyword_review: StepConfig
+    scrape_keywords: StepConfig
     comment: StepConfig
     season_schedule: StepConfig
     season_annual: StepConfig
@@ -228,6 +230,7 @@ class CollectorLimitsConfig(_Section):
     searchad_retry_wait_seconds: NonNegativeFloat
     ecos_per_day: NonNegativeInt
     datago_per_day: NonNegativeInt
+    screen_per_day: NonNegativeInt
 
     @model_validator(mode="after")
     def _check_day_within_month(self) -> Self:
@@ -296,6 +299,60 @@ class CollectorConfig(_Section):
         duplicates = sorted({series_id for series_id in ids if ids.count(series_id) > 1})
         if duplicates:
             raise ValueError(f"id 가 겹칩니다: {', '.join(duplicates)}")
+        return value
+
+
+ROBOTS_ABSENT = "absent"
+ScreenId = Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
+RobotsShape = Annotated[str, Field(pattern=rf"^(?:{ROBOTS_ABSENT}|[0-9a-f]{{64}})$")]
+
+
+class ScrapeScreenConfig(_Section):
+    id: ScreenId
+    url: str
+    robots: RobotsShape
+
+    @field_validator("url")
+    @classmethod
+    def _require_https(cls, value: str) -> str:
+        parts = urlsplit(value)
+        if parts.scheme != "https" or not parts.hostname:
+            raise ValueError(f"https 로 시작하는 화면 주소여야 합니다: {value}")
+        return value
+
+    @property
+    def host(self) -> str:
+        host = urlsplit(self.url).hostname
+        if host is None:
+            raise RuntimeError(f"내부 불변조건 위반: 검증을 지난 화면 주소에 호스트가 없음 ({self.url})")
+        return host
+
+
+class ScrapeConfig(_Section):
+    schedule_time: time
+    last_day: date
+    collect: bool
+    line_chars_min: PositiveInt
+    screens: tuple[ScrapeScreenConfig, ...]
+
+    @field_validator("screens")
+    @classmethod
+    def _check_screens(cls, value: tuple[ScrapeScreenConfig, ...]) -> tuple[ScrapeScreenConfig, ...]:
+        if not value:
+            raise ValueError("받을 화면이 없습니다 — [[scrape.screens]] 를 하나 이상 적으세요")
+        ids = [screen.id for screen in value]
+        duplicates = sorted({screen_id for screen_id in ids if ids.count(screen_id) > 1})
+        if duplicates:
+            raise ValueError(f"id 가 겹칩니다: {', '.join(duplicates)}")
+        shapes: dict[str, set[str]] = {}
+        for screen in value:
+            shapes.setdefault(screen.host, set()).add(screen.robots)
+        mixed = sorted(host for host, found in shapes.items() if len(found) > 1)
+        if mixed:
+            raise ValueError(
+                f"같은 호스트의 robots 모양이 다릅니다: {', '.join(mixed)}"
+                " — robots.txt 는 호스트마다 하나라 같게 적으세요"
+            )
         return value
 
 
@@ -608,6 +665,7 @@ class Settings(BaseSettings):
     run: RunConfig
     agent: AgentConfig
     collector: CollectorConfig
+    scrape: ScrapeConfig
     season: SeasonConfig
     writer: WriterConfig
     gates: GatesConfig

@@ -43,4 +43,5 @@ paths:
 - 상태는 `launchctl print`(지금 로드됨 — 바깥 칸의 state · runs · last exit code)와 `print-disabled`(재부팅 후)로 따로 보고, plist 의 시각이 설정과 다르면 다시 install 하라고 알린다
   - `launchctl print` 에는 같은 이름(state 등)이 안쪽 칸(탭 둘)에도 있어 바깥 칸(탭 하나)만 읽는다 (`[실측] 2026-11-19`)
 - 잠든 사이 놓친 실행은 launchd 가 깨어날 때 돌린다(`man launchd.plist` — 여러 번 놓쳐도 한 번). 늦은 시작을 막지 않는다 — 알림 「[blog-auto]」 줄의 시각으로 보인다(이 맥은 `pmset` 의 `sleep 0`). 절전 해제 예약(`pmset`)은 하지 않는다 — 사람이 시험해 보고 정했다
+- 뉴스 홈 스크래핑 측정은 따로 예약한다 — `blog schedule install --scrape`(라벨 · 시각 · 로그는 `.claude/rules/scrape.md` 「예약」). `install` · `status` · `remove` 가 `--scrape` 로 그 예약을 다룬다
 - 실행 시각(`[run] schedule_time`)은 밤으로 두되 00:00 정각은 피한다. 왜: 업무 시간과 사용 한도 창이 겹치지 않게 밤에 돌리고, 00:00 은 날짜가 바뀌는 시각이라 오늘 날짜 · 하루 상한 · 「어제까지」 데이터의 경계에 걸린다

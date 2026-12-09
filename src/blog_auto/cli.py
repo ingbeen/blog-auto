@@ -19,7 +19,7 @@ from blog_auto.agent.billing_guard import BillingGuardError
 from blog_auto.agent.isolation import probe_isolation
 from blog_auto.browser import chrome
 from blog_auto.clock import now_kst
-from blog_auto.collector.command import run_collect
+from blog_auto.collector.command import CollectOutcome, require_collect_keys, run_collect
 from blog_auto.commenter.command import run_comment
 from blog_auto.commenter.flow import BUDDY_LABELS, CommentReport
 from blog_auto.config import DEFAULT_ENV_FILE, ConfigError, Settings, Topic, as_topic, load_settings
@@ -27,7 +27,7 @@ from blog_auto.db.connection import DatabaseError, connect, open_existing
 from blog_auto.db.keywords import TrendRow, query_trends
 from blog_auto.db.maintenance import backup as backup_db
 from blog_auto.db.maintenance import backup_path, export_table
-from blog_auto.db.runs import AgentCallUsage
+from blog_auto.db.runs import AgentCallUsage, Trigger
 from blog_auto.lock import LockError, lock_path, run_lock
 from blog_auto.masking import mask_secrets
 from blog_auto.notify.message import (
@@ -37,7 +37,9 @@ from blog_auto.notify.message import (
     crash_failure,
     failure_alert,
     fetched_summary,
+    refusal_message,
     reply_line,
+    scrape_failures,
     season_failures,
     theme_line,
     trial_message,
@@ -49,9 +51,9 @@ from blog_auto.publisher.command import run_save
 from blog_auto.publisher.save import SaveReport
 from blog_auto.run import RunOutcome, RunRequest, run_pipeline
 from blog_auto.schedule import (
-    PLIST_FILE_NAME,
-    STDERR_LOG_NAME,
-    STDOUT_LOG_NAME,
+    RUN_JOB,
+    SCRAPE_JOB,
+    Job,
     ScheduleError,
     ScheduleStatus,
     build_plist,
@@ -63,6 +65,7 @@ from blog_auto.schedule import (
 from blog_auto.schedule import install as install_schedule
 from blog_auto.schedule import remove as remove_schedule
 from blog_auto.schedule import status as schedule_status
+from blog_auto.scrape.command import ScrapeOutcome, run_scrape
 from blog_auto.season.board import ORIGIN_LABELS, STATE_LABELS, SeasonBoard
 from blog_auto.season.command import SeasonRefreshOutcome, run_season_refresh, season_status
 from blog_auto.season.refresh import SeasonDue
@@ -80,7 +83,10 @@ style_app = typer.Typer(no_args_is_help=True, help="스타일 팩 — 남의 글
 app.add_typer(style_app, name="style")
 notify_app = typer.Typer(no_args_is_help=True, help="텔레그램 알림")
 app.add_typer(notify_app, name="notify")
-schedule_app = typer.Typer(no_args_is_help=True, help="launchd 예약 실행 (매일 설정의 run.schedule_time)")
+schedule_app = typer.Typer(
+    no_args_is_help=True,
+    help="launchd 예약 실행 (매일 설정의 run.schedule_time — --scrape 면 뉴스 홈 스크래핑을 scrape.schedule_time)",
+)
 app.add_typer(schedule_app, name="schedule")
 account_app = typer.Typer(no_args_is_help=True, help="Claude 계정 — 계정마다 토큰을 저장해 두고 바꿔 쓴다")
 app.add_typer(account_app, name="account")
@@ -114,14 +120,20 @@ def _exit_on(console: Console, *errors: type[Exception]) -> Iterator[None]:
 
 @contextmanager
 def _alert_on_crash(
-    console: Console, settings: Settings, command: str, *, ignore: tuple[type[Exception], ...] = ()
+    console: Console,
+    settings: Settings,
+    command: str,
+    *,
+    ignore: tuple[type[Exception], ...] = (),
+    trigger: Trigger = "MANUAL",
 ) -> Iterator[None]:
     try:
         yield
     except Exception as exc:
         if not isinstance(exc, ignore):
             error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
-            _alert(console, settings, command, crash_failure(error, settings.paths.runs_dir), usage=None, run_dir=None)
+            alert = crash_failure(error, settings.paths.runs_dir)
+            _alert(console, settings, command, alert, usage=None, run_dir=None, trigger=trigger)
         raise
 
 
@@ -133,6 +145,7 @@ def _alert(
     *,
     usage: Sequence[AgentCallUsage] | None,
     run_dir: Path | None,
+    trigger: Trigger = "MANUAL",
 ) -> None:
     if not alert.lines:
         return
@@ -140,7 +153,9 @@ def _alert(
     error = deliver_alert(
         settings,
         telegram_sender,
-        lambda: failure_alert(command=command, moment=moment, alert=alert, usage=usage, run_dir=run_dir),
+        lambda: failure_alert(
+            command=command, moment=moment, alert=alert, usage=usage, run_dir=run_dir, trigger=trigger
+        ),
         now_kst,
     )
     if error is not None:
@@ -317,6 +332,123 @@ def collect() -> None:
     if outcome.error is not None:
         console.print(Text(outcome.error))
         raise typer.Exit(code=outcome.exit_code)
+
+
+@app.command()
+def scrape(trigger: Annotated[str, typer.Option(hidden=True)] = "manual") -> None:
+    """뉴스 홈 화면의 제목에서 키워드를 뽑아 수집과 같은 검토 · 검색광고 · 데이터랩으로 잰다 — 선정에 넣지 않는 측정.
+
+    결과는 runs/<RUN_KEY>/scrape.json. 설정 [scrape] collect 가 true 면 이어서 수집(blog collect)도 돈다.
+    [scrape] last_day 가 지나면 시작하지 않는다.
+    """
+    console = Console()
+    trigger_type = _trigger_type(console, trigger)
+    with _exit_on(console, ConfigError, DatabaseError, AccountError):
+        settings = load_settings()
+        last_day = settings.scrape.last_day
+        if now_kst().date() > last_day:
+            console.print(
+                Text(
+                    f"측정 기간({last_day} 까지)이 끝나 시작하지 않습니다"
+                    " → 예약은 blog schedule remove --scrape 로 해제하세요"
+                )
+            )
+            return
+        try:
+            with run_lock(lock_path(settings.paths.home_dir)):
+                exit_code = _scrape_then_collect(console, settings, trigger_type)
+        except LockError as exc:
+            console.print(Text(str(exc)))
+            if trigger_type == "SCHEDULE":
+                _refusal_alert(console, settings, "blog scrape", str(exc))
+            raise typer.Exit(code=1) from exc
+    raise typer.Exit(code=exit_code)
+
+
+def _trigger_type(console: Console, trigger: str) -> Trigger:
+    if trigger.lower() not in TRIGGERS:
+        console.print(Text(f"--trigger 는 {' · '.join(TRIGGERS)} 중 하나여야 합니다 (받은 값: {trigger})"))
+        raise typer.Exit(code=2)
+    return "SCHEDULE" if trigger.lower() == "schedule" else "MANUAL"
+
+
+def _scrape_then_collect(console: Console, settings: Settings, trigger: Trigger) -> int:
+    with _alert_on_crash(console, settings, "blog scrape", trigger=trigger):
+        require_collect_keys(settings)
+    scraped: ScrapeOutcome | None = None
+    crash: Exception | None = None
+    try:
+        with _alert_on_crash(console, settings, "blog scrape", trigger=trigger):
+            scraped = run_scrape(settings, trigger_type=trigger)
+    except Exception as exc:
+        crash = exc
+        error = mask_secrets(f"{type(exc).__name__}: {exc}", settings.secret_values())
+        then = " — 수집은 이어서 돕니다" if settings.scrape.collect else ""
+        console.print(Text(f"[스크래핑 예외] {error}{then}"))
+    if scraped is not None:
+        _print_scrape(console, scraped)
+        failures = scrape_failures(scraped.summary, scraped.error)
+        _alert(
+            console, settings, "blog scrape", failures, usage=scraped.usage, run_dir=scraped.run_dir, trigger=trigger
+        )
+    collected: CollectOutcome | None = None
+    if settings.scrape.collect:
+        with _alert_on_crash(console, settings, "blog collect", trigger=trigger):
+            collected = run_collect(settings, trigger_type=trigger)
+        summary = collected.summary
+        stored = "-" if summary is None else str(sum(item.stored for item in summary.topics.values()))
+        console.print(Text(f"수집: 저장 {stored} · 실행 폴더 {collected.run_dir}"))
+        for warning in [] if summary is None else summary.warnings:
+            console.print(Text(f"  [경고] {warning}"))
+        if collected.error is not None:
+            console.print(Text(f"[수집 실패] {collected.error}"))
+        failures = collect_failures(collected.summary, collected.error)
+        _alert(
+            console,
+            settings,
+            "blog collect",
+            failures,
+            usage=collected.usage,
+            run_dir=collected.run_dir,
+            trigger=trigger,
+        )
+    if crash is not None:
+        raise crash
+    if scraped is None:
+        raise RuntimeError("내부 불변조건 위반: 예외 없이 끝난 스크래핑의 결과가 없음")
+    collect_code = 0 if collected is None else collected.exit_code
+    return 0 if scraped.exit_code == 0 and collect_code == 0 else 1
+
+
+def _print_scrape(console: Console, outcome: ScrapeOutcome) -> None:
+    summary = outcome.summary
+    if summary is not None:
+        for screen_id, value in summary.screens.items():
+            shown = f"제목 줄 {value}" if isinstance(value, int) else f"[건너뜀] {value}"
+            console.print(Text(f"화면 {screen_id}: {shown}"))
+        console.print(
+            Text(
+                f"고른 키워드 {summary.picked} · 검색광고 있음 {summary.searchad_hits} · 검토 {summary.review_mode}"
+                f" (이전 판정 {summary.review_cached} · 새로 물음 {summary.review_asked}) · 통과 {summary.kept}"
+                f" · 검색량 증가율을 잰 것 {summary.trend_measured} · 뜨는 후보 {summary.rising}"
+            )
+        )
+        for warning in summary.warnings:
+            console.print(Text(f"[경고] {warning}"))
+    console.print(Text(f"API 호출: {outcome.calls} · AI 호출: {outcome.agent_calls} · 실행 폴더: {outcome.run_dir}"))
+    if outcome.error is not None:
+        console.print(Text(outcome.error))
+
+
+def _refusal_alert(console: Console, settings: Settings, command: str, reason: str) -> None:
+    error = deliver_alert(
+        settings,
+        telegram_sender,
+        lambda: refusal_message("SCHEDULE", now_kst(), reason, paused=False, command=command),
+        now_kst,
+    )
+    if error is not None:
+        console.print(Text(f"[알림] {error}"))
 
 
 @app.command()
@@ -672,17 +804,24 @@ def notify_test() -> None:
     console.print("보냈습니다 — 텔레그램에서 받았는지 확인하세요")
 
 
+SCRAPE_JOB_HELP = "blog run 대신 뉴스 홈 스크래핑(blog scrape, 설정 scrape.schedule_time) 예약"
+
+
+def _job(scrape_job: bool) -> Job:
+    return SCRAPE_JOB if scrape_job else RUN_JOB
+
+
 @schedule_app.command("install")
-def schedule_install() -> None:
+def schedule_install(scrape_job: Annotated[bool, typer.Option("--scrape", help=SCRAPE_JOB_HELP)] = False) -> None:
     """plist 내용을 보여 주고 y 를 받아야 쓰고 등록한다 — 등록돼 있으면 내리고 다시. 등록만으로는 실행하지 않는다."""
     console = Console()
+    job = _job(scrape_job)
     with _exit_on(console, ConfigError, ScheduleError):
         settings = load_settings()
-        paths = schedule_paths(settings, agents_dir=launch_agents_dir(), environ=os.environ)
-    content = build_plist(settings.run.schedule_time, paths)
-    console.print(
-        Text(f"매일 {settings.run.schedule_time:%H:%M}(KST) 실행 — {paths.plist} 에 쓸 내용:"), soft_wrap=True
-    )
+        paths = schedule_paths(settings, agents_dir=launch_agents_dir(), environ=os.environ, job=job)
+    at = job.schedule_time(settings)
+    content = build_plist(at, paths, job)
+    console.print(Text(f"매일 {at:%H:%M}(KST) 실행 — {paths.plist} 에 쓸 내용:"), soft_wrap=True)
     typer.echo(content.decode("utf-8"))
     if paths.plist.exists():
         console.print("[알림] 이미 있는 plist 를 이 내용으로 바꿉니다")
@@ -690,40 +829,45 @@ def schedule_install() -> None:
         console.print("등록하지 않았습니다")
         raise typer.Exit(code=1)
     with _exit_on(console, ScheduleError):
-        install_schedule(content, paths, runner=run_command, domain=gui_domain())
+        install_schedule(content, paths, runner=run_command, domain=gui_domain(), job=job)
     console.print("등록했습니다")
-    result = schedule_status(paths.plist, settings, runner=run_command, domain=gui_domain())
-    _print_schedule(console, result, settings.paths.log_dir)
+    result = schedule_status(paths.plist, settings, runner=run_command, domain=gui_domain(), job=job)
+    _print_schedule(console, result, settings.paths.log_dir, job)
     raise typer.Exit(code=1 if result.problems else 0)
 
 
 @schedule_app.command("status")
-def schedule_status_command() -> None:
+def schedule_status_command(
+    scrape_job: Annotated[bool, typer.Option("--scrape", help=SCRAPE_JOB_HELP)] = False,
+) -> None:
     """지금 로드됐는지(print) · 재부팅 뒤 켜지는지(print-disabled) · plist 시각이 설정과 같은지. 문제면 종료 코드 1."""
     console = Console()
+    job = _job(scrape_job)
     with _exit_on(console, ConfigError):
         settings = load_settings()
-    result = schedule_status(launch_agents_dir() / PLIST_FILE_NAME, settings, runner=run_command, domain=gui_domain())
-    _print_schedule(console, result, settings.paths.log_dir)
+    plist = launch_agents_dir() / job.plist_name
+    result = schedule_status(plist, settings, runner=run_command, domain=gui_domain(), job=job)
+    _print_schedule(console, result, settings.paths.log_dir, job)
     raise typer.Exit(code=1 if result.problems else 0)
 
 
 @schedule_app.command("remove")
-def schedule_remove() -> None:
+def schedule_remove(scrape_job: Annotated[bool, typer.Option("--scrape", help=SCRAPE_JOB_HELP)] = False) -> None:
     """예약 실행을 해제한다 — bootout(지금) · disable(재부팅 뒤) · plist 삭제 셋 다."""
     console = Console()
+    job = _job(scrape_job)
     with _exit_on(console, ScheduleError):
-        remove_schedule(launch_agents_dir() / PLIST_FILE_NAME, runner=run_command, domain=gui_domain())
+        remove_schedule(launch_agents_dir() / job.plist_name, runner=run_command, domain=gui_domain(), job=job)
     console.print("해제했습니다 — bootout · disable · plist 삭제")
 
 
-def _print_schedule(console: Console, result: ScheduleStatus, log_dir: Path) -> None:
+def _print_schedule(console: Console, result: ScheduleStatus, log_dir: Path, job: Job) -> None:
     plist_time = "-" if result.plist_time is None else f"{result.plist_time:%H:%M}"
     fields = " · ".join(f"{name} = {value}" for name, value in result.fields.items()) or "-"
     console.print(Text(f"plist: {result.plist} (매일 {plist_time})"))
     console.print(Text(f"지금 로드됨: {'예' if result.loaded else '아니오'} ({fields})"))
     console.print(Text(f"재부팅 뒤: {result.disabled or '기록 없음 (켜짐)'}"))
-    console.print(Text(f"로그: {log_dir / STDOUT_LOG_NAME} · {log_dir / STDERR_LOG_NAME}"))
+    console.print(Text(f"로그: {log_dir / job.stdout_log} · {log_dir / job.stderr_log}"))
     for problem in result.problems:
         console.print(Text(f"[문제] {problem}"))
 

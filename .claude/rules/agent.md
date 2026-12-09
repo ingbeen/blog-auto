@@ -74,6 +74,7 @@ paths:
 | 곳 | AI 를 쓰는 곳 |
 | --- | --- |
 | 수집 | 뉴스 키워드 고르기, 후보 키워드 검토 (`.claude/rules/collector.md` 「흐름」) |
+| 스크래핑(측정) | 뉴스 홈 제목 줄에서 키워드 고르기 — 줄에 있는 글자인지 다시 검사, 후보 검토는 수집과 같은 판정이되 캐시는 읽기만 (`.claude/rules/scrape.md`) |
 | 글 작성 | 선정 · 리서치 · 작성 · 검증 · 일러스트 · 생성 사진 확인 (`.claude/rules/select.md` · `.claude/rules/writer.md`). 기계 검사(`.claude/rules/gates.md` 「검사」)와 AI 검증을 함께 돌려 걸린 것을 재작성 단계가 고친다. 숫자 대조에 걸린 숫자는 AI 검증이 id 로 판정하고 스크립트는 관용 표현 · 글 구성만 통과로 받는다 |
 | 말투 팩 | 추출 · 수치 분석은 기계, `tone.md` 작성은 사람 + 개발 세션의 Claude (`.claude/rules/style.md` 「말투 팩 · 스타일 추출」) |
 | 임시저장 | 쓰지 않는다 — 누를 요소는 이름표 · 개수로만 찾고 클릭 가드를 거친다 (`.claude/rules/guard.md` 「클릭 가드」) |

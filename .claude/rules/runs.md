@@ -17,6 +17,7 @@ runs/20261118-0000-a1b2/              RUN_KEY (ASCII) — 실행 기록을 남�
 ├── raw/api/0001-searchad.json.gz     외부 API 호출 원문 — 요청(키 뺌) · 응답 본문 그대로, 비밀값 가림
 ├── raw/agent/<step>-<session>.json   에이전트 원문 (수집의 AI 단계 · 선정)
 ├── select.json                       선정 — 후보(id) · 응답 · 받아들인 것 · 응답 문제
+├── scrape.json                       스크래핑(`.claude/rules/scrape.md`) — 화면마다 robots 결과 · 제목 줄, 고른 키워드마다 검색광고 행 · 검토 판정 · 데이터랩 · 뜨는 후보
 ├── comment/01-<블로그 ID>-<글번호>/   댓글 대상 하나(`.claude/rules/commenter.md` 「이웃 글 댓글 · 공감」) — post.png · before-submit.png · after-submit.png · like.png · 이웃 찾기면 buddy-window.png · buddy-before.png · buddy-done.png · raw/(AI 원문)
 └── post-01-k123/                     post-<순번>-k<KEYWORD_ID>
     ├── research.json                 열리지 않는 출처를 뺀 리서치 (작성 · 검증의 근거)

@@ -70,6 +70,7 @@ blog run · post ─────┴─▶ [사전 점검] ─▶ [트렌드 수�
 ├── keys/claude-oauth-token   키 파일 — 지금 계정의 토큰을 가리키는 링크(`blog account use`)
 ├── keys/cloudflare/<가입 이메일>  Cloudflare 계정마다 Workers AI 계정 ID · 토큰, 권한 600 (`docs/SETUP.md` 「Cloudflare Workers AI — 생성 사진」)
 └── run.lock                  동시 실행 방지 (지우지 않는다)
-~/Library/Logs/blog-auto/     launchd 표준출력 · 에러 (run.out.log · run.err.log)
+~/Library/Logs/blog-auto/     launchd 표준출력 · 에러 (run.out.log · run.err.log, 스크래핑 측정은 scrape.out.log · scrape.err.log)
 ~/Library/LaunchAgents/local.blog-auto.run.plist
+~/Library/LaunchAgents/local.blog-auto.scrape.plist   스크래핑 측정 예약 (`.claude/rules/scrape.md` 「예약」)
 ```
