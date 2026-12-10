@@ -555,6 +555,20 @@ def test_failed_run_still_reports_rate_limit(machine: Machine) -> None:
     assert _utilizations(result.rate_limit) == (0.97, 0.6)
 
 
+@pytest.mark.parametrize(("status", "expected"), [("rejected", FailureKind.LIMIT), ("allowed", FailureKind.OTHER)])
+def test_failure_in_unknown_words_follows_the_status_of_the_last_rate_event(
+    machine: Machine, status: str, expected: FailureKind
+) -> None:
+    event = _rate_limit_event({"five_hour": _window(1), "seven_day": _window(0.5)})
+    event["rate_limit_info"].update(status=status, overageStatus="rejected")
+    stdout = _stream(event, _envelope(is_error=True, result="처음 보는 실패 문구"))
+    runner = FakeRunner(RunOutput(returncode=1, stdout=stdout, stderr=""))
+
+    result = machine.invoke(runner)
+
+    assert result.failure is expected
+
+
 @pytest.mark.parametrize(
     ("result_text", "expected"),
     [("Claude AI usage limit reached", FailureKind.LIMIT), ("something went wrong", FailureKind.OTHER)],
@@ -667,6 +681,13 @@ def test_recorded_budget_response_keeps_model_usage(machine: Machine) -> None:
     assert result.usage["output_tokens"] == 0
     assert result.model_usage["claude-sonnet-5-5"]["outputTokens"] == 435
     assert result.total_cost_usd == pytest.approx(0.0062556)
+
+
+def test_recorded_five_hour_limit_response_is_a_limit_failure(machine: Machine) -> None:
+    result = _invoke_recorded(machine, "limit-5-hour-cli-2.1.339.jsonl", returncode=1)
+
+    assert result.failure is FailureKind.LIMIT
+    assert result.rate_limit is not None and result.rate_limit.status == "rejected"
 
 
 def test_missing_model_usage_is_empty() -> None:

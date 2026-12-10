@@ -9,14 +9,13 @@ from pydantic import BaseModel
 
 from blog_auto.agent.accounts import account_tokens, active_account
 from blog_auto.agent.calls import AgentCaller, AgentStepError, StepCaller
-from blog_auto.agent.failures import FailureKind
+from blog_auto.agent.failures import RATE_REJECTED, FailureKind
 from blog_auto.agent.invoke import RateLimit, Runner, run_subprocess
 from blog_auto.agent.isolation import PROBE_PROMPT, ProbeAck
 from blog_auto.config import AgentConfig, StepConfig
 from blog_auto.runlog import EventLog, RunLog
 
 STEP_USAGE_CHECK = "USAGE_CHECK"
-RATE_REJECTED = "rejected"
 
 
 class RatedCaller(StepCaller, Protocol):

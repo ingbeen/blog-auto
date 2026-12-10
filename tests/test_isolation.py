@@ -148,6 +148,20 @@ def test_rejected_token_points_to_save_script(machine: Machine) -> None:
     assert FAKE_TOKEN not in report.problems[0]
 
 
+@pytest.mark.parametrize(("status", "kind"), [("rejected", "limit"), ("allowed", "other")])
+def test_failed_probe_takes_its_kind_from_the_rate_event_status(machine: Machine, status: str, kind: str) -> None:
+    windows = {"five_hour": {"utilization": 1}, "seven_day": {"utilization": 0.5}}
+    info = {"status": status, "overageStatus": "rejected", "unifiedWindows": windows}
+    event = {"type": "rate_limit_event", "rate_limit_info": info}
+    failed = _result(is_error=True, result="처음 보는 실패 문구")
+    claude = FakeClaude(auth=machine.auth_ok(), stream=_stream(machine.init(), event, failed, returncode=1))
+
+    report = machine.probe(claude)
+
+    assert len(report.problems) == 1
+    assert f"({kind})" in report.problems[0]
+
+
 def test_missing_init_is_reported(machine: Machine) -> None:
     claude = FakeClaude(auth=machine.auth_ok(), stream=RunOutput(returncode=1, stdout="", stderr="boom"))
 

@@ -37,11 +37,12 @@ from blog_auto.runlog import RunLog
 
 Result = Literal["COMMENTED", "SKIPPED", "FAILED", "STOPPED"]
 LikeView = Literal["none", "on", "off", "unknown"]
-BuddyState = Literal["REQUESTED", "NOT_ACCEPTING", "PENDING", "UNKNOWN", "FAILED"]
+BuddyState = Literal["REQUESTED", "NOT_ACCEPTING", "PENDING", "SPAM_BLOCKED", "UNKNOWN", "FAILED"]
 BUDDY_LABELS: dict[BuddyState, str] = {
     "REQUESTED": "서로이웃 신청",
     "NOT_ACCEPTING": "서로이웃 받지 않음",
     "PENDING": "이미 신청 중",
+    "SPAM_BLOCKED": "스팸 차단",
     "UNKNOWN": "처음 보는 신청 창",
     "FAILED": "신청 실패",
 }

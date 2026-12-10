@@ -26,6 +26,7 @@ from blog_auto.commenter.page import (
     buddy_window_state,
     comment_count,
     commenters_from_rows,
+    dialogs_after_last_next,
     post_text,
     read_comment_count,
     require_write_box_ready,
@@ -568,6 +569,8 @@ BUDDY_APPLY = (
     "다음</a></form></body></html>"
 )
 BUDDY_PENDING = "<html><body><script>alert('서로이웃 신청 진행중입니다.'); window.close();</script></body></html>"
+SPAM_ALERT = "블로그 주인이 설정한 스팸 차단에 의해 서로이웃 신청을 할 수 없습니다."
+OTHER_ALERT = "잠시 후 다시 시도해 주세요."
 BUDDY_DONE = (
     "<html><head><title>네이버 :: 이웃추가 완료</title></head>"
     "<body><p>a님에게 서로이웃을 신청하였습니다.</p></body></html>"
@@ -856,6 +859,42 @@ def test_request_with_an_alert_on_the_post_instead_of_a_window_keeps_the_alert_a
 
     assert (result.state, "하루 신청 한도" in (result.detail or "")) == ("UNKNOWN", True)
     assert events == []
+
+
+@pytest.mark.parametrize(
+    ("dialogs", "state"),
+    [
+        ([f"alert: {SPAM_ALERT}"], "SPAM_BLOCKED"),
+        ([f"alert: {OTHER_ALERT}"], "UNKNOWN"),
+        ([f"alert: {SPAM_ALERT}", f"alert: {OTHER_ALERT}"], "UNKNOWN"),
+        ([f"alert: {OTHER_ALERT}", f"alert: {SPAM_ALERT}"], "UNKNOWN"),
+    ],
+    ids=["spam_alone", "other_alone", "spam_then_other", "other_then_spam"],
+)
+def test_dialogs_after_the_last_next_are_spam_blocked_only_when_the_spam_alert_is_alone(
+    dialogs: list[str], state: str
+) -> None:
+    result = dialogs_after_last_next(dialogs)
+
+    assert result is not None and result.state == state
+
+
+def test_no_dialog_after_the_last_next_leaves_the_end_to_the_done_words() -> None:
+    assert dialogs_after_last_next([]) is None
+
+
+@pytest.mark.parametrize(
+    ("alert", "state"), [(SPAM_ALERT, "SPAM_BLOCKED"), (OTHER_ALERT, "UNKNOWN")], ids=["spam", "other"]
+)
+def test_request_with_an_alert_after_the_last_next_is_judged_after_the_click(
+    buddy_site: BuddySite, tmp_path: Path, alert: str, state: str
+) -> None:
+    driver, events, _ = buddy_site(
+        _buddy_first(), after_last=f"<html><body><script>alert('{alert}');</script></body></html>"
+    )
+
+    assert _request(driver, events, tmp_path) == state
+    assert events == ["first", "click", "last"]
 
 
 def test_request_without_the_done_words_fails_after_the_click_as_maybe_sent(

@@ -38,6 +38,7 @@ Key = tuple[str, str]
 NOW = datetime(2026, 11, 26, 0, 50, tzinfo=KST)
 OWNER = "me_blog"
 BODY = "창가 쪽 개별룸으로 안내해 주셔서 유모차도 방 안에 둘 수 있었어요. " * 20
+STATES_AFTER_THE_LAST_NEXT: tuple[BuddyState, ...] = ("REQUESTED", "SPAM_BLOCKED")
 
 
 @dataclass
@@ -154,10 +155,10 @@ class FakeDriver:
         self.requested.append(message)
         if self.current.buddy_error is not None:
             raise self.current.buddy_error
-        if self.current.buddy != "REQUESTED":
+        if self.current.buddy not in STATES_AFTER_THE_LAST_NEXT:
             return BuddyResult(self.current.buddy, f"{self.current.buddy} 꼴")
         before_click()
-        return BuddyResult("REQUESTED")
+        return BuddyResult(self.current.buddy)
 
 
 def _message(number: int) -> str:
@@ -1233,6 +1234,17 @@ def test_blogger_who_cannot_take_a_request_is_recorded_without_a_click_or_a_warn
     assert comment_db.met_before(world.connection, "a_blog")
 
 
+def test_spam_blocked_request_is_recorded_as_clicked_without_a_warning(world: World) -> None:
+    world.driver.posts[("a_blog", "1")] = FakePost(buddy="SPAM_BLOCKED")
+    world.theme(("a_blog", "1"))
+
+    report = world.run()
+
+    outcome = report.outcomes[0]
+    assert (outcome.result, outcome.buddy, outcome.warning) == ("COMMENTED", "SPAM_BLOCKED", None)
+    assert _buddy_rows(world) == [("a_blog", "SPAM_BLOCKED", True)]
+
+
 def test_unknown_request_window_is_recorded_with_a_warning(world: World) -> None:
     world.driver.posts[("a_blog", "1")] = FakePost(buddy="UNKNOWN")
     world.theme(("a_blog", "1"), ("b_blog", "2"))
@@ -1275,13 +1287,14 @@ def test_two_request_troubles_in_a_row_stop_the_run(world: World, troubles: tupl
     assert keys[2] not in world.driver.opened
 
 
-def test_a_request_that_reaches_a_known_end_starts_the_trouble_count_over(world: World) -> None:
+@pytest.mark.parametrize("known_end", ["NOT_ACCEPTING", "SPAM_BLOCKED"])
+def test_a_request_that_reaches_a_known_end_starts_the_trouble_count_over(world: World, known_end: BuddyState) -> None:
     unknown = FakePost(buddy="UNKNOWN")
-    _theme_posts(world, unknown, FakePost(buddy="NOT_ACCEPTING"), unknown, FakePost())
+    _theme_posts(world, unknown, FakePost(buddy=known_end), unknown, FakePost())
 
     report = world.run()
 
-    assert [outcome.buddy for outcome in report.outcomes] == ["UNKNOWN", "NOT_ACCEPTING", "UNKNOWN", "REQUESTED"]
+    assert [outcome.buddy for outcome in report.outcomes] == ["UNKNOWN", known_end, "UNKNOWN", "REQUESTED"]
     assert report.stopped is None
 
 
@@ -1297,10 +1310,12 @@ def test_request_guard_stop_ends_the_run_and_still_reports_the_registered_commen
     assert ("b_blog", "2") not in world.driver.opened
 
 
+@pytest.mark.parametrize("first_end", STATES_AFTER_THE_LAST_NEXT)
 def test_daily_request_cap_ends_the_neighbor_finding_before_the_next_post(
-    write_config: WriteConfig, tmp_path: Path
+    write_config: WriteConfig, tmp_path: Path, first_end: BuddyState
 ) -> None:
     with _world(write_config, tmp_path, buddy_daily_limit="1") as world:
+        world.driver.posts[("a_blog", "1")] = FakePost(buddy=first_end)
         world.theme(("a_blog", "1"), ("b_blog", "2"))
 
         report = world.run()

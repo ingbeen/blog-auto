@@ -319,8 +319,11 @@ def _attempt[T: BaseModel](
     if run.returncode is None:
         return replace(ran, failure=FailureKind.OTHER, detail=f"시간 초과({agent.timeout_seconds}초)로 끊었습니다")
     if run.returncode != 0 or parsed.is_error or parsed.envelope is None:
+        rate_status = None if parsed.rate_limit is None else parsed.rate_limit.status
         return replace(
-            ran, failure=classify_agent_failure([run.stdout, run.stderr]), detail=_describe_failure(run, parsed)
+            ran,
+            failure=classify_agent_failure([run.stdout, run.stderr], rate_status=rate_status),
+            detail=_describe_failure(run, parsed),
         )
     if parsed.payload is None:
         return replace(ran, failure=FailureKind.OTHER, detail="응답에서 JSON 객체를 찾지 못했습니다")

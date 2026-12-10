@@ -296,6 +296,57 @@ def _runner(five_by_token: Mapping[str, float], seen: list[tuple[str, bool]]) ->
     return run
 
 
+def _refusing_runner(refused: set[tuple[str, bool]], seen: list[tuple[str, bool]]) -> Callable[..., RunOutput]:
+    allowing = _runner({"tok-a": 0.1, "tok-b": 0.1}, [])
+
+    def run(args: Sequence[str], *, env: Mapping[str, str], stdin: str, cwd: Path, timeout_seconds: int) -> RunOutput:
+        call = (env["CLAUDE_CODE_OAUTH_TOKEN"], stdin == PROBE_PROMPT)
+        seen.append(call)
+        if call not in refused:
+            return allowing(args, env=env, stdin=stdin, cwd=cwd, timeout_seconds=timeout_seconds)
+        windows = {"five_hour": {"utilization": 1}, "seven_day": {"utilization": 0.1}}
+        info = {"status": "rejected", "overageStatus": "rejected", "unifiedWindows": windows}
+        messages = [
+            {"type": "rate_limit_event", "rate_limit_info": info},
+            {"type": "result", "is_error": True, "result": "처음 보는 한도 문구", "total_cost_usd": 0},
+        ]
+        return RunOutput(returncode=1, stdout="\n".join(json.dumps(m) for m in messages) + "\n", stderr="")
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("refused", "expected"),
+    [
+        ({("tok-a", True)}, [("tok-a", True), ("tok-b", True), ("tok-b", False)]),
+        ({("tok-a", False)}, [("tok-a", True), ("tok-a", False), ("tok-b", True), ("tok-b", False)]),
+    ],
+    ids=["refused_at_the_usage_check", "refused_at_the_call"],
+)
+def test_refusal_in_unknown_words_moves_the_call_to_the_next_account(
+    write_config: WriteConfig, tmp_path: Path, refused: set[tuple[str, bool]], expected: list[tuple[str, bool]]
+) -> None:
+    agent = _agent(write_config, tmp_path, '["a", "b"]')
+    seen: list[tuple[str, bool]] = []
+    connection = connect(tmp_path / "blog.db")
+    run_log = RunLog(tmp_path / "runs", "20261125-0030-test", known_secrets=(), now=lambda: NOW)
+    caller = step_caller(
+        agent,
+        connection=connection,
+        run_id=None,
+        run_log=run_log,
+        environ={"PATH": "/bin:/usr/bin"},
+        known_secrets=(),
+        now=lambda: NOW,
+        runner=_refusing_runner(refused, seen),
+    )
+
+    caller.call("SELECT", agent.steps.select, "프롬프트", ProbeAck, raw_dir=run_log.run_dir / "raw" / "agent")
+
+    connection.close()
+    assert seen == expected
+
+
 def test_pooled_calls_use_each_accounts_own_token_and_record_the_account(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:

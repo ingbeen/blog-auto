@@ -78,7 +78,7 @@ def probe_isolation(
     problems = [
         *_check_auth_status(status, agent),
         *_check_init(init, agent, step),
-        *_check_result(parsed.envelope, run),
+        *_check_result(parsed.envelope, run, None if parsed.rate_limit is None else parsed.rate_limit.status),
     ]
     return ProbeReport(
         problems=tuple(mask_secrets(problem, secrets) for problem in problems),
@@ -127,12 +127,12 @@ def _check_init(init: Mapping[str, Any] | None, agent: AgentConfig, step: StepCo
     return problems
 
 
-def _check_result(result: Mapping[str, Any] | None, run: RunOutput) -> list[str]:
+def _check_result(result: Mapping[str, Any] | None, run: RunOutput, rate_status: str | None) -> list[str]:
     if result is None:
         return [f"응답 결과를 받지 못했습니다 (종료 코드 {run.returncode}): {run.stderr.strip()}"]
     if run.returncode == 0 and result.get("is_error") is not True:
         return []
-    kind = classify_agent_failure([run.stdout, run.stderr])
+    kind = classify_agent_failure([run.stdout, run.stderr], rate_status=rate_status)
     if kind is FailureKind.AUTH:
         return ["토큰이 거부됐습니다 → scripts/save-claude-token.sh 로 다시 저장하세요 (docs/SETUP.md §3)"]
     reason = result.get("result") or result.get("subtype")

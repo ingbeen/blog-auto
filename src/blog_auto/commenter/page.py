@@ -132,6 +132,7 @@ BUDDY_ADD_TITLE = "네이버 :: 이웃추가"
 BUDDY_DONE_TITLE = "네이버 :: 이웃추가 완료"
 BUDDY_DONE_TEXT = "서로이웃을 신청하였습니다"
 BUDDY_PENDING_DIALOG = "alert: 서로이웃 신청 진행중입니다."
+BUDDY_SPAM_DIALOG = "alert: 블로그 주인이 설정한 스팸 차단에 의해 서로이웃 신청을 할 수 없습니다."
 BUDDY_SETTINGS_FORM = 'form[name="buddyOrDelFrm"]'
 BUDDY_WINDOW_FORMS = f"{BUDDY_ADD_FORM}, {BUDDY_SETTINGS_FORM}"
 BUDDY_MESSAGE_ID = "message"
@@ -575,8 +576,8 @@ class ChromeCommentDriver:
         before_click()
         self._guarded(lambda: safe_submit_buddy(popup, message))
         done = _wait_in_window(popup, dialogs, lambda: _request_done(popup))
-        if dialogs:
-            return BuddyResult("UNKNOWN", f"마지막 「다음」 뒤 확인창 {dialogs} — 신청됐는지 모릅니다")
+        if (ended := dialogs_after_last_next(dialogs)) is not None:
+            return ended
         if not done:
             raise RuntimeError(
                 f"마지막 「다음」 뒤 {BUDDY_STEP_TIMEOUT_SECONDS}초 안에 완료 문구가 보이지 않았습니다"
@@ -710,6 +711,14 @@ def _before_last_next(popup: Page, dialogs: list[str], message: str) -> BuddyRes
     typed = one_line(field.input_value())
     if typed != message:
         raise RuntimeError(f"메시지 칸 글자가 메시지와 달라 마지막 「다음」을 누르지 않았습니다 ({typed!r})")
+    return None
+
+
+def dialogs_after_last_next(dialogs: list[str]) -> BuddyResult | None:
+    if dialogs == [BUDDY_SPAM_DIALOG]:
+        return BuddyResult("SPAM_BLOCKED", "블로그 주인이 스팸 차단을 설정해 서로이웃 신청을 할 수 없는 블로거입니다")
+    if dialogs:
+        return BuddyResult("UNKNOWN", f"마지막 「다음」 뒤 확인창 {dialogs} — 신청됐는지 모릅니다")
     return None
 
 

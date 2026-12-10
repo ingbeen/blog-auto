@@ -650,13 +650,14 @@ def test_neighbor_finding_line_counts_each_request_result_and_says_when_the_requ
         _comment("COMMENTED", clicked=True, posted=True, buddy="NOT_ACCEPTING"),
         _comment("COMMENTED", clicked=True, posted=True, buddy="REQUESTED"),
         _comment("COMMENTED", clicked=True, posted=True, buddy="PENDING"),
+        _comment("COMMENTED", clicked=True, posted=True, buddy="SPAM_BLOCKED"),
     ]
     report = CommentReport(outcomes=outcomes, theme=ThemeVisits(pages=1, buddy_cap=2))
 
     lines = _saved_run(tmp_path, RunComments(report=report))
 
     assert _section(lines)[1] == (
-        "   이웃 찾기: 목록 1쪽 · 등록 4 · 서로이웃 신청 2 · 서로이웃 받지 않음 1 · 이미 신청 중 1"
+        "   이웃 찾기: 목록 1쪽 · 등록 5 · 서로이웃 신청 2 · 서로이웃 받지 않음 1 · 이미 신청 중 1 · 스팸 차단 1"
         " · 오늘 신청 상한 2건에 닿아 멈춤"
     )
 
