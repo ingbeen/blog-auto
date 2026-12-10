@@ -90,8 +90,8 @@ official_source = true
 disclaimer = false
 
 [run]
-daily_posts = 0                                 # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
-schedule_time = "00:30"                         # launchd 실행 시각 (KST). 바꾼 뒤 `blog schedule install`
+daily_posts = 1                                 # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
+schedule_time = "11:20"                         # launchd 실행 시각 (KST). 바꾼 뒤 `blog schedule install`
 backup_weekday = 7                              # 1=월 … 7=일. 이 요일 첫 실행 때 DB 백업
 
 # ---------------------------------------------------------------- 에이전트
