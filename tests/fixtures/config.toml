@@ -243,6 +243,8 @@ exclude_terms = [                             # 제외 키워드 — 걸리면 E
     "치료", "질병", "종목 추천", "코인 전망",
     "주가", "시세", "선물", "코인", "종목",
 ]
+gov24 = false                                   # 정부24 조회수 상위 서비스의 이름을 정책 후보로 더한다 (true | false)
+gov24_views_min = 30000                         # 위 서비스의 정부24 조회수 하한 (누적 조회 수)
 
 [collector.seeds]
 policy = ["지원금", "청년 지원", "신청 방법", "바우처", "환급", "연말정산", "근로장려금", "출산 지원"]
@@ -268,7 +270,7 @@ searchad_per_day = 300                          # 폭주 방지용
 searchad_interval_seconds = 1.0
 searchad_retry_wait_seconds = 60                # 429 를 받으면 이만큼 쉬고 1번만 다시 요청
 ecos_per_day = 100                              # 폭주 방지용
-datago_per_day = 100                            # 공공데이터포털 (시즌 달력의 특일 · 관광정보) — 폭주 방지용
+datago_per_day = 100                            # 공공데이터포털 (시즌 달력의 특일 · 관광정보, 수집의 정부24) — 폭주 방지용
 screen_per_day = 20                             # 스크래핑의 화면 · robots.txt 받기 — 폭주 방지용
 
 [[collector.ecos_series]]                       # 차트용 지표. 코드는 ECOS StatisticItemList 로 확인

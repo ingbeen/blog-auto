@@ -324,6 +324,14 @@ def collect() -> None:
             )
         )
         console.print(Text(f"검색량 증가율을 잰 후보 {summary.trend_measured}개 · 지표 {summary.indicators}"))
+        if summary.gov24 is not None:
+            gov24 = summary.gov24
+            console.print(
+                Text(
+                    f"정부24 서비스 {gov24.services}개 · 정규화한 이름 {gov24.names}개(이미 후보인 것 빼고 "
+                    f"검색광고 확인 {gov24.asked}개) · 검색수가 있는 새 후보 {gov24.added}개"
+                )
+            )
         for warning in summary.warnings:
             console.print(Text(f"[경고] {warning}"))
     console.print(Text(f"API 호출: {outcome.calls} · AI 호출: {outcome.agent_calls} · 실행 폴더: {outcome.run_dir}"))

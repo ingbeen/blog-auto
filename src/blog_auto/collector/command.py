@@ -16,6 +16,7 @@ from blog_auto.collector.apihub import ApiHubAuth
 from blog_auto.collector.calllog import DbCallLog
 from blog_auto.collector.datalab import DatalabClient
 from blog_auto.collector.ecos import EcosClient
+from blog_auto.collector.gov24 import Gov24Client
 from blog_auto.collector.http import Api, ApiCaller, CallLimit, CollectorError
 from blog_auto.collector.naver_search import NaverSearchClient
 from blog_auto.collector.phrases import PhraseExtractor
@@ -233,6 +234,11 @@ def collect_in_run(
             ecos=None if settings.ecos_api_key is None else EcosClient(caller, settings.ecos_api_key),
             phrases=phrase_source(),
             agent=agent,
+            gov24=(
+                None
+                if settings.data_go_kr_service_key is None
+                else Gov24Client(caller, settings.data_go_kr_service_key)
+            ),
         )
         collector = Collector(
             config, sources, connection, run_log, today=today, now=now, run_id=run_id, holiday_queries=holidays

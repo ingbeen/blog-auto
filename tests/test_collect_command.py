@@ -66,15 +66,20 @@ def _respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=recorded)
     if host == "ecos.bok.or.kr":
         return httpx.Response(200, text=(FIXTURES / "ecos-statisticsearch.json").read_text(encoding="utf-8"))
+    if host == "api.odcloud.kr":
+        return httpx.Response(200, text=(FIXTURES / "gov24-servicelist.json").read_text(encoding="utf-8"))
     raise AssertionError(f"예상하지 못한 요청: {request.url}")
 
 
-def _settings(write_config: WriteConfig, tmp_path: Path, env: dict[str, str]) -> Settings:
+def _settings(
+    write_config: WriteConfig, tmp_path: Path, env: dict[str, str], replacements: dict[str, str] | None = None
+) -> Settings:
     config_file = write_config(
         {
             'data_dir = "data"': f'data_dir = "{tmp_path / "data"}"',
             'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
             'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
+            **(replacements or {}),
         }
     )
     env_file = tmp_path / ".env"
@@ -109,6 +114,36 @@ def test_every_call_is_recorded_with_raw_file_and_no_secret(write_config: WriteC
     assert call_rows == len(raw_files) == sum(outcome.calls.values()) > 0
     assert set(outcome.calls) == {"SEARCHAD", "SEARCH", "DATALAB", "ECOS"}
     assert not [secret for secret in ENV.values() for text in texts if secret in text]
+
+
+def test_collect_with_gov24_on_asks_the_service_list_first_and_keeps_its_key_out_of_the_records(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    env = {**ENV, "DATA_GO_KR_SERVICE_KEY": "data-go-kr-key-0001"}
+    settings = _settings(write_config, tmp_path, env, {"gov24 = false": "gov24 = true"})
+    hosts: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return _respond(request)
+
+    outcome = run_collect(
+        settings,
+        trigger_type="MANUAL",
+        transport=httpx.MockTransport(respond),
+        now=lambda: NOW,
+        sleep=lambda _: None,
+        phrase_source=NoPhrases,
+        agent_factory=lambda *_: None,
+    )
+
+    raw_files = sorted((outcome.run_dir / "raw" / "api").glob("*.json.gz"))
+    texts = [gzip.decompress(path.read_bytes()).decode("utf-8") for path in raw_files]
+    texts.append((outcome.run_dir / "run.jsonl").read_text(encoding="utf-8"))
+    assert (outcome.exit_code, hosts[0], outcome.calls["DATA_GO_KR"]) == (0, "api.odcloud.kr", 1)
+    assert outcome.summary is not None and outcome.summary.gov24 is not None
+    assert (outcome.summary.gov24.services, outcome.summary.warnings) == (3, [])
+    assert not [secret for secret in env.values() for text in texts if secret in text]
 
 
 def test_missing_naver_keys_stop_before_any_call(write_config: WriteConfig, tmp_path: Path) -> None:

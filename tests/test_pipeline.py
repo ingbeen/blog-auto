@@ -20,9 +20,10 @@ from blog_auto.collector.ai import (
     ReviewItem,
     TopicChange,
 )
+from blog_auto.collector.gov24 import Gov24Service
 from blog_auto.collector.http import Api, CollectorError
 from blog_auto.collector.naver_search import NewsItem
-from blog_auto.collector.pipeline import Collector, CollectSummary, Sources
+from blog_auto.collector.pipeline import Collector, CollectSummary, Gov24Summary, Sources
 from blog_auto.collector.searchad import KeywordStat
 from blog_auto.config import CollectorConfig, EcosCycle, Topic, load_settings
 from blog_auto.db.connection import connect
@@ -99,6 +100,23 @@ class FakeEcos:
 
 
 @dataclass
+class FakeGov24:
+    services: list[Gov24Service] = field(default_factory=list)
+    error: CollectorError | None = None
+    calls: list[int] = field(default_factory=list)
+
+    def popular_services(self, views_min: int) -> list[Gov24Service]:
+        self.calls.append(views_min)
+        if self.error is not None:
+            raise self.error
+        return self.services
+
+
+def _service(name: str, views: int) -> Gov24Service:
+    return Gov24Service(service_id=f"id-{name}", name=name, views=views)
+
+
+@dataclass
 class EventList:
     events: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
 
@@ -141,6 +159,7 @@ def _run(
     ecos: FakeEcos | None = None,
     agent: "FakeAgent | None" = None,
     holiday_queries: dict[Topic, list[str]] | None = None,
+    gov24: FakeGov24 | None = None,
 ) -> CollectSummary:
     sources = Sources(
         searchad=searchad,
@@ -149,6 +168,7 @@ def _run(
         ecos=ecos,
         phrases=phrases or FakePhrases(),
         agent=agent,
+        gov24=gov24,
     )
     return Collector(
         config, sources, connection, EventList(), today=TODAY, now=lambda: NOW, holiday_queries=holiday_queries
@@ -739,3 +759,171 @@ def test_run_that_wrote_nothing_keeps_earlier_rows(config: CollectorConfig, conn
 
     assert connection.execute("SELECT COUNT(*) FROM keyword_snapshots").fetchone()[0] == 1
     assert summary.pruned == 0
+
+
+def _gov24_world() -> tuple[FakeSearchAd, FakeSearch, FakePhrases, FakeGov24]:
+    searchad = FakeSearchAd(
+        {
+            "시드": [_stat("A", 1000)],
+            "뉴스구": [_stat("뉴스구", 100)],
+            "국민내일배움카드": [_stat("국민내일배움카드", 500), _stat("내일배움카드", 9000)],
+        }
+    )
+    gov24 = FakeGov24([_service("국민내일배움카드", 5228896), _service("뉴스 구", 10)])
+    return searchad, FakeSearch(titles={"뉴스 질의": ["제목"]}), FakePhrases(["뉴스 구"]), gov24
+
+
+def test_gov24_off_leaves_calls_candidates_and_warnings_as_without_a_gov24_source(
+    config: CollectorConfig, tmp_path: Path
+) -> None:
+    results: list[tuple[list[list[str]], dict[str, tuple[str, str]], list[str], Gov24Summary | None]] = []
+    gov24_calls: list[int] = []
+    for name, with_source in (("without", False), ("off", True)):
+        searchad, search, phrases, gov24 = _gov24_world()
+        opened = connect(tmp_path / f"{name}.db")
+        summary = _run(
+            config, opened, searchad=searchad, search=search, phrases=phrases, gov24=gov24 if with_source else None
+        )
+        stored = {key: (row["ORIGIN"], row["STATUS"]) for key, row in _stored(opened).items()}
+        opened.close()
+        results.append((searchad.calls, stored, summary.warnings, summary.gov24))
+        gov24_calls.extend(gov24.calls)
+
+    assert results[0] == results[1]
+    assert (results[1][3], gov24_calls) == (None, [])
+
+
+def test_gov24_name_joins_as_a_policy_candidate_with_only_its_own_row(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad, search, phrases, gov24 = _gov24_world()
+
+    summary = _run(
+        config.model_copy(update={"gov24": True}),
+        connection,
+        searchad=searchad,
+        search=search,
+        phrases=phrases,
+        gov24=gov24,
+    )
+
+    stored = _stored(connection)
+    assert (stored["국민내일배움카드"]["ORIGIN"], stored["국민내일배움카드"]["TOPIC"]) == ("GOV24", "POLICY")
+    assert "내일배움카드" not in stored
+    assert summary.gov24 == Gov24Summary(services=2, names=2, asked=1, added=1)
+
+
+def test_gov24_name_already_found_by_seeds_or_news_keeps_their_topic_and_origin_and_is_not_asked(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad, search, phrases, gov24 = _gov24_world()
+    searchad.table["부동산시드"] = [_stat("버팀목전세자금대출", 700)]
+    gov24.services.append(_service("버팀목전세자금대출", 644223))
+    two_topics = config.model_copy(
+        update={
+            "gov24": True,
+            "topics": ("policy", "realestate"),
+            "seeds": {"policy": ("시드",), "realestate": ("부동산시드",)},
+        }
+    )
+
+    _run(two_topics, connection, searchad=searchad, search=search, phrases=phrases, gov24=gov24)
+
+    stored = _stored(connection)
+    assert (stored["버팀목전세자금대출"]["TOPIC"], stored["버팀목전세자금대출"]["ORIGIN"]) == ("REALESTATE", "SEED")
+    assert stored["뉴스구"]["ORIGIN"] == "NEWS"
+    assert searchad.calls[-1] == ["국민내일배움카드"]
+
+
+def test_gov24_candidate_takes_its_line_place_by_volume_like_a_seed_not_ahead_like_news(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad = FakeSearchAd(
+        {"시드": [_stat("큰시드", 1000)], "뉴스구": [_stat("뉴스구", 100)], "정부서비스": [_stat("정부서비스", 500)]}
+    )
+
+    _run(
+        config.model_copy(update={"gov24": True, "review_top_n": 2}),
+        connection,
+        searchad=searchad,
+        search=FakeSearch(titles={"뉴스 질의": ["제목"]}),
+        phrases=FakePhrases(["뉴스 구"]),
+        gov24=FakeGov24([_service("정부서비스", 50000)]),
+    )
+
+    assert set(_stored(connection)) == {"뉴스구", "큰시드"}
+
+
+def test_gov24_on_without_a_key_warns_and_collects_the_rest(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    summary = _run(
+        config.model_copy(update={"gov24": True}), connection, searchad=FakeSearchAd({"시드": [_stat("A", 1000)]})
+    )
+
+    assert any("DATA_GO_KR_SERVICE_KEY" in warning for warning in summary.warnings)
+    assert "A" in _stored(connection)
+
+
+def test_gov24_auth_failure_stops_collect_before_any_search_or_ai_call(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad, search, phrases, _ = _gov24_world()
+    gov24 = FakeGov24(error=CollectorError(Api.DATA_GO_KR, FailureKind.AUTH, "HTTP 401"))
+
+    with pytest.raises(CollectorError) as excinfo:
+        _run(
+            config.model_copy(update={"gov24": True}),
+            connection,
+            searchad=searchad,
+            search=search,
+            phrases=phrases,
+            gov24=gov24,
+            agent=FakeAgent(),
+        )
+
+    assert excinfo.value.kind is FailureKind.AUTH
+    assert (searchad.calls, search.news_calls) == ([], [])
+
+
+def test_gov24_failure_other_than_auth_is_a_warning_and_the_rest_is_collected(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad, search, phrases, _ = _gov24_world()
+    error = CollectorError(Api.DATA_GO_KR, FailureKind.OTHER, "정부24 가 조회수 조건을 지키지 않았습니다")
+
+    summary = _run(
+        config.model_copy(update={"gov24": True}),
+        connection,
+        searchad=searchad,
+        search=search,
+        phrases=phrases,
+        gov24=FakeGov24(error=error),
+    )
+
+    assert str(error) in summary.warnings
+    assert set(_stored(connection)) == {"A", "뉴스구"}
+
+
+def test_gov24_new_candidate_count_leaves_out_rows_without_searches(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad = FakeSearchAd(
+        {"국민내일배움카드": [_stat("국민내일배움카드", 500)], "긴서비스이름": [_stat("긴서비스이름", 0)]}
+    )
+    gov24 = FakeGov24([_service("국민내일배움카드", 5228896), _service("긴 서비스 이름", 40000)])
+
+    summary = _run(config.model_copy(update={"gov24": True}), connection, searchad=searchad, gov24=gov24)
+
+    assert summary.gov24 == Gov24Summary(services=2, names=2, asked=2, added=1)
+
+
+def test_gov24_checked_count_leaves_out_names_searchad_did_not_answer(
+    config: CollectorConfig, connection: sqlite3.Connection
+) -> None:
+    searchad = FakeSearchAd({}, error=CollectorError(Api.SEARCHAD, FailureKind.LIMIT, "오늘 호출 상한에 닿았습니다"))
+    gov24 = FakeGov24([_service("국민내일배움카드", 5228896)])
+
+    summary = _run(config.model_copy(update={"gov24": True}), connection, searchad=searchad, gov24=gov24)
+
+    assert summary.gov24 == Gov24Summary(services=1, names=1, asked=0, added=0)

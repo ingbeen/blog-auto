@@ -39,7 +39,7 @@ paths:
 | `photo_calls` | 생성 사진 요청 한 번(`.claude/rules/photo.md` 「생성 사진」) — Cloudflare 계정은 가입 이메일, 뉴런은 응답 헤더 `cf-ai-neurons`, 결과는 OK · LIMIT · CAPACITY · AUTH · FAILED · MANUAL(기록 전 사용을 사람이 넣은 행), 날짜는 UTC. 계정마다 하루 뉴런을 이 표로 센다 |
 
 `keyword_snapshots` 칸의 뜻:
-- `ORIGIN`: SEED(시드 키워드의 연관 키워드) / NEWS(뉴스 키워드)
+- `ORIGIN`: SEED(시드 키워드의 연관 키워드) / NEWS(뉴스 키워드) / GOV24(정부24 서비스의 정규화한 이름 — `.claude/rules/gov24.md`)
 - `MONTHLY_PC` · `MONTHLY_MOBILE`: 월간 검색수. NULL = 검색광고가 `'< 10'` 으로 줌 — 0 으로 보아 후보가 되지 못한다. 지어낸 숫자를 칸에 넣지 않는다
 - `COMP_IDX`: 경쟁 정도 원문(높음 · 중간 · 낮음)
 - `TREND_MULTIPLE`: 검색량 증가율의 배수 값. 사람에게는 `+24%` 로 보인다. NULL = 재지 않음

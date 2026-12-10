@@ -267,8 +267,19 @@ class CollectorConfig(_Section):
     seeds: dict[Topic, tuple[str, ...]]
     news_queries: dict[Topic, tuple[str, ...]]
     holiday_news_queries: dict[Topic, dict[NonEmptyStr, tuple[NonEmptyStr, ...]]]
+    gov24: bool
+    gov24_views_min: PositiveInt
     limits: CollectorLimitsConfig
     ecos_series: tuple[EcosSeriesConfig, ...]
+
+    @model_validator(mode="after")
+    def _check_gov24_topic(self) -> Self:
+        if self.gov24 and "policy" not in self.topics:
+            raise ValueError(
+                "gov24 = true 인데 수집 주제(topics)에 policy 가 없습니다 — 정부24 서비스는 policy 후보로 들어갑니다"
+                " → [collector] topics 에 policy 를 넣거나 gov24 = false 로 두세요"
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_holiday_topics(self) -> Self:

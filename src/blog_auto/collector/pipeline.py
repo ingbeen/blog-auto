@@ -19,6 +19,7 @@ from blog_auto.collector.ai import (
 )
 from blog_auto.collector.datalab import MAX_GROUPS_PER_REQUEST
 from blog_auto.collector.ecos import period_range
+from blog_auto.collector.gov24 import Gov24Service, normalized_names
 from blog_auto.collector.http import Api, CollectorError
 from blog_auto.collector.naver_search import NewsItem
 from blog_auto.collector.scoring import exclusion_term, is_rising, search_increase, trend_multiple
@@ -33,6 +34,8 @@ from blog_auto.text import compact
 
 ORIGIN_SEED = "SEED"
 ORIGIN_NEWS = "NEWS"
+ORIGIN_GOV24 = "GOV24"
+GOV24_TOPIC: Topic = "policy"
 DATALAB_EXTRA_DAYS = 3
 REVIEW_AI = "AI"
 REVIEW_MECHANICAL = "MECHANICAL"
@@ -60,6 +63,10 @@ class PhraseSource(Protocol):
     def top_phrases(self, titles: Iterable[str], queries: Sequence[str], top_n: int) -> list[str]: ...
 
 
+class Gov24Source(Protocol):
+    def popular_services(self, views_min: int) -> list[Gov24Service]: ...
+
+
 class KeywordAgent(Protocol):
     def pick_news_keywords(
         self, inputs: Sequence[NewsTopicInput], *, per_topic: int, today: date
@@ -78,6 +85,7 @@ class Sources:
     ecos: IndicatorSource | None
     phrases: PhraseSource
     agent: KeywordAgent | None
+    gov24: Gov24Source | None = None
 
 
 @dataclass
@@ -136,10 +144,19 @@ class ReviewSummary:
 
 
 @dataclass
+class Gov24Summary:
+    services: int = 0
+    names: int = 0
+    asked: int = 0
+    added: int = 0
+
+
+@dataclass
 class CollectSummary:
     topics: dict[str, TopicSummary]
     news_mode: str = REVIEW_MECHANICAL
     review: ReviewSummary = field(default_factory=ReviewSummary)
+    gov24: Gov24Summary | None = None
     trend_measured: int = 0
     pruned: int = 0
     indicators: dict[str, int] = field(default_factory=dict)
@@ -188,6 +205,7 @@ class Collector:
         return self._summary
 
     def _gather(self) -> dict[str, Candidate]:
+        services = self._popular_services()
         candidates: dict[str, Candidate] = {}
         news_inputs: list[NewsTopicInput] = []
         for topic in self._config.topics:
@@ -220,7 +238,44 @@ class Collector:
                         summary.news_hits += 1
                         _add(candidates, stat, topic, ORIGIN_NEWS)
             self._log.event("collect", "news_keywords", topic=topic, keywords=keywords, hits=summary.news_hits)
+        self._add_gov24(candidates, services)
         return candidates
+
+    def _popular_services(self) -> list[Gov24Service]:
+        if not self._config.gov24:
+            return []
+        self._summary.gov24 = summary = Gov24Summary()
+        source = self._sources.gov24
+        if source is None:
+            self._warn("DATA_GO_KR_SERVICE_KEY 가 비어 정부24 서비스 후보를 건너뜁니다 (docs/SETUP.md §11)")
+            return []
+        services = self._guard(Api.DATA_GO_KR, partial(source.popular_services, self._config.gov24_views_min)) or []
+        summary.services = len(services)
+        return services
+
+    def _add_gov24(self, candidates: dict[str, Candidate], services: Sequence[Gov24Service]) -> None:
+        summary = self._summary.gov24
+        if summary is None or not services:
+            return
+        ranked = sorted(services, key=lambda service: -service.views)
+        names = _dedupe(name for service in ranked for name in normalized_names(service.name))
+        hints = [name for name in names if name.upper() not in candidates]
+        summary.names = len(names)
+        added: list[str] = []
+        for batch in _chunks(hints, MAX_HINTS_PER_REQUEST):
+            stats = self._guard(Api.SEARCHAD, partial(self._sources.searchad.keyword_stats, batch))
+            if stats is None:
+                continue
+            summary.asked += len(batch)
+            by_keyword = {stat.keyword.upper(): stat for stat in stats}
+            for hint in batch:
+                stat = by_keyword.get(hint.upper())
+                if stat is not None and stat.keyword.upper() not in candidates:
+                    _add(candidates, stat, GOV24_TOPIC, ORIGIN_GOV24)
+                    if stat.volume > 0:
+                        added.append(stat.keyword)
+        summary.added = len(added)
+        self._log.event("collect", "gov24", services=summary.services, names=summary.names, added=added)
 
     def _pick_news_keywords(self, inputs: Sequence[NewsTopicInput]) -> dict[Topic, list[str]]:
         per_topic = self._config.news_phrase_top_n

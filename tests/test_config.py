@@ -438,3 +438,16 @@ def test_secret_values_lists_env_values(write_config: WriteConfig, tmp_path: Pat
     settings = load_settings(write_config({}), env_file)
 
     assert set(settings.secret_values()) == {"ecos-value-1234", "987654321", "data-go-kr-5678"}
+
+
+def test_gov24_on_needs_policy_among_the_collect_topics(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config(
+        {
+            "gov24 = false": "gov24 = true",
+            'topics = ["policy", "economy", "finance", "realestate"]': 'topics = ["economy", "finance", "realestate"]',
+            "[collector.holiday_news_queries.policy]": "[collector.holiday_news_queries.economy]",
+        }
+    )
+
+    with pytest.raises(ConfigError, match=r"gov24 = true .*policy"):
+        load_settings(config_file, tmp_path / ".env")
