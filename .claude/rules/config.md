@@ -26,7 +26,7 @@ paths:
   - 설정 칸에는 기본값이 없다 — `config.toml` 의 키는 모두 필수이고 모르는 키는 거부한다. `.env` 의 모르는 키(`ANTHROPIC_API_KEY`, Claude 토큰 등)도 거부한다. 실제 설정과 테스트 설정이 모델을 통과하는지는 테스트가 고정한다
   - 상대 경로는 저장소 루트 기준, `~` 는 홈으로 펼친다
   - 비밀값은 `SecretStr` 로 받는다 (로그·`repr` 에 값이 찍히지 않게). 빈 값은 없음(`None`)으로 보고, 그 값을 쓰는 단계가 있는지 확인한다. 오류 메시지에는 입력값을 싣지 않는다
-- `daily_posts = 0` 이면 자동 실행(`blog run --trigger schedule`)이 시작을 거부한다 (하루 편수는 `.claude/rules/run.md` 「`blog run` · `blog post`」)
+- `daily_posts = 0` 이면 글 예약(`blog post --trigger schedule`)이 시작을 거부한다 — 댓글 예약은 멈추지 않는다 (하루 편수는 `.claude/rules/run.md` 「`blog run` · `blog post`」, 예약은 같은 파일 「예약 (launchd)」)
 - **키 이름** — 표는 그 값을 읽는 모듈 이름을 따르고, `[run]` 에는 실행 단위의 값만 둔다. `blog post` 흐름(수집 · 선정 · 작성 · 임시저장)과 댓글이 같은 뜻의 값을 따로 가지면 `post_` · `comment_` 를 붙이고(`post_start_five_hour_max` · `comment_start_five_hour_max`), 둘이 같이 쓰는 값은 붙이지 않는다(`start_seven_day_max`). 명령 옵션도 같다(`--post-count` · `--comment-count`). `[blog] blog_id` 는 흐름이 아니라 «내 블로그»라는 대상을, `[formats]` 는 검사 · 선정이 같이 읽는 «형식»이라는 대상을, `[agent] accounts` 는 수집 · 글 · 댓글이 같이 쓰는 값을 가리켜 그대로다. 키를 바꾸면 `config.toml` · 테스트 설정을 같은 변경에 넣는다 — 모르는 키는 시작을 거부하고 예약 실행은 작업 트리의 설정으로 돈다(`.claude/rules/run.md` 「예약 (launchd)」). 왜: 「"start_five_hour_max"은 글작성이라는 것을 넣어줘야될거 같아. 즉, 이번 댓글 추가로 인해 프로젝트 전반의 네이밍을 수정하는 것」(사용자) — 댓글이 생기면서 글 쪽에만 쓰이던 이름이 실행 전체처럼 읽혔다
 
 ## 형식

@@ -1,7 +1,8 @@
 import random
 import sqlite3
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -9,13 +10,15 @@ from typing import Any
 
 from blog_auto.agent.billing_guard import ensure_no_api_key
 from blog_auto.agent.failures import FailureKind
+from blog_auto.browser import chrome
 from blog_auto.clock import iso, now_kst
-from blog_auto.commenter.flow import CommentReport, DriverFactory, run_comments
+from blog_auto.commenter.flow import CommentDriver, CommentReport, DriverFactory, run_comments
 from blog_auto.commenter.page import chrome_comment_driver
 from blog_auto.config import Settings
 from blog_auto.db.connection import connect
 from blog_auto.db.runs import AgentCallUsage, Trigger, finish_run, run_agent_calls, start_run
 from blog_auto.masking import mask_secrets
+from blog_auto.publisher.save import ChromeQuitter
 from blog_auto.runlog import RunLog, new_run_key
 from blog_auto.writer.command import CallerFactory, claude_caller
 
@@ -27,7 +30,9 @@ class CommentCommandOutcome:
     exit_code: int
     report: CommentReport
     run_dir: Path
+    started_at: datetime
     usage: tuple[AgentCallUsage, ...] = ()
+    closed_chrome: bool = False
 
 
 def run_comment(
@@ -38,6 +43,7 @@ def run_comment(
     environ: Mapping[str, str],
     driver_factory: DriverFactory | None = None,
     caller_factory: CallerFactory | None = None,
+    chrome_quitter: ChromeQuitter | None = None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
     sleep: Callable[[float], None] = time.sleep,
@@ -54,6 +60,10 @@ def run_comment(
         run_log.event("comment", "start", comment_count=run_limit)
         report = CommentReport()
         error: str | None = None
+        closed: list[int] = []
+        opener = driver_factory or chrome_comment_driver
+        if chrome_quitter is not None:
+            opener = _quitting_running_chrome(opener, chrome_quitter, run_log, closed)
         try:
             report = comment_in_run(
                 settings,
@@ -61,7 +71,7 @@ def run_comment(
                 run_id,
                 run_log,
                 run_limit=run_limit,
-                driver_factory=driver_factory,
+                driver_factory=opener,
                 caller_factory=caller_factory,
                 now=now,
                 rng=rng,
@@ -78,9 +88,31 @@ def run_comment(
                 connection, run_id, finished_at=iso(now()), exit_code=exit_code, summary=comment_summary(report, error)
             )
             run_log.event("comment", "finish", exit_code=exit_code)
-        return CommentCommandOutcome(exit_code=exit_code, report=report, run_dir=run_log.run_dir, usage=usage)
+        return CommentCommandOutcome(
+            exit_code=exit_code,
+            report=report,
+            run_dir=run_log.run_dir,
+            started_at=started,
+            usage=usage,
+            closed_chrome=bool(closed),
+        )
     finally:
         connection.close()
+
+
+def _quitting_running_chrome(
+    opener: DriverFactory, quitter: ChromeQuitter, run_log: RunLog, closed: list[int]
+) -> DriverFactory:
+    @contextmanager
+    def open_after_quitting(settings: Settings) -> Iterator[CommentDriver]:
+        if chrome.profile_in_use(settings.browser.profile_dir):
+            pid = quitter(settings.browser)
+            closed.append(pid)
+            run_log.event("comment", "closed_running_chrome", pid=pid)
+        with opener(settings) as driver:
+            yield driver
+
+    return open_after_quitting
 
 
 def comment_in_run(

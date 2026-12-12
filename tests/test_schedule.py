@@ -10,6 +10,7 @@ import pytest
 from blog_auto import schedule
 from blog_auto.config import Settings, load_settings
 from blog_auto.schedule import (
+    COMMENT_JOB,
     LABEL,
     PLIST_FILE_NAME,
     SCRAPE_JOB,
@@ -76,7 +77,7 @@ def paths(tmp_path: Path) -> SchedulePaths:
     )
 
 
-def test_plist_runs_blog_under_caffeinate_daily_at_the_set_time(paths: SchedulePaths) -> None:
+def test_plist_runs_blog_post_under_caffeinate_daily_at_the_set_time(paths: SchedulePaths) -> None:
     content = plistlib.loads(build_plist(time(0, 30), paths))
 
     assert content["Label"] == LABEL
@@ -84,7 +85,7 @@ def test_plist_runs_blog_under_caffeinate_daily_at_the_set_time(paths: ScheduleP
         "/usr/bin/caffeinate",
         "-i",
         str(paths.blog_bin),
-        "run",
+        "post",
         "--trigger",
         "schedule",
     ]
@@ -215,6 +216,66 @@ def test_status_without_plist_tells_to_install(settings: Settings, paths: Schedu
 
     assert "blog schedule install" in result.problems[0]
     assert result.disabled is None
+
+
+@pytest.mark.parametrize(
+    ("arguments", "shown"),
+    [
+        (["/usr/bin/caffeinate", "-i", "/repo/.venv/bin/blog", "run", "--trigger", "schedule"], "blog run --trigger"),
+        (None, "읽지 못함"),
+    ],
+    ids=["old_command", "no_command"],
+)
+def test_status_tells_to_reinstall_when_the_plist_command_differs_from_the_code(
+    settings: Settings, paths: SchedulePaths, arguments: list[str] | None, shown: str
+) -> None:
+    content = plistlib.loads(build_plist(time(0, 30), paths))
+    if arguments is None:
+        del content["ProgramArguments"]
+    else:
+        content["ProgramArguments"] = arguments
+    paths.plist.parent.mkdir(parents=True)
+    paths.plist.write_bytes(plistlib.dumps(content))
+    launchd = FakeLaunchd(loaded=True, disabled_line=f'\t\t"{LABEL}" => enabled\n')
+
+    result = status(paths.plist, settings, runner=launchd, domain=DOMAIN)
+
+    assert len(result.problems) == 1
+    assert shown in result.problems[0]
+    assert "blog post --trigger schedule" in result.problems[0]
+    assert "blog schedule install 로 다시 등록" in result.problems[0]
+
+
+def test_comment_plist_runs_blog_comment_under_its_own_label_and_logs(paths: SchedulePaths) -> None:
+    content = plistlib.loads(build_plist(time(2, 30), paths, COMMENT_JOB))
+
+    assert content["Label"] == "local.blog-auto.comment"
+    assert content["ProgramArguments"] == [
+        "/usr/bin/caffeinate",
+        "-i",
+        str(paths.blog_bin),
+        "comment",
+        "--trigger",
+        "schedule",
+    ]
+    assert content["StartCalendarInterval"] == {"Hour": 2, "Minute": 30}
+    assert content["StandardOutPath"] == str(paths.log_dir / "comment.out.log")
+    assert content["StandardErrorPath"] == str(paths.log_dir / "comment.err.log")
+
+
+def test_comment_status_checks_the_comment_time_and_points_to_its_own_install(
+    settings: Settings, paths: SchedulePaths
+) -> None:
+    paths.plist.parent.mkdir(parents=True)
+    paths.plist.write_bytes(build_plist(time(0, 30), paths, COMMENT_JOB))
+    launchd = FakeLaunchd(loaded=True, disabled_line='\t\t"local.blog-auto.comment" => enabled\n')
+
+    result = status(paths.plist, settings, runner=launchd, domain=DOMAIN, job=COMMENT_JOB)
+
+    assert len(result.problems) == 1
+    assert "00:30" in result.problems[0] and "02:00" in result.problems[0]
+    assert "blog schedule install --comment" in result.problems[0]
+    assert launchd.commands[0] == ["/bin/launchctl", "print", f"{DOMAIN}/local.blog-auto.comment"]
 
 
 def test_scrape_plist_runs_blog_scrape_under_its_own_label_and_logs(paths: SchedulePaths) -> None:

@@ -1,5 +1,6 @@
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -7,11 +8,19 @@ import pytest
 
 from blog_auto.agent.accounts import AccountError
 from blog_auto.agent.calls import StepCaller
+from blog_auto.browser.chrome import PROFILE_LOCK_NAME, ChromeError
 from blog_auto.clock import KST
 from blog_auto.commenter import command
 from blog_auto.commenter.command import comment_exit_code, run_comment
-from blog_auto.commenter.flow import BuddyState, CommentOutcome, CommentReport, ReplyVisits, ThemeVisits
-from blog_auto.config import Settings, load_settings
+from blog_auto.commenter.flow import (
+    BuddyState,
+    CommentDriver,
+    CommentOutcome,
+    CommentReport,
+    ReplyVisits,
+    ThemeVisits,
+)
+from blog_auto.config import BrowserConfig, Settings, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.runlog import RunLog
 from blog_auto.writer.command import CallerFactory
@@ -20,12 +29,82 @@ WriteConfig = Callable[[dict[str, str]], Path]
 NOW = datetime(2026, 11, 26, 0, 50, tzinfo=KST)
 
 
-def _settings(write_config: WriteConfig, tmp_path: Path) -> Settings:
+def _settings(write_config: WriteConfig, tmp_path: Path, **lines: str) -> Settings:
     replacements = {
         'db_file = "data/blog.db"': f'db_file = "{tmp_path / "data" / "blog.db"}"',
         'runs_dir = "runs"': f'runs_dir = "{tmp_path / "runs"}"',
+        **lines,
     }
     return load_settings(write_config(replacements), tmp_path / ".env")
+
+
+class RunningChrome:
+    def __init__(self, settings: Settings, events: list[str]) -> None:
+        settings.browser.profile_dir.mkdir(parents=True)
+        self.lock = settings.browser.profile_dir / PROFILE_LOCK_NAME
+        self.lock.symlink_to("host.local-4321")
+        self.events = events
+
+    def quit(self, _browser: BrowserConfig) -> int:
+        self.events.append("quit")
+        self.lock.unlink()
+        return 4321
+
+
+@pytest.fixture
+def idle_ai(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(command, "claude_caller", lambda *_args, **_kwargs: lambda *_: None)
+
+
+@pytest.mark.usefixtures("idle_ai")
+def test_a_scheduled_comment_quits_the_running_dedicated_chrome_right_before_opening_its_own(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    settings = _settings(write_config, tmp_path)
+    events: list[str] = []
+    chrome = RunningChrome(settings, events)
+
+    @contextmanager
+    def opener(_settings: Settings) -> Iterator[CommentDriver]:
+        events.append("open")
+        raise ChromeError("시험 — 크롬을 띄우지 않는다")
+        yield
+
+    outcome = run_comment(
+        settings,
+        run_limit=None,
+        trigger_type="SCHEDULE",
+        environ={},
+        driver_factory=opener,
+        chrome_quitter=chrome.quit,
+        now=lambda: NOW,
+    )
+
+    assert events == ["quit", "open"]
+    assert outcome.closed_chrome is True
+    assert outcome.report.stopped is not None and "브라우저 문제" in outcome.report.stopped
+
+
+@pytest.mark.usefixtures("idle_ai")
+def test_a_comment_run_that_never_opens_chrome_leaves_the_running_chrome_alone(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    settings = _settings(write_config, tmp_path, **{"\ndaily_limit = 10": "\ndaily_limit = 0"})
+    events: list[str] = []
+    chrome = RunningChrome(settings, events)
+
+    outcome = run_comment(
+        settings,
+        run_limit=None,
+        trigger_type="SCHEDULE",
+        environ={},
+        chrome_quitter=chrome.quit,
+        now=lambda: NOW,
+    )
+
+    assert events == []
+    assert outcome.closed_chrome is False
+    assert chrome.lock.is_symlink()
 
 
 def test_comment_ai_chooses_its_account_with_the_comment_five_hour_bar(

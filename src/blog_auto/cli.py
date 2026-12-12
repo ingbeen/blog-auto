@@ -34,6 +34,7 @@ from blog_auto.notify.message import (
     Alert,
     collect_failures,
     comment_failures,
+    comment_run_message,
     crash_failure,
     failure_alert,
     fetched_summary,
@@ -51,6 +52,7 @@ from blog_auto.publisher.command import run_save
 from blog_auto.publisher.save import SaveReport
 from blog_auto.run import RunOutcome, RunRequest, run_pipeline
 from blog_auto.schedule import (
+    COMMENT_JOB,
     RUN_JOB,
     SCRAPE_JOB,
     Job,
@@ -85,7 +87,11 @@ notify_app = typer.Typer(no_args_is_help=True, help="텔레그램 알림")
 app.add_typer(notify_app, name="notify")
 schedule_app = typer.Typer(
     no_args_is_help=True,
-    help="launchd 예약 실행 (매일 설정의 run.schedule_time — --scrape 면 뉴스 홈 스크래핑을 scrape.schedule_time)",
+    help=(
+        "launchd 예약 실행 — 매일 설정의 run.post_schedule_time 에 글(blog post)."
+        " --comment 면 댓글(blog comment)을 run.comment_schedule_time,"
+        " --scrape 면 뉴스 홈 스크래핑을 scrape.schedule_time"
+    ),
 )
 app.add_typer(schedule_app, name="schedule")
 account_app = typer.Typer(no_args_is_help=True, help="Claude 계정 — 계정마다 토큰을 저장해 두고 바꿔 쓴다")
@@ -665,6 +671,7 @@ COMMENT_COUNT_HELP = (
 @app.command()
 def comment(
     comment_count: Annotated[int | None, typer.Option(min=1, help=COMMENT_COUNT_HELP)] = None,
+    trigger: Annotated[str, typer.Option(hidden=True)] = "manual",
 ) -> None:
     """답방(최근 내 글에 댓글을 단 사람의 최신 글) 다음 이웃 찾기(주제별 보기의 글)에 댓글을 달고 공감을 누른다.
     이웃 찾기 블로거에게는 이어서 서로이웃을 신청한다.
@@ -672,19 +679,51 @@ def comment(
     답방 기간 · 이웃 찾기 쪽 수 · 하루 상한 · 간격은 설정의 comment 아래 값(reply_visit_days · theme_pages_max 등).
     """
     console = Console()
-    with _exit_on(console, ConfigError, DatabaseError, LockError, BillingGuardError, AccountError):
+    trigger_type = _trigger_type(console, trigger)
+    scheduled = trigger_type == "SCHEDULE"
+    with _exit_on(console, ConfigError, DatabaseError, BillingGuardError, AccountError, NotifyError):
         settings = load_settings()
-        with run_lock(lock_path(settings.paths.home_dir)), _alert_on_crash(console, settings, "blog comment"):
-            outcome = run_comment(
-                settings,
-                run_limit=comment_count,
-                trigger_type="MANUAL",
-                environ=os.environ,
-            )
+        if scheduled:
+            telegram_sender(settings)
+        wait_seconds = settings.run.schedule_wait_minutes * 60 if scheduled else 0
+        try:
+            with (
+                run_lock(lock_path(settings.paths.home_dir), wait_seconds=wait_seconds),
+                _alert_on_crash(console, settings, "blog comment", trigger=trigger_type),
+            ):
+                outcome = run_comment(
+                    settings,
+                    run_limit=comment_count,
+                    trigger_type=trigger_type,
+                    environ=os.environ,
+                    chrome_quitter=chrome.quit_running if scheduled else None,
+                )
+        except LockError as exc:
+            console.print(Text(str(exc)))
+            if scheduled:
+                _refusal_alert(console, settings, "blog comment", str(exc))
+            raise typer.Exit(code=1) from exc
     _print_comments(console, outcome.report)
     console.print(Text(f"실행 폴더: {outcome.run_dir}"))
-    failures = comment_failures(outcome.report, exit_code=outcome.exit_code)
-    _alert(console, settings, "blog comment", failures, usage=outcome.usage, run_dir=outcome.run_dir)
+    if scheduled:
+        error = deliver_alert(
+            settings,
+            telegram_sender,
+            lambda: comment_run_message(
+                trigger=trigger_type,
+                started_at=outcome.started_at,
+                report=outcome.report,
+                usage=outcome.usage,
+                run_dir=outcome.run_dir,
+                closed_chrome=outcome.closed_chrome,
+            ),
+            now_kst,
+        )
+        if error is not None:
+            console.print(Text(f"[알림] {error}"))
+    else:
+        failures = comment_failures(outcome.report, exit_code=outcome.exit_code)
+        _alert(console, settings, "blog comment", failures, usage=outcome.usage, run_dir=outcome.run_dir)
     raise typer.Exit(code=outcome.exit_code)
 
 
@@ -732,31 +771,30 @@ def run(
     post_count: Annotated[int | None, typer.Option(min=1, help=POST_COUNT_HELP)] = None,
     comment_count: Annotated[int | None, typer.Option(min=1, help=COMMENT_COUNT_HELP)] = None,
     no_save: Annotated[bool, typer.Option("--no-save", help=f"{NO_SAVE_HELP} — 댓글도 달지 않는다")] = False,
-    trigger: Annotated[str, typer.Option(hidden=True)] = "manual",
 ) -> None:
     """글(blog post) 뒤에 이웃 글 댓글(blog comment)까지 한 번에 — 글이 편수만큼 임시저장됐을 때만 댓글을 단다.
 
     텔레그램 요약은 끝에 한 번. 발행하지 않는다. 글만은 blog post, 댓글만은 blog comment.
     """
-    console = Console()
-    if trigger.lower() not in TRIGGERS:
-        console.print(Text(f"--trigger 는 {' · '.join(TRIGGERS)} 중 하나여야 합니다 (받은 값: {trigger})"))
-        raise typer.Exit(code=2)
-    trigger_type = "SCHEDULE" if trigger.lower() == "schedule" else "MANUAL"
     request = RunRequest(
-        post_count=post_count, comment_count=comment_count, save=not no_save, trigger=trigger_type, comments=True
+        post_count=post_count, comment_count=comment_count, save=not no_save, trigger="MANUAL", comments=True
     )
-    _run_pipeline(console, request)
+    _run_pipeline(Console(), request)
 
 
 @app.command("post")
 def post_only(
     post_count: Annotated[int | None, typer.Option(min=1, help=POST_COUNT_HELP)] = None,
     no_save: Annotated[bool, typer.Option("--no-save", help=NO_SAVE_HELP)] = False,
+    trigger: Annotated[str, typer.Option(hidden=True)] = "manual",
 ) -> None:
     """수집 → 선정 → 글마다 작성 · 검사 · 조립 → 다 쓴 뒤 임시저장 → 텔레그램 요약까지 한 번에 (발행하지 않는다)."""
-    request = RunRequest(post_count=post_count, comment_count=None, save=not no_save, trigger="MANUAL", comments=False)
-    _run_pipeline(Console(), request)
+    console = Console()
+    trigger_type = _trigger_type(console, trigger)
+    request = RunRequest(
+        post_count=post_count, comment_count=None, save=not no_save, trigger=trigger_type, comments=False
+    )
+    _run_pipeline(console, request)
 
 
 def _run_pipeline(console: Console, request: RunRequest) -> None:
@@ -812,18 +850,26 @@ def notify_test() -> None:
     console.print("보냈습니다 — 텔레그램에서 받았는지 확인하세요")
 
 
-SCRAPE_JOB_HELP = "blog run 대신 뉴스 홈 스크래핑(blog scrape, 설정 scrape.schedule_time) 예약"
+SCRAPE_JOB_HELP = "글 예약 대신 뉴스 홈 스크래핑(blog scrape, 설정 scrape.schedule_time) 예약"
+COMMENT_JOB_HELP = "글 예약 대신 댓글 예약(blog comment, 설정 run.comment_schedule_time)"
+ScrapeJobOption = Annotated[bool, typer.Option("--scrape", help=SCRAPE_JOB_HELP)]
+CommentJobOption = Annotated[bool, typer.Option("--comment", help=COMMENT_JOB_HELP)]
 
 
-def _job(scrape_job: bool) -> Job:
-    return SCRAPE_JOB if scrape_job else RUN_JOB
+def _job(console: Console, scrape_job: bool, comment_job: bool) -> Job:
+    if scrape_job and comment_job:
+        console.print("--scrape 와 --comment 는 함께 쓸 수 없습니다 → 예약을 하나씩 다루세요")
+        raise typer.Exit(code=2)
+    if scrape_job:
+        return SCRAPE_JOB
+    return COMMENT_JOB if comment_job else RUN_JOB
 
 
 @schedule_app.command("install")
-def schedule_install(scrape_job: Annotated[bool, typer.Option("--scrape", help=SCRAPE_JOB_HELP)] = False) -> None:
+def schedule_install(scrape_job: ScrapeJobOption = False, comment_job: CommentJobOption = False) -> None:
     """plist 내용을 보여 주고 y 를 받아야 쓰고 등록한다 — 등록돼 있으면 내리고 다시. 등록만으로는 실행하지 않는다."""
     console = Console()
-    job = _job(scrape_job)
+    job = _job(console, scrape_job, comment_job)
     with _exit_on(console, ConfigError, ScheduleError):
         settings = load_settings()
         paths = schedule_paths(settings, agents_dir=launch_agents_dir(), environ=os.environ, job=job)
@@ -845,12 +891,13 @@ def schedule_install(scrape_job: Annotated[bool, typer.Option("--scrape", help=S
 
 
 @schedule_app.command("status")
-def schedule_status_command(
-    scrape_job: Annotated[bool, typer.Option("--scrape", help=SCRAPE_JOB_HELP)] = False,
-) -> None:
-    """지금 로드됐는지(print) · 재부팅 뒤 켜지는지(print-disabled) · plist 시각이 설정과 같은지. 문제면 종료 코드 1."""
+def schedule_status_command(scrape_job: ScrapeJobOption = False, comment_job: CommentJobOption = False) -> None:
+    """지금 로드됐는지(print) · 재부팅 뒤 켜지는지(print-disabled) · plist 의 시각 · 명령이 설정 · 코드와 같은지.
+
+    문제면 종료 코드 1.
+    """
     console = Console()
-    job = _job(scrape_job)
+    job = _job(console, scrape_job, comment_job)
     with _exit_on(console, ConfigError):
         settings = load_settings()
     plist = launch_agents_dir() / job.plist_name
@@ -860,10 +907,10 @@ def schedule_status_command(
 
 
 @schedule_app.command("remove")
-def schedule_remove(scrape_job: Annotated[bool, typer.Option("--scrape", help=SCRAPE_JOB_HELP)] = False) -> None:
+def schedule_remove(scrape_job: ScrapeJobOption = False, comment_job: CommentJobOption = False) -> None:
     """예약 실행을 해제한다 — bootout(지금) · disable(재부팅 뒤) · plist 삭제 셋 다."""
     console = Console()
-    job = _job(scrape_job)
+    job = _job(console, scrape_job, comment_job)
     with _exit_on(console, ScheduleError):
         remove_schedule(launch_agents_dir() / job.plist_name, runner=run_command, domain=gui_domain(), job=job)
     console.print("해제했습니다 — bootout · disable · plist 삭제")

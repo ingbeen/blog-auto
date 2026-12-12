@@ -29,7 +29,7 @@ from blog_auto.commenter.theme import ThemePost
 from blog_auto.config import BrowserConfig, Settings, StepConfig, TitleCardPalette, load_settings
 from blog_auto.db.connection import connect
 from blog_auto.db.keywords import Snapshot, save_keyword, upsert_snapshot
-from blog_auto.lock import lock_path, run_lock
+from blog_auto.lock import WAIT_POLL_SECONDS, lock_path, run_lock
 from blog_auto.models import (
     CardKind,
     Fact,
@@ -59,7 +59,7 @@ NAVER_ENV = {
     "NAVER_AD_API_KEY": "ad-access-license-0001",
     "NAVER_AD_SECRET_KEY": "ad-secret-key-0001",
 }
-SCHEDULE = RunRequest(post_count=None, comment_count=None, save=True, trigger="SCHEDULE", comments=True)
+SCHEDULE = RunRequest(post_count=None, comment_count=None, save=True, trigger="SCHEDULE", comments=False)
 MANUAL_ONE = RunRequest(post_count=1, comment_count=None, save=True, trigger="MANUAL", comments=False)
 RUN_ONE = RunRequest(post_count=1, comment_count=None, save=True, trigger="MANUAL", comments=True)
 COMMENT = ThemeCommentDraft(
@@ -383,6 +383,7 @@ def _run(
     comment_driver: FakeCommentDriver | None = None,
     comment_factory: Callable[[Settings], contextlib.AbstractContextManager[CommentDriver]] | None = None,
     season_refresher: Callable[..., SeasonReport] | None = None,
+    sleep: Callable[[float], None] | None = None,
 ) -> RunOutcome:
     used_driver = driver or FakeDriver()
 
@@ -399,7 +400,7 @@ def _run(
         now=lambda: NOW,
         sender_factory=lambda _: sender,
         collect_transport=httpx.MockTransport(naver),
-        sleep=lambda _: None,
+        sleep=sleep or (lambda _: None),
         phrase_source=NoPhrases,
         keyword_agent_factory=lambda *_: None,
         caller_factory=lambda *_: caller or _one_post(),
@@ -426,16 +427,16 @@ def _runs(settings: Settings) -> list[sqlite3.Row]:
         return connection.execute("SELECT * FROM runs ORDER BY ID").fetchall()
 
 
-def test_scheduled_run_collects_writes_saves_and_notifies_once(write_config: WriteConfig, tmp_path: Path) -> None:
+def test_scheduled_post_collects_writes_saves_and_notifies_once(write_config: WriteConfig, tmp_path: Path) -> None:
     settings = _settings(write_config, tmp_path, env=NAVER_ENV, **{"daily_posts = 2": "daily_posts = 1"})
     sender, driver = FakeSender(), FakeDriver()
 
-    outcome = _run(settings, SCHEDULE, sender=sender, driver=driver, comment_driver=FakeCommentDriver(events=[]))
+    outcome = _run(settings, SCHEDULE, sender=sender, driver=driver)
 
     rows = _runs(settings)
     assert outcome.exit_code == 0
     assert [(r["COMMAND"], r["TRIGGER_TYPE"], r["FINISHED_AT"] is not None, r["EXIT_CODE"]) for r in rows] == [
-        ("RUN", "SCHEDULE", True, 0)
+        ("POST", "SCHEDULE", True, 0)
     ]
     assert outcome.run_dir is not None and outcome.write is not None
     assert list((outcome.run_dir / "raw" / "api").glob("*.json.gz"))
@@ -569,14 +570,14 @@ def test_schedule_with_zero_daily_posts_is_refused_and_notified(
 
     outcome = _run(
         settings,
-        RunRequest(post_count=count, comment_count=None, save=True, trigger="SCHEDULE", comments=True),
+        RunRequest(post_count=count, comment_count=None, save=True, trigger="SCHEDULE", comments=False),
         sender=sender,
     )
 
     assert outcome.exit_code == 1
-    assert outcome.refused is not None and "예약 실행을 하지 않습니다" in outcome.refused
+    assert outcome.refused is not None and "글 예약을 하지 않습니다" in outcome.refused
     assert _runs(settings) == []
-    assert "예약 실행을 시작하지 않았습니다" in sender.sent[0][0]
+    assert "예약 blog post 실행을 시작하지 않았습니다" in sender.sent[0][0]
 
 
 def test_manual_run_without_count_and_zero_drafts_is_refused_quietly(write_config: WriteConfig, tmp_path: Path) -> None:
@@ -638,6 +639,38 @@ def test_running_lock_refuses_a_second_run(settings: Settings) -> None:
     assert _runs(settings) == []
     assert len(sender.sent) == 1
     assert sender.sent[0][0].splitlines()[0] == "\N{LARGE RED CIRCLE} 확인 필요 — 실행 시작 안 함"
+
+
+def test_a_scheduled_post_waits_for_a_running_command_and_then_runs(write_config: WriteConfig, tmp_path: Path) -> None:
+    settings = _settings(
+        write_config, tmp_path, env=NAVER_ENV, **{"schedule_wait_minutes = 0": "schedule_wait_minutes = 1"}
+    )
+    holder = contextlib.ExitStack()
+    holder.enter_context(run_lock(lock_path(settings.paths.home_dir)))
+    slept: list[float] = []
+
+    def release_holder(seconds: float) -> None:
+        slept.append(seconds)
+        holder.close()
+
+    outcome = _run(settings, SCHEDULE, sender=FakeSender(), sleep=release_holder)
+
+    assert outcome.refused is None
+    assert slept[0] == WAIT_POLL_SECONDS
+    assert [row["COMMAND"] for row in _runs(settings)] == ["POST"]
+
+
+def test_a_manual_run_does_not_wait_for_the_lock(write_config: WriteConfig, tmp_path: Path) -> None:
+    settings = _settings(
+        write_config, tmp_path, env=NAVER_ENV, **{"schedule_wait_minutes = 0": "schedule_wait_minutes = 1"}
+    )
+    slept: list[float] = []
+
+    with run_lock(lock_path(settings.paths.home_dir)):
+        outcome = _run(settings, MANUAL_ONE, sender=FakeSender(), sleep=slept.append)
+
+    assert outcome.refused is not None and "진행 중" in outcome.refused
+    assert slept == []
 
 
 @pytest.mark.parametrize(

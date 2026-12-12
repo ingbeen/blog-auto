@@ -46,6 +46,6 @@ paths:
 
 ## 예약
 
-- `blog schedule install --scrape` — 라벨 `local.blog-auto.scrape`, 시각 `[scrape] schedule_time`, 로그 `scrape.out.log` · `scrape.err.log`. 그 밖은 `blog run` 예약과 같다
-- 두 예약은 같은 실행 잠금을 쓴다 — 시각이 겹치거나 맥이 잠들었다 깨어 함께 뜨면 늦게 잠금을 잡으려는 쪽이 시작 거부로 끝난다. `[run] daily_posts` 를 켜 글 예약이 돌기 시작할 때 두 시각을 다시 본다(지금은 글 예약이 잠금 전에 «쉼»으로 끝나 겹치지 않는다)
+- `blog schedule install --scrape` — 라벨 `local.blog-auto.scrape`, 시각 `[scrape] schedule_time`, 로그 `scrape.out.log` · `scrape.err.log`. 그 밖은 글 예약(`.claude/rules/run.md` 「예약 (launchd)」)과 같다
+- 글 · 댓글 예약과 같은 실행 잠금을 쓴다 — 스크래핑은 기다리지 않아, 글 · 댓글 실행 중에 뜨면 시작 거부로 끝난다(알림). 글 · 댓글 예약은 스크래핑이 끝나기를 기다린다. 글 · 댓글 예약 시각을 바꿀 때 스크래핑 시각과 겹치지 않는지 본다 — 스크래핑 · 함께 도는 수집이 걸리는 시간은 `runs` 의 `SCRAPE` · `COLLECT` 행의 시작 · 끝 시각
 - 측정을 접을 때는 예약을 먼저 걷고(`blog schedule remove --scrape`) 코드와 설정 키를 같은 변경에서 걷는다 — 코드를 먼저 걷으면 남은 plist 가 밤마다 사용 오류로 끝나고(알림 없음), 설정 키만 남으면 모르는 키라 모든 명령이 시작을 거부한다

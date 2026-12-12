@@ -26,9 +26,9 @@ uv run blog write --pick 1                         # 후보에서 알아서 1편
 
 | 하고 싶은 것 | 고칠 곳 | 반영 |
 | --- | --- | --- |
-| 하루 편수 | `[run] daily_posts` | 다음 예약 실행부터. 0 이면 예약 실행이 시작하지 않고 그 까닭을 알린다 |
+| 하루 편수 | `[run] daily_posts` | 다음 예약 실행부터. 0 이면 글 예약이 시작하지 않고 그 까닭을 알린다(댓글 예약은 그대로 돈다) |
 | 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `visits_extra_*`(한 실행에서 여는 글 수 = 오늘 남은 등록 수(`--comment-count` 가 더 작으면 그 수) + 여유) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
-| 예약 시각 | `[run] schedule_time` | `uv run blog schedule install` 로 다시 등록한다(plist 를 보이고 y 를 받는다). 안 하면 `blog schedule status` 가 「설정과 다릅니다」 |
+| 예약 시각 | 글 `[run] post_schedule_time` · 댓글 `[run] comment_schedule_time` | 글은 `uv run blog schedule install`, 댓글은 `uv run blog schedule install --comment` 로 다시 등록한다(plist 를 보이고 y 를 받는다). 안 하면 `blog schedule status`(댓글은 `--comment`)가 「설정과 다릅니다」 |
 | 계정 우선순위 | `local.toml` 의 `[agent] accounts` 순서 | 다음 실행부터 — 앞 계정부터 여유 기준 안인지 본다 |
 | 계정 쉬게 하기 · 다시 쓰기 | `local.toml` 의 `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |
 | 계정 추가 · 토큰 만료 | `docs/SETUP.md` 「Claude 장기 토큰 · 계정」 대로 토큰을 저장한 뒤 `local.toml` 의 `[agent] accounts` 에 넣기 | 다음 실행부터 |
@@ -56,7 +56,8 @@ uv run blog chrome login       # 「blog chrome login 으로 다시 로그인하
 ### 확인
 
 ```bash
-uv run blog schedule status    # 예약 시각 · 등록 상태 · 마지막 종료 코드
+uv run blog schedule status    # 글 예약의 시각 · 등록 상태 · 마지막 종료 코드
+uv run blog schedule status --comment   # 댓글 예약의 시각 · 등록 상태 · 마지막 종료 코드
 uv run blog account list       # 우선순위 · 쉬는 계정 · 지금 계정 — 우선순위의 계정이 blog run · post 시작을 막으면 [문제] 와 종료 코드 1
 uv run blog usage --all        # 계정마다 5시간 · 7일 사용률 · 다시 차는 시각 (계정마다 짧은 호출 1번)
 ```
@@ -101,8 +102,10 @@ uv run blog account use <계정 이름>  # 지금 계정(doctor · usage)을 바
 ### 예약 실행
 
 ```bash
-uv run blog schedule install   # plist 를 보이고 y 를 받아야 등록 — 시각은 설정 [run] schedule_time
-uv run blog schedule remove    # 해제 — bootout · disable · plist 삭제
+uv run blog schedule install   # 글 예약(blog post) — plist 를 보이고 y 를 받아야 등록, 시각은 설정 [run] post_schedule_time
+uv run blog schedule remove    # 글 예약 해제 — bootout · disable · plist 삭제
+uv run blog schedule install --comment  # 댓글 예약(blog comment) — 시각은 설정 [run] comment_schedule_time
+uv run blog schedule remove --comment   # 댓글 예약 해제
 uv run blog schedule install --scrape   # 뉴스 홈 스크래핑 측정 예약 — 시각은 설정 [scrape] schedule_time
 uv run blog schedule status --scrape    # 그 예약의 등록 상태 · 마지막 종료 코드
 uv run blog schedule remove --scrape    # 측정을 접을 때 — 코드 · 설정 키를 걷기 전에

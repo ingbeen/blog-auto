@@ -140,7 +140,7 @@ def test_test_config_loads_with_typed_values(write_config: WriteConfig, tmp_path
 
     settings = load_settings(config_file, tmp_path / ".env")
 
-    assert settings.run.schedule_time == time(0, 30)
+    assert settings.run.post_schedule_time == time(0, 30)
     assert settings.notify.weekend_quiet == (time(0, 0), time(10, 0))
     assert settings.agent.steps.research.tools == ("WebSearch", "WebFetch")
     assert settings.collector.rising_growth_min == pytest.approx(0.10)

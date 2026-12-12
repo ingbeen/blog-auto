@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import time as clock_time
 from pathlib import Path
+from typing import Any, cast
 from xml.parsers.expat import ExpatError
 
 from blog_auto.agent.invoke import SYSTEM_PATH_DIRS
@@ -38,10 +39,17 @@ class Job:
 
 RUN_JOB = Job(
     label="local.blog-auto.run",
-    arguments=("run", "--trigger", "schedule"),
+    arguments=("post", "--trigger", "schedule"),
     log_stem="run",
     install_command="blog schedule install",
-    schedule_time=lambda settings: settings.run.schedule_time,
+    schedule_time=lambda settings: settings.run.post_schedule_time,
+)
+COMMENT_JOB = Job(
+    label="local.blog-auto.comment",
+    arguments=("comment", "--trigger", "schedule"),
+    log_stem="comment",
+    install_command="blog schedule install --comment",
+    schedule_time=lambda settings: settings.run.comment_schedule_time,
 )
 SCRAPE_JOB = Job(
     label="local.blog-auto.scrape",
@@ -53,6 +61,7 @@ SCRAPE_JOB = Job(
 LABEL = RUN_JOB.label
 PLIST_FILE_NAME = RUN_JOB.plist_name
 CAFFEINATE = "/usr/bin/caffeinate"
+KEEP_AWAKE = (CAFFEINATE, "-i")
 LAUNCHCTL = "/bin/launchctl"
 PLUTIL = "/usr/bin/plutil"
 COMMAND_TIMEOUT_SECONDS = 30
@@ -109,7 +118,7 @@ def schedule_paths(
 def build_plist(schedule_time: clock_time, paths: SchedulePaths, job: Job = RUN_JOB) -> bytes:
     content = {
         "Label": job.label,
-        "ProgramArguments": [CAFFEINATE, "-i", str(paths.blog_bin), *job.arguments],
+        "ProgramArguments": [*KEEP_AWAKE, str(paths.blog_bin), *job.arguments],
         "StartCalendarInterval": {"Hour": schedule_time.hour, "Minute": schedule_time.minute},
         "WorkingDirectory": str(REPO_ROOT),
         "EnvironmentVariables": {
@@ -160,14 +169,21 @@ def status(plist: Path, settings: Settings, *, runner: Runner, domain: str, job:
     disabled_field = re.compile(r'"' + re.escape(job.label) + r'" => (\w+)')
     disabled_match = disabled_field.search(runner([LAUNCHCTL, "print-disabled", domain]).stdout)
     disabled = None if disabled_match is None else disabled_match.group(1)
-    plist_time = _plist_time(plist)
+    content = _read_plist(plist)
+    plist_time = None if content is None else _plist_time(content)
     expected = job.schedule_time(settings)
     problems = []
-    if plist_time is None:
+    if content is None or plist_time is None:
         problems.append(f"plist 가 없거나 읽지 못했습니다: {plist} → {job.install_command}")
     elif plist_time != expected:
         problems.append(
             f"plist 의 시각 {plist_time:%H:%M} 이 설정 {expected:%H:%M} 과 다릅니다"
+            f" → {job.install_command} 로 다시 등록하세요"
+        )
+    if content is not None and (command := _plist_command(content)) != job.arguments:
+        shown = "읽지 못함" if command is None else " ".join(("blog", *command))
+        problems.append(
+            f"plist 의 명령({shown})이 지금 코드({' '.join(('blog', *job.arguments))})와 다릅니다"
             f" → {job.install_command} 로 다시 등록하세요"
         )
     if not loaded:
@@ -177,13 +193,31 @@ def status(plist: Path, settings: Settings, *, runner: Runner, domain: str, job:
     return ScheduleStatus(plist, plist_time, loaded, fields, disabled, problems)
 
 
-def _plist_time(plist: Path) -> clock_time | None:
+def _read_plist(plist: Path) -> dict[str, Any] | None:
     try:
         content = plistlib.loads(plist.read_bytes())
+    except (OSError, plistlib.InvalidFileException, ExpatError, ValueError):
+        return None
+    return cast("dict[str, Any]", content) if isinstance(content, dict) else None
+
+
+def _plist_time(content: dict[str, Any]) -> clock_time | None:
+    try:
         interval = content["StartCalendarInterval"]
         return clock_time(int(interval["Hour"]), int(interval["Minute"]))
-    except (OSError, plistlib.InvalidFileException, ExpatError, KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError):
         return None
+
+
+def _plist_command(content: dict[str, Any]) -> tuple[str, ...] | None:
+    arguments = content.get("ProgramArguments")
+    if not isinstance(arguments, list):
+        return None
+    items = cast("list[object]", arguments)
+    command_start = len(KEEP_AWAKE) + 1
+    if len(items) < command_start or not all(isinstance(item, str) for item in items):
+        return None
+    return tuple(str(item) for item in items[command_start:])
 
 
 def _loaded(runner: Runner, service: str) -> bool:

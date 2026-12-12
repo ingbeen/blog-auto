@@ -1,3 +1,4 @@
+import contextlib
 import json
 import sqlite3
 from collections.abc import Callable
@@ -351,7 +352,9 @@ def test_comment_table_marks_a_clicked_comment_that_ended_badly_and_shows_its_te
     monkeypatch.setattr(
         cli,
         "run_comment",
-        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=1, report=report, run_dir=tmp_path / "runs" / "r"),
+        lambda *_args, **_kwargs: CommentCommandOutcome(
+            exit_code=1, report=report, run_dir=tmp_path / "runs" / "r", started_at=NOW
+        ),
     )
 
     shown = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
@@ -377,7 +380,9 @@ def test_comment_table_adds_no_posting_mark_to_a_failure_before_clicking(
     monkeypatch.setattr(
         cli,
         "run_comment",
-        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=1, report=report, run_dir=tmp_path / "runs" / "r"),
+        lambda *_args, **_kwargs: CommentCommandOutcome(
+            exit_code=1, report=report, run_dir=tmp_path / "runs" / "r", started_at=NOW
+        ),
     )
 
     shown = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
@@ -405,7 +410,9 @@ def test_comment_table_marks_neighbor_finding_posts_and_prints_their_warnings(
     monkeypatch.setattr(
         cli,
         "run_comment",
-        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=0, report=report, run_dir=tmp_path / "runs" / "r"),
+        lambda *_args, **_kwargs: CommentCommandOutcome(
+            exit_code=0, report=report, run_dir=tmp_path / "runs" / "r", started_at=NOW
+        ),
     )
 
     shown = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
@@ -446,7 +453,9 @@ def test_comment_table_shows_the_request_result_and_message_after_a_neighbor_fin
     monkeypatch.setattr(
         cli,
         "run_comment",
-        lambda *_args, **_kwargs: CommentCommandOutcome(exit_code=0, report=report, run_dir=tmp_path / "runs" / "r"),
+        lambda *_args, **_kwargs: CommentCommandOutcome(
+            exit_code=0, report=report, run_dir=tmp_path / "runs" / "r", started_at=NOW
+        ),
     )
 
     shown = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})
@@ -464,7 +473,9 @@ def test_comment_passes_its_comment_count_as_the_run_limit(
 
     def fake_comment(*_args: object, **kwargs: object) -> CommentCommandOutcome:
         received.append(kwargs["run_limit"])
-        return CommentCommandOutcome(exit_code=0, report=CommentReport(), run_dir=tmp_path / "runs" / "r")
+        return CommentCommandOutcome(
+            exit_code=0, report=CommentReport(), run_dir=tmp_path / "runs" / "r", started_at=NOW
+        )
 
     monkeypatch.setattr(cli, "run_comment", fake_comment)
 
@@ -472,6 +483,94 @@ def test_comment_passes_its_comment_count_as_the_run_limit(
 
     assert shown.exit_code == 0
     assert received == [run_limit]
+
+
+@pytest.mark.parametrize(("trigger", "summaries", "quitter"), [("schedule", 1, True), ("manual", 0, False)])
+def test_only_a_scheduled_comment_sends_a_summary_after_a_clean_run_and_quits_the_running_chrome(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, trigger: str, summaries: int, quitter: bool
+) -> None:
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    received: list[dict[str, object]] = []
+
+    def fake_comment(*_args: object, **kwargs: object) -> CommentCommandOutcome:
+        received.append(kwargs)
+        return CommentCommandOutcome(
+            exit_code=0, report=CommentReport(), run_dir=tmp_path / "runs" / "r", started_at=NOW
+        )
+
+    monkeypatch.setattr(cli, "run_comment", fake_comment)
+
+    result = runner.invoke(cli.app, ["comment", "--trigger", trigger])
+
+    assert result.exit_code == 0
+    assert len(sender.sent) == summaries
+    assert all(text.splitlines()[0] == "[blog-auto] 11-18(수) 09:00 예약 blog comment 실행" for text, _ in sender.sent)
+    assert (received[0]["chrome_quitter"] is chrome.quit_running) is quitter
+    assert received[0]["trigger_type"] == trigger.upper()
+
+
+@pytest.mark.parametrize(("trigger", "wait_seconds"), [("schedule", 180), ("manual", 0)])
+def test_only_a_scheduled_comment_waits_for_the_lock_for_the_set_minutes(
+    write_config: WriteConfig,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    trigger: str,
+    wait_seconds: int,
+) -> None:
+    config_file = write_config(
+        {HOME_DIR_LINE: f'home_dir = "{tmp_path}"', "schedule_wait_minutes = 0": "schedule_wait_minutes = 3"}
+    )
+    loaded = load_settings(config_file, tmp_path / ".env")
+    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: RecordingSender())
+    waits: list[float] = []
+
+    def recording_lock(_path: Path, *, wait_seconds: float = 0) -> contextlib.AbstractContextManager[None]:
+        waits.append(wait_seconds)
+        return contextlib.nullcontext()
+
+    monkeypatch.setattr(cli, "run_lock", recording_lock)
+    outcome = CommentCommandOutcome(
+        exit_code=0, report=CommentReport(), run_dir=tmp_path / "runs" / "r", started_at=NOW
+    )
+    monkeypatch.setattr(cli, "run_comment", lambda *_args, **_kwargs: outcome)
+
+    runner.invoke(cli.app, ["comment", "--trigger", trigger])
+
+    assert waits == [wait_seconds]
+
+
+@pytest.mark.parametrize(("trigger", "alerts"), [("schedule", 1), ("manual", 0)])
+def test_a_comment_refused_by_the_lock_alerts_with_its_name_only_when_scheduled(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, trigger: str, alerts: int
+) -> None:
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    monkeypatch.setattr(cli, "run_comment", lambda *_args, **_kwargs: pytest.fail("돌면 안 됨"))
+
+    with run_lock(lock_path(settings.paths.home_dir)):
+        result = runner.invoke(cli.app, ["comment", "--trigger", trigger], env={"COLUMNS": "250"})
+
+    assert result.exit_code == 1
+    assert len(sender.sent) == alerts
+    if alerts:
+        assert "예약 blog comment 실행을 시작하지 않았습니다 — 다른 blog 실행" in sender.sent[0][0]
+
+
+def test_a_scheduled_comment_without_telegram_values_does_not_start(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_: Settings) -> None:
+        raise NotifyError("알림을 켰는데 .env 에 TELEGRAM_BOT_TOKEN 이 없습니다")
+
+    monkeypatch.setattr(cli, "telegram_sender", refuse)
+    monkeypatch.setattr(cli, "run_comment", lambda *_args, **_kwargs: pytest.fail("돌면 안 됨"))
+
+    result = runner.invoke(cli.app, ["comment", "--trigger", "schedule"], env={"COLUMNS": "250"})
+
+    assert result.exit_code == 1
+    assert "TELEGRAM_BOT_TOKEN" in result.output
 
 
 def test_db_backup_does_not_migrate_before_copying(
@@ -539,10 +638,14 @@ def test_style_extract_refuses_bad_options_before_running(
     assert "--urls 만" in result.output
 
 
-def test_run_refuses_unknown_trigger(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("command", ["post", "comment"])
+def test_scheduled_commands_refuse_an_unknown_trigger(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
     monkeypatch.setattr(cli, "run_pipeline", lambda *args, **kwargs: pytest.fail("실행되면 안 됨"))
+    monkeypatch.setattr(cli, "run_comment", lambda *args, **kwargs: pytest.fail("실행되면 안 됨"))
 
-    result = runner.invoke(cli.app, ["run", "--trigger", "nightly"])
+    result = runner.invoke(cli.app, [command, "--trigger", "nightly"])
 
     assert result.exit_code == 2
     assert "manual · schedule" in result.output
@@ -561,10 +664,6 @@ def test_run_refuses_unknown_trigger(settings: Settings, monkeypatch: pytest.Mon
             RunRequest(post_count=1, comment_count=5, save=True, trigger="MANUAL", comments=True),
         ),
         (
-            ["run", "--trigger", "schedule"],
-            RunRequest(post_count=None, comment_count=None, save=True, trigger="SCHEDULE", comments=True),
-        ),
-        (
             ["run", "--no-save"],
             RunRequest(post_count=None, comment_count=None, save=False, trigger="MANUAL", comments=True),
         ),
@@ -573,15 +672,19 @@ def test_run_refuses_unknown_trigger(settings: Settings, monkeypatch: pytest.Mon
             ["post", "--post-count", "1", "--no-save"],
             RunRequest(post_count=1, comment_count=None, save=False, trigger="MANUAL", comments=False),
         ),
+        (
+            ["post", "--trigger", "schedule"],
+            RunRequest(post_count=None, comment_count=None, save=True, trigger="SCHEDULE", comments=False),
+        ),
     ],
     ids=[
         "run_from_settings",
         "run_post_count",
         "run_both_counts",
-        "run_schedule",
         "run_no_save",
         "post_from_settings",
         "post_options",
+        "post_schedule",
     ],
 )
 def test_run_passes_request_and_exit_code(
@@ -602,11 +705,12 @@ def test_run_passes_request_and_exit_code(
     assert "[시작 안 함] 다른 blog 실행이 진행 중입니다" in result.output
 
 
-def test_trigger_option_is_left_out_of_the_run_help() -> None:
-    result = runner.invoke(cli.app, ["run", "--help"])
+@pytest.mark.parametrize(("command", "shown"), [("post", "--post-count"), ("comment", "--comment-count")])
+def test_trigger_option_is_left_out_of_the_help(command: str, shown: str) -> None:
+    result = runner.invoke(cli.app, [command, "--help"])
 
     assert result.exit_code == 0
-    assert "--post-count" in result.output
+    assert shown in result.output
     assert "--trigger" not in result.output
 
 
@@ -690,6 +794,25 @@ def test_schedule_install_with_y_installs_and_shows_status(
     assert len(installed) == 1 and b"local.blog-auto.run" in installed[0]
     assert "등록했습니다" in result.output
     assert "지금 로드됨: 예" in result.output
+
+
+def test_schedule_install_with_comment_shows_the_comment_plist_at_its_own_time(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, schedule_paths_in_tmp: SchedulePaths
+) -> None:
+    monkeypatch.setattr(cli, "install_schedule", lambda *args, **kwargs: pytest.fail("등록되면 안 됨"))
+
+    result = runner.invoke(cli.app, ["schedule", "install", "--comment"], input="n\n")
+
+    assert result.exit_code == 1
+    assert "local.blog-auto.comment" in result.output and "매일 02:00" in result.output
+
+
+@pytest.mark.parametrize("command", ["install", "status", "remove"])
+def test_schedule_commands_refuse_both_job_options_together(settings: Settings, command: str) -> None:
+    result = runner.invoke(cli.app, ["schedule", command, "--scrape", "--comment"])
+
+    assert result.exit_code == 2
+    assert "함께 쓸 수 없습니다" in result.output
 
 
 def _accounts_settings(write_config: WriteConfig, tmp_path: Path, *names: str) -> Settings:
@@ -817,7 +940,7 @@ def _failed_outcome(command: str, run_dir: Path) -> object:
         return CollectOutcome("k", run_dir, 1, None, {}, {}, "인증에 실패해 수집을 멈췄습니다")
     if command == "comment":
         report = CommentReport(outcomes=[CommentOutcome("l", "a_blog", "1", "t", "FAILED", reason="본문을 읽지 못함")])
-        return CommentCommandOutcome(exit_code=1, report=report, run_dir=run_dir)
+        return CommentCommandOutcome(exit_code=1, report=report, run_dir=run_dir, started_at=NOW)
     return WriteOutcome(run_key="k", run_dir=run_dir, exit_code=1, error="선정 단계 실패(other) — 응답 모양")
 
 
@@ -890,7 +1013,7 @@ def test_an_alert_that_cannot_be_sent_is_shown_and_keeps_the_exit_code(
 
     monkeypatch.setattr(cli, "telegram_sender", refuse)
     report = CommentReport(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT)
-    outcome = CommentCommandOutcome(exit_code=0, report=report, run_dir=tmp_path / "runs" / "r")
+    outcome = CommentCommandOutcome(exit_code=0, report=report, run_dir=tmp_path / "runs" / "r", started_at=NOW)
     monkeypatch.setattr(cli, "run_comment", lambda *_args, **_kwargs: outcome)
 
     result = runner.invoke(cli.app, ["comment"], env={"COLUMNS": "250"})

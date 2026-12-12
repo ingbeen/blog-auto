@@ -26,6 +26,9 @@ READABILITY_PREFIX = "[가독성]"
 TRIGGER_NAMES: dict[Trigger, str] = {"MANUAL": "수동", "SCHEDULE": "예약"}
 SAVE_STATES = {"FAILED": "저장 실패", "NOT_STARTED": "저장 안 함", "DECLINED": "누르지 않음"}
 CLOSED_CHROME_ALERT = "켜져 있던 전용 크롬을 닫고 저장했습니다 — 그 창에서 저장하지 않은 수정은 사라졌을 수 있습니다"
+CLOSED_CHROME_COMMENT_ALERT = (
+    "켜져 있던 전용 크롬을 닫고 댓글을 시작했습니다 — 그 창에서 저장하지 않은 수정은 사라졌을 수 있습니다"
+)
 MAYBE_SAVED_GUIDE = "저장됐을 수 있음 — 임시저장 목록을 확인하세요 (다시 저장하면 둘이 됩니다)"
 UNMEASURED = "잴 수 없음"
 ATTENTION = "\N{LARGE RED CIRCLE} 확인 필요"
@@ -142,6 +145,28 @@ def failure_alert(
     if run_dir is not None:
         text += ["", "실행 폴더", f"{INDENT}{_display(run_dir)}"]
     return "\n".join(text)
+
+
+def comment_run_message(
+    *,
+    trigger: Trigger,
+    started_at: datetime,
+    report: CommentReport,
+    usage: Sequence[AgentCallUsage],
+    run_dir: Path,
+    closed_chrome: bool,
+) -> str:
+    comments = RunComments(report=report)
+    alerts = _comment_alerts(report)
+    checks = _comment_alert_checks(report)
+    if closed_chrome:
+        alerts.append(f"[경고] {CLOSED_CHROME_COMMENT_ALERT}")
+        checks.append("크롬 닫고 댓글")
+    checks += _comment_section_checks(comments)
+    lines = [*_attention(checks), f"{APP} {_when(started_at)} {TRIGGER_NAMES[trigger]} blog comment 실행", *alerts]
+    lines += ["", *_comment_lines(comments), "", *_usage_lines(usage)]
+    lines += ["", "실행 폴더", f"{INDENT}{_display(run_dir)}"]
+    return "\n".join(lines)
 
 
 def collect_failures(summary: CollectSummary | None, error: str | None) -> Alert:

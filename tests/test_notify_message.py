@@ -18,6 +18,7 @@ from blog_auto.notify.message import (
     RunReport,
     collect_failures,
     comment_failures,
+    comment_run_message,
     crash_failure,
     crash_message,
     failure_alert,
@@ -804,6 +805,60 @@ def test_comment_alerts_when_stopped_even_by_the_usage_limit_but_not_for_skips_o
     assert comment_failures(skipped, exit_code=0).lines == []
     assert comment_failures(capped, exit_code=0).lines == []
     assert "   [멈춤] 여유 있는 계정이 없습니다" in comment_failures(limited, exit_code=0).lines
+
+
+def _scheduled_comments(tmp_path: Path, report: CommentReport, *, closed_chrome: bool = False) -> list[str]:
+    usage = [_call(None, "COMMENT", "sub", 0.2, 0.3, cost_usd=0.42)]
+    return comment_run_message(
+        trigger="SCHEDULE",
+        started_at=STARTED,
+        report=report,
+        usage=usage,
+        run_dir=tmp_path / "20261120-0030-abcd",
+        closed_chrome=closed_chrome,
+    ).splitlines()
+
+
+def test_a_scheduled_comment_summary_shows_the_comment_section_usage_and_run_folder_even_when_all_went_well(
+    tmp_path: Path,
+) -> None:
+    report = CommentReport(outcomes=[_comment("COMMENTED", liked=True, clicked=True, posted=True)])
+
+    lines = _scheduled_comments(tmp_path, report)
+
+    assert lines[0] == "[blog-auto] 11-20(금) 00:30 예약 blog comment 실행"
+    assert _section(lines) == ["   등록 1 · 건너뜀 0 · 실패 0"]
+    assert "   비용 0.42 USD (API 가격 환산 · 구독 청구액 아님)" in lines
+    assert lines[-2:] == ["실행 폴더", f"   {tmp_path / '20261120-0030-abcd'}"]
+
+
+@pytest.mark.parametrize(
+    ("report", "first"),
+    [
+        (CommentReport(outcomes=[_comment("FAILED", reason="본문을 읽지 못했습니다")]), f"{CHECK}댓글 실패 1"),
+        (CommentReport(stopped="여유 있는 계정이 없습니다", stop_kind=FailureKind.LIMIT), f"{CHECK}댓글 멈춤(한도)"),
+        (
+            CommentReport(stopped="오늘 댓글 상한(10개)에 닿았습니다", stop_kind=FailureKind.LIMIT, daily_cap=True),
+            "[blog-auto] 11-20(금) 00:30 예약 blog comment 실행",
+        ),
+        (
+            CommentReport(stopped="설정 [comment] daily_limit 가 0 이라 댓글을 달지 않았습니다"),
+            "[blog-auto] 11-20(금) 00:30 예약 blog comment 실행",
+        ),
+    ],
+    ids=["failure", "usage_limit", "daily_cap", "comments_off"],
+)
+def test_a_scheduled_comment_summary_asks_for_a_check_only_when_something_went_wrong(
+    tmp_path: Path, report: CommentReport, first: str
+) -> None:
+    assert _scheduled_comments(tmp_path, report)[0] == first
+
+
+def test_closing_a_running_chrome_before_scheduled_comments_is_flagged_at_the_top(tmp_path: Path) -> None:
+    lines = _scheduled_comments(tmp_path, CommentReport(), closed_chrome=True)
+
+    assert lines[0] == f"{CHECK}크롬 닫고 댓글"
+    assert lines[2].startswith("[경고] 켜져 있던 전용 크롬을 닫고 댓글을 시작했습니다")
 
 
 def test_crash_alert_carries_only_the_first_line_of_a_long_error(tmp_path: Path) -> None:

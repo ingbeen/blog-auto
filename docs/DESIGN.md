@@ -39,7 +39,7 @@
 ## 전체 흐름
 
 ```
-launchd (설정 시각) ─┐
+launchd 글 예약 ─────┐
 blog run · post ─────┴─▶ [사전 점검] ─▶ [트렌드 수집] ─▶ [주제 선정] claude -p 1회
                                              │                 │
                                              ▼                 ▼
@@ -53,12 +53,12 @@ blog run · post ─────┴─▶ [사전 점검] ─▶ [트렌드 수�
                                                         [임시저장] 전용 크롬 + CDP
                                                                │
                                                         blog run 이고 편수만큼 저장했으면:
-                                                        [이웃 글 댓글 · 공감 · 서로이웃 신청] 크롬을 다시 띄움, 글마다 claude -p
+launchd 댓글 예약 · blog comment ─────────────────────▶ [이웃 글 댓글 · 공감 · 서로이웃 신청] 크롬을 다시 띄움, 글마다 claude -p
                                                                │
                                           [텔레그램 요약 알림] ─▶ 사람: 검토·발행
 ```
 
-수동 경로: `blog write --keyword ...` 는 수집을 건너뛰고, 선정 단계를 그 키워드 하나로 돌려 형식 · 검색 의도를 정한 뒤(주제 정책도 이때 본다, `.claude/rules/select.md` 「선정」) 리서치부터 한다. `blog write --pick N` 은 수집된 후보에서 선정 단계가 N편을 고른다. `blog rewrite --post-dir` 는 글 폴더에 남은 선정 · 리서치로 작성부터 다시 한다(`.claude/rules/cli.md` 「명령」). `blog post` 는 위 흐름에서 댓글을 뺀 것, `blog comment` 는 댓글만이다(`.claude/rules/run.md` 「`blog run` · `blog post`」).
+수동 경로: `blog write --keyword ...` 는 수집을 건너뛰고, 선정 단계를 그 키워드 하나로 돌려 형식 · 검색 의도를 정한 뒤(주제 정책도 이때 본다, `.claude/rules/select.md` 「선정」) 리서치부터 한다. `blog write --pick N` 은 수집된 후보에서 선정 단계가 N편을 고른다. `blog rewrite --post-dir` 는 글 폴더에 남은 선정 · 리서치로 작성부터 다시 한다(`.claude/rules/cli.md` 「명령」). `blog post` 는 위 흐름에서 댓글을 뺀 것, `blog comment` 는 댓글만이다(`.claude/rules/run.md` 「`blog run` · `blog post`」). 예약은 글(`blog post`)과 댓글(`blog comment`)을 따로 돌려, 댓글 예약은 그 밤 글 결과를 보지 않는다(`.claude/rules/run.md` 「예약 (launchd)」).
 
 ## 저장소 밖 폴더
 
@@ -70,7 +70,8 @@ blog run · post ─────┴─▶ [사전 점검] ─▶ [트렌드 수�
 ├── keys/claude-oauth-token   키 파일 — 지금 계정의 토큰을 가리키는 링크(`blog account use`)
 ├── keys/cloudflare/<가입 이메일>  Cloudflare 계정마다 Workers AI 계정 ID · 토큰, 권한 600 (`docs/SETUP.md` 「Cloudflare Workers AI — 생성 사진」)
 └── run.lock                  동시 실행 방지 (지우지 않는다)
-~/Library/Logs/blog-auto/     launchd 표준출력 · 에러 (run.out.log · run.err.log, 스크래핑 측정은 scrape.out.log · scrape.err.log)
-~/Library/LaunchAgents/local.blog-auto.run.plist
-~/Library/LaunchAgents/local.blog-auto.scrape.plist   스크래핑 측정 예약 (`.claude/rules/scrape.md` 「예약」)
+~/Library/Logs/blog-auto/     launchd 표준출력 · 에러 (글 run.*.log · 댓글 comment.*.log · 스크래핑 측정 scrape.*.log — 각각 .out.log · .err.log)
+~/Library/LaunchAgents/local.blog-auto.run.plist       글 예약 (blog post)
+~/Library/LaunchAgents/local.blog-auto.comment.plist   댓글 예약 (blog comment)
+~/Library/LaunchAgents/local.blog-auto.scrape.plist    스크래핑 측정 예약 (`.claude/rules/scrape.md` 「예약」)
 ```

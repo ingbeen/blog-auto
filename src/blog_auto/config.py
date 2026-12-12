@@ -157,7 +157,9 @@ class FormatConfig(_Section):
 
 class RunConfig(_Section):
     daily_posts: NonNegativeInt
-    schedule_time: time
+    post_schedule_time: time
+    comment_schedule_time: time
+    schedule_wait_minutes: NonNegativeInt
     backup_weekday: Weekday
 
 

@@ -117,8 +117,9 @@ def run_pipeline(
     refusal = _preflight(settings, request, environ, count)
     if refusal is not None:
         return _refuse(settings, request, sender, refusal, used.now)
+    wait_seconds = settings.run.schedule_wait_minutes * 60 if request.trigger == "SCHEDULE" else 0
     try:
-        with run_lock(lock_path(settings.paths.home_dir)):
+        with run_lock(lock_path(settings.paths.home_dir), wait_seconds=wait_seconds, sleep=used.sleep):
             return _run(settings, request, count, sender, used)
     except LockError as exc:
         return _refuse(settings, request, sender, Refusal(str(exc)), used.now)
@@ -140,7 +141,7 @@ def _preflight(settings: Settings, request: RunRequest, environ: Mapping[str, st
             return Refusal(f"Claude 키 파일 — {detail}")
     if request.trigger == "SCHEDULE" and settings.run.daily_posts == 0:
         return Refusal(
-            "설정의 daily_posts 가 0 이라 예약 실행을 하지 않습니다"
+            "설정의 daily_posts 가 0 이라 글 예약을 하지 않습니다"
             " → 켜려면 config/config.toml 의 [run] daily_posts 를 1 이상으로",
             paused=True,
         )
@@ -159,7 +160,7 @@ def _refuse(
         notify_error = deliver(
             sender,
             settings,
-            lambda: refusal_message(request.trigger, now(), refusal.reason, paused=refusal.paused),
+            lambda: refusal_message(request.trigger, now(), refusal.reason, paused=refusal.paused, command="blog post"),
             now,
         )
     return RunOutcome(exit_code=1, refused=refusal.reason, notify_error=notify_error)

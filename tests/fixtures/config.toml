@@ -91,8 +91,10 @@ official_source = true
 disclaimer = false
 
 [run]
-daily_posts = 2                                 # 하루 편수. 0 이면 예약 실행이 시작을 거부한다
-schedule_time = "00:30"                         # launchd 실행 시각 (KST). 바꾼 뒤 `blog schedule install`
+daily_posts = 2                                 # 하루 편수. 0 이면 글 예약이 시작을 거부한다 (댓글 예약은 그대로 — [comment] daily_limit)
+post_schedule_time = "00:30"                    # 글 예약(blog post) 시각 (KST). 바꾼 뒤 `blog schedule install`
+comment_schedule_time = "02:00"                 # 댓글 예약(blog comment) 시각 (KST). 바꾼 뒤 `blog schedule install --comment`
+schedule_wait_minutes = 0                       # 글 · 댓글 예약이 다른 blog 실행이 끝나기를 기다리는 최대 분. 넘으면 시작하지 않는다. 0 이면 기다리지 않음
 backup_weekday = 7                              # 1=월 … 7=일. 이 요일 첫 실행 때 DB 백업
 
 # ---------------------------------------------------------------- 에이전트
