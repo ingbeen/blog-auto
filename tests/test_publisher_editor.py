@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -6,8 +6,10 @@ from typing import Any, cast
 import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
 
+from blog_auto.config import PublisherConfig, load_settings
 from blog_auto.models import ImageBlock, ParagraphBlock, TableBlock
 from blog_auto.publisher.editor import (
+    Editor,
     EditorError,
     check_paste,
     compare,
@@ -16,7 +18,7 @@ from blog_auto.publisher.editor import (
     snapshot_from_components,
     wait_for_match,
 )
-from blog_auto.publisher.plan import Expected, plan_editor
+from blog_auto.publisher.plan import Action, EditorPlan, Expected, PasteHtml, TypeHeading, plan_editor
 
 TITLE = "근로장려금 신청 정리"
 ACCENT = "#1B6B50"
@@ -259,3 +261,148 @@ def test_body_fonts_are_grouped_per_style_without_title_captions_or_blank_paragr
         ("20px", "30px", 1),
     ]
     assert fonts[0]["classes"] == "se-ff-a se-fs16"
+
+
+FAKE_EDITOR = """
+<article class="se-components-wrap">
+  <div class="se-component se-text"><p class="se-text-paragraph">앞 문단</p></div>
+</article>
+<button id="heading-item" style="display:none" onclick="addHeading()">소제목</button>
+<button onclick="document.getElementById('heading-item').style.display = 'inline'">문단 서식 변경</button>
+<script>
+window.enters = 0;
+window.pastes = [];
+const paragraphs = () => document.querySelectorAll('article > .se-text p.se-text-paragraph').length;
+function addHeading() {
+  document.querySelector('article').insertAdjacentHTML('beforeend', '<div class="se-component se-sectionTitle"></div>');
+}
+const frame = document.createElement('iframe');
+frame.id = 'input_buffer0';
+document.body.appendChild(frame);
+const input = frame.contentDocument;
+input.body.tabIndex = 0;
+function append(text) {
+  const texts = document.querySelectorAll('article > .se-component.se-text');
+  const paragraph = document.createElement('p');
+  paragraph.className = 'se-text-paragraph';
+  paragraph.textContent = text;
+  texts[texts.length - 1].appendChild(paragraph);
+}
+function later(ms, draw) {
+  if (ms) { setTimeout(draw, ms); } else { draw(); }
+}
+input.addEventListener('keydown', event => {
+  if (event.key !== 'Enter') return;
+  const press = window.enters++;
+  if (window.timing.dropped.includes(press)) return;
+  later(window.timing.enterMs, () => append('\\u200b'));
+});
+input.addEventListener('paste', event => {
+  window.pastes.push(paragraphs());
+  event.preventDefault();
+  const text = event.clipboardData.getData('text/plain');
+  later(window.timing.pasteMs, () => append(text));
+});
+</script>
+"""
+FOCUS_INPUT_JS = """timing => {
+  window.timing = timing;
+  const frame = document.getElementById('input_buffer0');
+  frame.contentWindow.focus();
+  frame.contentDocument.body.focus();
+}"""
+PASTE_ONLY = PasteHtml(
+    html="<p>앞 붙여넣기</p>", text="앞 붙여넣기", enter_before=False, left_first=False, heading_last=False
+)
+PASTE_AFTER_ENTER = PasteHtml(
+    html="<p><br></p><p>뒤</p>", text="뒤", enter_before=True, left_first=False, heading_last=False
+)
+
+
+@pytest.fixture
+def page(browser: Browser) -> Iterator[Page]:
+    opened = browser.new_page()
+    yield opened
+    opened.close()
+
+
+@pytest.fixture
+def rules(write_config: Callable[[dict[str, str]], Path], tmp_path: Path) -> PublisherConfig:
+    return load_settings(write_config({}), tmp_path / ".env").publisher
+
+
+@pytest.fixture
+def fast_enter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("blog_auto.publisher.editor.STEP_TIMEOUT_SECONDS", 0.5)
+
+
+def _fake_editor(page: Page, *, dropped: list[int], enter_ms: int = 0, paste_ms: int = 0) -> None:
+    page.set_content(FAKE_EDITOR)
+    page.evaluate(FOCUS_INPUT_JS, {"dropped": dropped, "enterMs": enter_ms, "pasteMs": paste_ms})
+
+
+def _write(page: Page, rules: PublisherConfig, *actions: Action) -> None:
+    Editor(page, rules, lambda: None).write(EditorPlan(actions=actions, expected=None, problems=()), {}, {})
+
+
+def _typed(page: Page) -> dict[str, Any]:
+    return page.evaluate("() => ({enters: window.enters, pastes: window.pastes, paragraphs: paragraphs()})")
+
+
+def test_an_enter_the_editor_took_is_pressed_once_before_the_paste(
+    page: Page, rules: PublisherConfig, fast_enter: None
+) -> None:
+    _fake_editor(page, dropped=[])
+
+    _write(page, rules, PASTE_AFTER_ENTER)
+
+    assert _typed(page) == {"enters": 1, "pastes": [2], "paragraphs": 3}
+
+
+def test_a_dropped_enter_is_pressed_again_so_the_paste_lands_on_one_new_paragraph(
+    page: Page, rules: PublisherConfig, fast_enter: None
+) -> None:
+    _fake_editor(page, dropped=[0])
+
+    _write(page, rules, PASTE_AFTER_ENTER)
+
+    assert _typed(page) == {"enters": 2, "pastes": [2], "paragraphs": 3}
+
+
+def test_a_dropped_enter_is_caught_even_when_the_paste_before_it_is_drawn_late(
+    page: Page, rules: PublisherConfig, fast_enter: None
+) -> None:
+    _fake_editor(page, dropped=[0], paste_ms=100)
+
+    _write(page, rules, PASTE_ONLY, PASTE_AFTER_ENTER)
+
+    assert {key: _typed(page)[key] for key in ("enters", "pastes")} == {"enters": 2, "pastes": [1, 3]}
+
+
+def test_a_slow_enter_within_the_step_timeout_is_not_pressed_twice(page: Page, rules: PublisherConfig) -> None:
+    _fake_editor(page, dropped=[], enter_ms=2500)
+
+    _write(page, rules, PASTE_AFTER_ENTER)
+
+    assert _typed(page) == {"enters": 1, "pastes": [2], "paragraphs": 3}
+
+
+def test_an_enter_the_editor_never_takes_stops_before_pasting(
+    page: Page, rules: PublisherConfig, fast_enter: None
+) -> None:
+    _fake_editor(page, dropped=list(range(10)))
+
+    with pytest.raises(EditorError, match="Enter"):
+        _write(page, rules, PASTE_AFTER_ENTER)
+
+    assert _typed(page)["pastes"] == []
+
+
+def test_a_dropped_blank_line_enter_before_a_heading_is_pressed_again(
+    page: Page, rules: PublisherConfig, fast_enter: None
+) -> None:
+    _fake_editor(page, dropped=[1])
+
+    _write(page, rules, TypeHeading(text="소제목 글", enter_before=True, left_first=False, blank_before=True))
+
+    assert _typed(page)["paragraphs"] == 3

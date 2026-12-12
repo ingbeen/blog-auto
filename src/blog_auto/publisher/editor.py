@@ -63,6 +63,7 @@ TYPE_DELAY_MS = 40
 POLL_SECONDS = 0.25
 UPLOAD_TIMEOUT_SECONDS = 60
 STEP_TIMEOUT_SECONDS = 10
+ENTER_PRESSES = 2
 MATCH_TIMEOUT_SECONDS = 10
 STICKER_SETTLE_SECONDS = 2
 SCROLL_SETTLE_SECONDS = 0.5
@@ -72,6 +73,7 @@ MAX_SHOTS = 40
 IMAGE_COMPONENTS = "article.se-components-wrap > .se-component.se-image"
 STICKER_COMPONENTS = "article.se-components-wrap > .se-component.se-sticker"
 QUOTE_COMPONENTS = "article.se-components-wrap > .se-component.se-quotation"
+TEXT_PARAGRAPHS = "article.se-components-wrap > .se-component.se-text p.se-text-paragraph"
 CATEGORY_BUTTON = "카테고리 목록 버튼"
 THEME_READ_TIMEOUT_MS = 1000
 THEME_SUFFIX = ">"
@@ -142,6 +144,13 @@ PASTE_JS = """([html, text]) => {
   const event = new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true});
   return {defaultPrevented: !target.dispatchEvent(event)};
 }"""
+
+TEXT_PARAGRAPHS_JS = """(sel) => {
+  const paragraphs = document.querySelectorAll(sel);
+  const last = paragraphs[paragraphs.length - 1];
+  return {count: paragraphs.length, last_blank: !!last && !last.innerText.replace(/\\u200b/g, '').trim()};
+}"""
+ACTIVE_ELEMENT_JS = "() => { const a = document.activeElement; return a ? a.tagName + '#' + a.id : null; }"
 
 PASTE_MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
@@ -395,7 +404,7 @@ class Editor:
 
     def _paste_group(self, action: PasteHtml) -> None:
         if action.enter_before:
-            self._press("Enter")
+            self._new_paragraph()
         if action.left_first:
             self._press(LEFT_ALIGN)
         self._ensure_typing_target()
@@ -406,13 +415,33 @@ class Editor:
 
     def _type_heading(self, action: TypeHeading) -> None:
         if action.enter_before:
-            self._press("Enter")
+            self._new_paragraph()
         if action.left_first:
             self._press(LEFT_ALIGN)
         if action.blank_before:
-            self._press("Enter")
+            self._new_paragraph()
         self._type(action.text)
         self._make_heading()
+
+    def _new_paragraph(self) -> None:
+        for _ in range(ENTER_PRESSES):
+            self._ensure_typing_target()
+            self._pause()
+            before = self._text_paragraphs()["count"]
+            self._page.keyboard.press("Enter")
+            if self._appears(lambda before=before: self._entered(before), STEP_TIMEOUT_SECONDS):
+                return
+        active = self._page.evaluate(ACTIVE_ELEMENT_JS)
+        raise EditorError(
+            f"Enter 를 {ENTER_PRESSES}번 눌렀지만 에디터 끝에 새 빈 문단이 생기지 않았습니다 (포커스: {active})"
+        )
+
+    def _entered(self, before: int) -> bool:
+        state = self._text_paragraphs()
+        return state["count"] > before and state["last_blank"]
+
+    def _text_paragraphs(self) -> dict[str, Any]:
+        return self._page.evaluate(TEXT_PARAGRAPHS_JS, TEXT_PARAGRAPHS)
 
     def _make_heading(self) -> None:
         before = self._count(SECTION_TITLE)
