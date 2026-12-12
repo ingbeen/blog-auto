@@ -133,6 +133,9 @@ BUDDY_DONE_TITLE = "네이버 :: 이웃추가 완료"
 BUDDY_DONE_TEXT = "서로이웃을 신청하였습니다"
 BUDDY_PENDING_DIALOG = "alert: 서로이웃 신청 진행중입니다."
 BUDDY_SPAM_DIALOG = "alert: 블로그 주인이 설정한 스팸 차단에 의해 서로이웃 신청을 할 수 없습니다."
+BUDDY_FULL_DIALOG = (
+    "alert: 죄송합니다. {blog_id}님은 이웃수 5000명 초과로 서로이웃을 더 맺을 수 없습니다. 이웃으로 신청해주세요."
+)
 BUDDY_SETTINGS_FORM = 'form[name="buddyOrDelFrm"]'
 BUDDY_WINDOW_FORMS = f"{BUDDY_ADD_FORM}, {BUDDY_SETTINGS_FORM}"
 BUDDY_MESSAGE_ID = "message"
@@ -278,6 +281,7 @@ class ChromeCommentDriver:
         self._page: Page | None = None
         self._frame: Frame | None = None
         self._log_no: str | None = None
+        self._blog_id: str | None = None
         self._dialogs: list[str] = []
 
     def recent_commenters(self, blog_id: str, since: datetime) -> list[Commenter]:
@@ -352,7 +356,7 @@ class ChromeCommentDriver:
     def open_post(self, blog_id: str, log_no: str, *, shots_dir: Path) -> PostView:
         page = self._tab()
         self._dialogs.clear()
-        self._frame, self._log_no = None, None
+        self._frame, self._log_no, self._blog_id = None, None, None
         page.goto(DESKTOP_POST_URL.format(blog_id=blog_id, log_no=log_no), wait_until="load")
         time.sleep(PAGE_SETTLE_SECONDS)
         if not (page.url or "").startswith(BLOG_PAGE_PREFIX):
@@ -368,7 +372,7 @@ class ChromeCommentDriver:
             raise RuntimeError("글 프레임(mainFrame)이 없습니다 — 글 주소가 아니거나 화면이 바뀌었습니다")
         frame.wait_for_load_state("load")
         time.sleep(FRAME_SETTLE_SECONDS)
-        self._frame, self._log_no = frame, log_no
+        self._frame, self._log_no, self._blog_id = frame, log_no, blog_id
         title, body, readable = post_text(frame.evaluate(EXTRACT_JS))
         shots_dir.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=shots_dir / "post.png")
@@ -486,6 +490,9 @@ class ChromeCommentDriver:
         before_click: Callable[[], None],
     ) -> BuddyResult:
         frame, _ = self._current()
+        blog_id = self._blog_id
+        if blog_id is None:
+            raise RuntimeError("내부 불변조건 위반: 연 글의 블로그 ID 없이 서로이웃 신청을 시작함 (blog_id=None)")
         button = _visible_buddy_button(frame)
         button.scroll_into_view_if_needed()
         self._pause()
@@ -502,7 +509,7 @@ class ChromeCommentDriver:
                 return BuddyResult(
                     "UNKNOWN", f"신청 창을 열기 전 글 화면에 확인창 {self._dialogs} — 신청 창을 열지 않았습니다"
                 )
-            return self._open_and_request(button, dialogs, message, shots_dir, before_click)
+            return self._open_and_request(button, dialogs, blog_id, message, shots_dir, before_click)
         finally:
             self._context.remove_listener("dialog", keep)
 
@@ -510,6 +517,7 @@ class ChromeCommentDriver:
         self,
         button: Locator,
         dialogs: list[str],
+        blog_id: str,
         message: str,
         shots_dir: Path,
         before_click: Callable[[], None],
@@ -528,7 +536,7 @@ class ChromeCommentDriver:
         popup = info.value
         shots_dir.mkdir(parents=True, exist_ok=True)
         try:
-            return self._request_in(popup, dialogs, message, shots_dir, before_click)
+            return self._request_in(popup, dialogs, blog_id, message, shots_dir, before_click)
         finally:
             if not popup.is_closed():
                 popup.close()
@@ -537,6 +545,7 @@ class ChromeCommentDriver:
         self,
         popup: Page,
         dialogs: list[str],
+        blog_id: str,
         message: str,
         shots_dir: Path,
         before_click: Callable[[], None],
@@ -561,17 +570,17 @@ class ChromeCommentDriver:
         self._pause()
         self._guarded(lambda: safe_buddy_next(popup))
         form_ready = _wait_in_window(popup, dialogs, lambda: popup.locator(BUDDY_APPLY_FORM).count() == 1)
-        if dialogs == [BUDDY_PENDING_DIALOG]:
-            return BuddyResult("PENDING", "이미 서로이웃을 신청해 둔 블로거입니다")
+        if (refused := refused_before_send(dialogs, blog_id)) is not None:
+            return refused
         if dialogs or not form_ready:
             shown = f"확인창 {dialogs}" if dialogs else f"{BUDDY_STEP_TIMEOUT_SECONDS}초 안에 신청 양식이 뜨지 않음"
             return BuddyResult("UNKNOWN", f"첫 「다음」 뒤 {shown} — 신청은 보내지 않았습니다")
         self._type_message(popup, message)
         popup.screenshot(path=shots_dir / "buddy-before.png")
-        if (stopped := _before_last_next(popup, dialogs, message)) is not None:
+        if (stopped := _before_last_next(popup, dialogs, blog_id, message)) is not None:
             return stopped
         self._pause()
-        if (stopped := _before_last_next(popup, dialogs, message)) is not None:
+        if (stopped := _before_last_next(popup, dialogs, blog_id, message)) is not None:
             return stopped
         before_click()
         self._guarded(lambda: safe_submit_buddy(popup, message))
@@ -700,9 +709,17 @@ def _visible_buddy_button(frame: Frame) -> Locator:
     return frame.locator(BUDDY_BUTTONS[0]).filter(visible=True)
 
 
-def _before_last_next(popup: Page, dialogs: list[str], message: str) -> BuddyResult | None:
+def refused_before_send(dialogs: list[str], blog_id: str) -> BuddyResult | None:
     if dialogs == [BUDDY_PENDING_DIALOG]:
         return BuddyResult("PENDING", "이미 서로이웃을 신청해 둔 블로거입니다")
+    if dialogs == [BUDDY_FULL_DIALOG.format(blog_id=blog_id)]:
+        return BuddyResult("BUDDIES_FULL", "이웃이 5000명을 넘어 서로이웃을 더 맺을 수 없는 블로거입니다")
+    return None
+
+
+def _before_last_next(popup: Page, dialogs: list[str], blog_id: str, message: str) -> BuddyResult | None:
+    if (refused := refused_before_send(dialogs, blog_id)) is not None:
+        return refused
     if dialogs:
         return BuddyResult("UNKNOWN", f"마지막 「다음」 전 확인창 {dialogs} — 신청은 보내지 않았습니다")
     field = popup.locator(BUDDY_APPLY_FORM).locator(BUDDY_MESSAGE)

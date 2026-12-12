@@ -1219,7 +1219,7 @@ def test_reply_visit_comment_asks_for_no_message_and_sends_no_request(world: Wor
     assert "## 서로이웃 신청 메시지" not in world.caller.prompts[0]
 
 
-@pytest.mark.parametrize("state", ["NOT_ACCEPTING", "PENDING"])
+@pytest.mark.parametrize("state", ["NOT_ACCEPTING", "PENDING", "BUDDIES_FULL"])
 def test_blogger_who_cannot_take_a_request_is_recorded_without_a_click_or_a_warning(
     world: World, state: BuddyState
 ) -> None:
@@ -1287,7 +1287,7 @@ def test_two_request_troubles_in_a_row_stop_the_run(world: World, troubles: tupl
     assert keys[2] not in world.driver.opened
 
 
-@pytest.mark.parametrize("known_end", ["NOT_ACCEPTING", "SPAM_BLOCKED"])
+@pytest.mark.parametrize("known_end", ["NOT_ACCEPTING", "SPAM_BLOCKED", "BUDDIES_FULL"])
 def test_a_request_that_reaches_a_known_end_starts_the_trouble_count_over(world: World, known_end: BuddyState) -> None:
     unknown = FakePost(buddy="UNKNOWN")
     _theme_posts(world, unknown, FakePost(buddy=known_end), unknown, FakePost())

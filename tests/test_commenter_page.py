@@ -29,6 +29,7 @@ from blog_auto.commenter.page import (
     dialogs_after_last_next,
     post_text,
     read_comment_count,
+    refused_before_send,
     require_write_box_ready,
     wheel_delta,
 )
@@ -569,6 +570,7 @@ BUDDY_APPLY = (
     "다음</a></form></body></html>"
 )
 BUDDY_PENDING = "<html><body><script>alert('서로이웃 신청 진행중입니다.'); window.close();</script></body></html>"
+PENDING_ALERT = "서로이웃 신청 진행중입니다."
 SPAM_ALERT = "블로그 주인이 설정한 스팸 차단에 의해 서로이웃 신청을 할 수 없습니다."
 OTHER_ALERT = "잠시 후 다시 시도해 주세요."
 BUDDY_DONE = (
@@ -608,7 +610,7 @@ def buddy_site(
         driver = ChromeCommentDriver(context, load_settings(write_config(typing), tmp_path / ".env"), random.Random(7))
         tab = driver._tab()
         tab.goto("https://blog.naver.com/a_blog/1")
-        driver._frame, driver._log_no = tab.main_frame, "1"
+        driver._frame, driver._log_no, driver._blog_id = tab.main_frame, "1", "a_blog"
         return driver, events, forms
 
     return make
@@ -620,6 +622,10 @@ def _drawn_late(html: str) -> str:
         f"setTimeout(() => {{ document.open(); document.write({json.dumps(html)}); document.close(); }}, 500);"
         "</script></body></html>"
     )
+
+
+def _full_alert(blog_id: str) -> str:
+    return f"죄송합니다. {blog_id}님은 이웃수 5000명 초과로 서로이웃을 더 맺을 수 없습니다. 이웃으로 신청해주세요."
 
 
 def _message_box_with(oninput: str) -> str:
@@ -782,6 +788,36 @@ def test_request_already_pending_is_known_from_the_alert_after_the_first_next(
     assert events == ["first"]
 
 
+def test_request_to_a_blogger_whose_neighbors_are_full_is_known_from_the_alert_after_the_first_next(
+    buddy_site: BuddySite, tmp_path: Path
+) -> None:
+    full = f"<html><body><script>alert('{_full_alert('a_blog')}');</script></body></html>"
+    driver, events, _ = buddy_site(_buddy_first(), after_first=full)
+
+    assert _request(driver, events, tmp_path) == "BUDDIES_FULL"
+    assert events == ["first"]
+
+
+@pytest.mark.parametrize(
+    ("dialogs", "state"),
+    [
+        ([f"alert: {_full_alert('a_blog')}"], "BUDDIES_FULL"),
+        ([f"alert: {PENDING_ALERT}"], "PENDING"),
+        ([f"alert: {_full_alert('b_blog')}"], None),
+        ([f"alert: {_full_alert('a_blog')}", f"alert: {OTHER_ALERT}"], None),
+        ([f"alert: {OTHER_ALERT}", f"alert: {_full_alert('a_blog')}"], None),
+        ([], None),
+    ],
+    ids=["full_alone", "pending_alone", "full_naming_another_blog", "full_then_other", "other_then_full", "none"],
+)
+def test_only_a_single_known_alert_naming_the_opened_blog_is_a_refusal_before_sending(
+    dialogs: list[str], state: str | None
+) -> None:
+    result = refused_before_send(dialogs, "a_blog")
+
+    assert (None if result is None else result.state) == state
+
+
 def test_request_whose_message_box_differs_from_the_message_fails_before_recording_the_click(
     buddy_site: BuddySite, tmp_path: Path
 ) -> None:
@@ -799,8 +835,9 @@ def test_request_whose_message_box_differs_from_the_message_fails_before_recordi
     [
         ("잠시 후 다시 시도해 주세요.", "UNKNOWN", "잠시 후 다시 시도해 주세요."),
         ("서로이웃 신청 진행중입니다.", "PENDING", "이미 서로이웃을 신청해 둔"),
+        (_full_alert("a_blog"), "BUDDIES_FULL", "이웃이 5000명을 넘어"),
     ],
-    ids=["unknown_alert", "pending_alert"],
+    ids=["unknown_alert", "pending_alert", "full_alert"],
 )
 def test_request_with_an_alert_while_typing_the_message_never_clicks_the_last_next(
     buddy_site: BuddySite, tmp_path: Path, alert: str, state: str, reason: str
@@ -832,8 +869,8 @@ def test_request_with_an_alert_after_the_message_is_checked_never_clicks_the_las
     driver, events, _ = buddy_site(_buddy_first())
     checked = page_module._before_last_next
 
-    def check_then_alert(popup: Page, dialogs: list[str], message: str) -> object:
-        result = checked(popup, dialogs, message)
+    def check_then_alert(popup: Page, dialogs: list[str], blog_id: str, message: str) -> object:
+        result = checked(popup, dialogs, blog_id, message)
         popup.evaluate("() => { setTimeout(() => alert('쉬는 사이 알림'), 0); }")
         popup.wait_for_timeout(500)
         return result
