@@ -107,6 +107,32 @@ def test_a_comment_run_that_never_opens_chrome_leaves_the_running_chrome_alone(
     assert chrome.lock.is_symlink()
 
 
+@pytest.mark.usefixtures("idle_ai")
+def test_a_comment_run_past_its_end_time_opens_no_chrome_and_fails(write_config: WriteConfig, tmp_path: Path) -> None:
+    settings = _settings(write_config, tmp_path)
+    opened: list[str] = []
+
+    @contextmanager
+    def opener(_settings: Settings) -> Iterator[CommentDriver]:
+        opened.append("open")
+        raise ChromeError("시험 — 크롬을 띄우지 않는다")
+        yield
+
+    outcome = run_comment(
+        settings,
+        run_limit=None,
+        trigger_type="SCHEDULE",
+        environ={},
+        driver_factory=opener,
+        deadline=NOW,
+        now=lambda: NOW,
+    )
+
+    assert opened == []
+    assert outcome.exit_code == 1
+    assert outcome.report.stopped is not None and "종료 시각(00:50)" in outcome.report.stopped
+
+
 def test_comment_ai_chooses_its_account_with_the_comment_five_hour_bar(
     write_config: WriteConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

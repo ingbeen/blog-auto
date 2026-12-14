@@ -643,7 +643,7 @@ def test_running_lock_refuses_a_second_run(settings: Settings) -> None:
 
 def test_a_scheduled_post_waits_for_a_running_command_and_then_runs(write_config: WriteConfig, tmp_path: Path) -> None:
     settings = _settings(
-        write_config, tmp_path, env=NAVER_ENV, **{"schedule_wait_minutes = 0": "schedule_wait_minutes = 1"}
+        write_config, tmp_path, env=NAVER_ENV, **{"post_schedule_wait_minutes = 0": "post_schedule_wait_minutes = 1"}
     )
     holder = contextlib.ExitStack()
     holder.enter_context(run_lock(lock_path(settings.paths.home_dir)))
@@ -662,7 +662,7 @@ def test_a_scheduled_post_waits_for_a_running_command_and_then_runs(write_config
 
 def test_a_manual_run_does_not_wait_for_the_lock(write_config: WriteConfig, tmp_path: Path) -> None:
     settings = _settings(
-        write_config, tmp_path, env=NAVER_ENV, **{"schedule_wait_minutes = 0": "schedule_wait_minutes = 1"}
+        write_config, tmp_path, env=NAVER_ENV, **{"post_schedule_wait_minutes = 0": "post_schedule_wait_minutes = 1"}
     )
     slept: list[float] = []
 

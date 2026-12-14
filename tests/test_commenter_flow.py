@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from blog_auto.agent.calls import AgentStepError
 from blog_auto.agent.failures import FailureKind
 from blog_auto.clock import KST
+from blog_auto.commenter.command import comment_exit_code
 from blog_auto.commenter.flow import (
     BuddyResult,
     BuddyState,
@@ -223,7 +224,13 @@ class World:
             self.driver.commenters.append(Commenter(blog_id, NOW - timedelta(hours=number)))
             self.driver.latest[blog_id] = str(100 + number)
 
-    def run(self, *, run_limit: int | None = None) -> CommentReport:
+    def run(
+        self,
+        *,
+        run_limit: int | None = None,
+        deadline: datetime | None = None,
+        now: Callable[[], datetime] = lambda: NOW,
+    ) -> CommentReport:
         return run_comments(
             self.settings,
             self.connection,
@@ -232,10 +239,14 @@ class World:
             caller=self.caller,
             driver_factory=self._launch,
             run_limit=run_limit,
-            now=lambda: NOW,
+            deadline=deadline,
+            now=now,
             rng=random.Random(7),
             sleep=self.slept.append,
         )
+
+    def after_first_comment(self, moment: datetime) -> Callable[[], datetime]:
+        return lambda: NOW if not self.driver.posted else moment
 
     def _launch(self, _settings: Settings) -> contextlib.AbstractContextManager[FakeDriver]:
         self.launches += 1
@@ -583,6 +594,47 @@ def test_run_limit_not_reached_ends_without_a_stop(world: World) -> None:
     world.theme(("a_blog", "1"), ("b_blog", "2"))
 
     report = world.run(run_limit=5)
+
+    assert [outcome.result for outcome in report.outcomes] == ["COMMENTED", "COMMENTED"]
+    assert report.stopped is None
+
+
+def test_reaching_the_end_time_opens_no_next_post_and_ends_the_run_normally(world: World) -> None:
+    world.theme(("a_blog", "1"), ("b_blog", "2"), ("c_blog", "3"))
+    end = NOW + timedelta(minutes=5)
+
+    report = world.run(deadline=end, now=world.after_first_comment(end))
+
+    assert world.driver.opened == [("a_blog", "1")]
+    assert report.stopped is not None and "댓글 예약 종료 시각(00:55)이 지나 멈췄습니다" in report.stopped
+    assert (report.stop_kind, comment_exit_code(report)) == (None, 0)
+
+
+def test_reaching_the_end_time_during_reply_visits_opens_no_theme_page(world: World) -> None:
+    world.reply_to("r_blog")
+    world.theme(("a_blog", "1"))
+    end = NOW + timedelta(minutes=5)
+
+    report = world.run(deadline=end, now=world.after_first_comment(end))
+
+    assert (world.driver.opened, world.driver.theme_asked) == ([("r_blog", "101")], [])
+    assert report.stopped is not None and "종료 시각(00:55)" in report.stopped
+
+
+def test_a_run_that_starts_at_its_end_time_launches_no_chrome_and_fails(world: World) -> None:
+    world.theme(("a_blog", "1"))
+
+    report = world.run(deadline=NOW)
+
+    assert (world.launches, report.outcomes) == (0, [])
+    assert report.stopped is not None and "종료 시각(00:50)이 지나 댓글을 시작하지 못했습니다" in report.stopped
+    assert (report.stop_kind, comment_exit_code(report)) == (FailureKind.OTHER, 1)
+
+
+def test_a_run_without_an_end_time_goes_on_however_late_it_gets(world: World) -> None:
+    world.theme(("a_blog", "1"), ("b_blog", "2"))
+
+    report = world.run(now=world.after_first_comment(NOW + timedelta(hours=6)))
 
     assert [outcome.result for outcome in report.outcomes] == ["COMMENTED", "COMMENTED"]
     assert report.stopped is None

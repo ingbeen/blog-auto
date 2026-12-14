@@ -28,7 +28,8 @@ uv run blog write --pick 1                         # 후보에서 알아서 1편
 | --- | --- | --- |
 | 하루 편수 | `[run] daily_posts` | 다음 예약 실행부터. 0 이면 글 예약이 시작하지 않고 그 까닭을 알린다(댓글 예약은 그대로 돈다) |
 | 하루 댓글 수 · 간격 | `[comment]` 의 `daily_limit`(0 이면 댓글을 달지 않음) · `visits_extra_*`(한 실행에서 여는 글 수 = 오늘 남은 등록 수(`--comment-count` 가 더 작으면 그 수) + 여유) · `read_seconds_*` · `typing_ms_*` · `gap_seconds_*` | 다음 실행부터 |
-| 예약 시각 | 글 `[run] post_schedule_time` · 댓글 `[run] comment_schedule_time` | 글은 `uv run blog schedule install`, 댓글은 `uv run blog schedule install --comment` 로 다시 등록한다(plist 를 보이고 y 를 받는다). 안 하면 `blog schedule status`(댓글은 `--comment`)가 「설정과 다릅니다」 |
+| 예약 시각 | 글 `[run] post_schedule_time` · 댓글 `[run] comment_schedule_time` | 글은 `uv run blog schedule install`, 댓글은 `uv run blog schedule install --comment` 로 다시 등록한다(plist 를 보이고 y 를 받는다). 안 하면 `blog schedule status`(댓글은 `--comment`)가 「설정과 다릅니다」 — 댓글은 옛 시각에 떠 그 시각이 새 예약 시각 ~ 종료 시각 밖이면 시작하지 않는다 |
+| 댓글 예약 종료 시각 | `[run] comment_end_time` | 다음 댓글 예약부터 — 다시 등록하지 않는다. 다른 실행(글 예약 등)이 끝나기를 이 시각까지 기다리고, 이 시각이 지나면 다음 대상(글)을 시작하지 않는다(시작한 대상은 마친다) |
 | 계정 우선순위 | `local.toml` 의 `[agent] accounts` 순서 | 다음 실행부터 — 앞 계정부터 여유 기준 안인지 본다 |
 | 계정 쉬게 하기 · 다시 쓰기 | `local.toml` 의 `[agent] accounts` 에서 빼기 · 넣기 | 다음 실행부터 — 토큰 파일은 남아 다시 넣으면 바로 쓴다 |
 | 계정 추가 · 토큰 만료 | `docs/SETUP.md` 「Claude 장기 토큰 · 계정」 대로 토큰을 저장한 뒤 `local.toml` 의 `[agent] accounts` 에 넣기 | 다음 실행부터 |

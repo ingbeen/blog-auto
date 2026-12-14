@@ -159,8 +159,18 @@ class RunConfig(_Section):
     daily_posts: NonNegativeInt
     post_schedule_time: time
     comment_schedule_time: time
-    schedule_wait_minutes: NonNegativeInt
+    comment_end_time: time
+    post_schedule_wait_minutes: NonNegativeInt
     backup_weekday: Weekday
+
+    @model_validator(mode="after")
+    def _check_comment_window(self) -> Self:
+        if self.comment_end_time == self.comment_schedule_time:
+            raise ValueError(
+                f"comment_end_time({self.comment_end_time:%H:%M}) 이 comment_schedule_time 과 같습니다"
+                " — 댓글 예약이 돌 시간이 없습니다 → 다른 시각을 두세요 (예약 시각보다 이르면 다음 날 그 시각)"
+            )
+        return self
 
 
 class StepConfig(_Section):

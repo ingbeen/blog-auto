@@ -104,6 +104,7 @@ def test_chrome_login_reports_failure(monkeypatch: pytest.MonkeyPatch, settings:
 
 
 NOW = datetime(2026, 11, 18, 9, 0, tzinfo=KST)
+IN_COMMENT_WINDOW = datetime(2026, 12, 15, 2, 0, 30, tzinfo=KST)
 
 
 @pytest.fixture
@@ -491,6 +492,7 @@ def test_only_a_scheduled_comment_sends_a_summary_after_a_clean_run_and_quits_th
 ) -> None:
     sender = RecordingSender()
     monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    monkeypatch.setattr(cli, "now_kst", lambda: IN_COMMENT_WINDOW)
     received: list[dict[str, object]] = []
 
     def fake_comment(*_args: object, **kwargs: object) -> CommentCommandOutcome:
@@ -510,35 +512,59 @@ def test_only_a_scheduled_comment_sends_a_summary_after_a_clean_run_and_quits_th
     assert received[0]["trigger_type"] == trigger.upper()
 
 
-@pytest.mark.parametrize(("trigger", "wait_seconds"), [("schedule", 180), ("manual", 0)])
-def test_only_a_scheduled_comment_waits_for_the_lock_for_the_set_minutes(
-    write_config: WriteConfig,
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("trigger", "wait_seconds", "deadline"),
+    [("schedule", 164 * 60, datetime(2026, 12, 15, 4, 45, tzinfo=KST)), ("manual", 0, None)],
+)
+def test_only_a_scheduled_comment_waits_for_the_lock_and_runs_until_the_comment_end_time(
+    settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     trigger: str,
     wait_seconds: int,
+    deadline: datetime | None,
 ) -> None:
-    config_file = write_config(
-        {HOME_DIR_LINE: f'home_dir = "{tmp_path}"', "schedule_wait_minutes = 0": "schedule_wait_minutes = 3"}
-    )
-    loaded = load_settings(config_file, tmp_path / ".env")
-    monkeypatch.setattr(cli, "load_settings", lambda: loaded)
     monkeypatch.setattr(cli, "telegram_sender", lambda _: RecordingSender())
+    monkeypatch.setattr(cli, "now_kst", lambda: IN_COMMENT_WINDOW)
     waits: list[float] = []
+    deadlines: list[object] = []
 
     def recording_lock(_path: Path, *, wait_seconds: float = 0) -> contextlib.AbstractContextManager[None]:
         waits.append(wait_seconds)
         return contextlib.nullcontext()
 
+    def fake_comment(*_args: object, **kwargs: object) -> CommentCommandOutcome:
+        deadlines.append(kwargs["deadline"])
+        return CommentCommandOutcome(
+            exit_code=0, report=CommentReport(), run_dir=tmp_path / "runs" / "r", started_at=NOW
+        )
+
     monkeypatch.setattr(cli, "run_lock", recording_lock)
-    outcome = CommentCommandOutcome(
-        exit_code=0, report=CommentReport(), run_dir=tmp_path / "runs" / "r", started_at=NOW
-    )
-    monkeypatch.setattr(cli, "run_comment", lambda *_args, **_kwargs: outcome)
+    monkeypatch.setattr(cli, "run_comment", fake_comment)
 
     runner.invoke(cli.app, ["comment", "--trigger", trigger])
 
-    assert waits == [wait_seconds]
+    assert (waits, deadlines) == ([wait_seconds], [deadline])
+
+
+@pytest.mark.parametrize("moment", [datetime(2026, 12, 15, 4, 45, tzinfo=KST), NOW], ids=["at_the_end", "daytime"])
+def test_a_scheduled_comment_outside_its_window_alerts_and_takes_no_lock(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, moment: datetime
+) -> None:
+    sender = RecordingSender()
+    monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    monkeypatch.setattr(cli, "now_kst", lambda: moment)
+    monkeypatch.setattr(cli, "run_lock", lambda *_args, **_kwargs: pytest.fail("잠금을 잡으면 안 됨"))
+    monkeypatch.setattr(cli, "run_comment", lambda *_args, **_kwargs: pytest.fail("돌면 안 됨"))
+
+    result = runner.invoke(cli.app, ["comment", "--trigger", "schedule"], env={"COLUMNS": "250"})
+
+    assert result.exit_code == 1
+    assert len(sender.sent) == 1
+    alert = sender.sent[0][0]
+    assert alert.splitlines()[0] == "\N{LARGE RED CIRCLE} 확인 필요 — 실행 시작 안 함"
+    assert f"시작하지 않았습니다 — 지금({moment:%H:%M})이 댓글 예약 시각 02:00 ~ 종료 시각 04:45 밖입니다" in alert
+    assert "blog schedule status --comment" in alert
 
 
 @pytest.mark.parametrize(("trigger", "alerts"), [("schedule", 1), ("manual", 0)])
@@ -547,6 +573,7 @@ def test_a_comment_refused_by_the_lock_alerts_with_its_name_only_when_scheduled(
 ) -> None:
     sender = RecordingSender()
     monkeypatch.setattr(cli, "telegram_sender", lambda _: sender)
+    monkeypatch.setattr(cli, "now_kst", lambda: datetime(2026, 12, 15, 4, 44, 30, tzinfo=KST))
     monkeypatch.setattr(cli, "run_comment", lambda *_args, **_kwargs: pytest.fail("돌면 안 됨"))
 
     with run_lock(lock_path(settings.paths.home_dir)):

@@ -21,7 +21,7 @@ paths:
 
 여기 없는 것 — 댓글 · 메시지 글과 AI 에 넘기는 본문은 `.claude/rules/comment-drafting.md`, 서로이웃 신청의 순서는 `.claude/rules/buddy.md`, 네이버 글 화면 · 관리 화면 · 신청 창의 사실은 `.claude/rules/naver-post-page.md`, 누르는 가드는 `.claude/rules/guard.md`, 기준 값은 `config/config.toml` 의 `[comment]`, 결과 이름의 뜻은 `docs/GLOSSARY.md` 「댓글 · 공감」.
 
-답방 대상과 이웃 찾기(주제별 보기의 글)에 댓글을 달고 공감을 누르고, 이웃 찾기 블로거에게는 이어서 서로이웃을 신청한다 — 범위 · 약관은 `docs/DESIGN.md` 「범위 · 원칙」, 누르는 가드는 `.claude/rules/guard.md` 「클릭 가드」, 네이버 화면 사실은 `.claude/rules/naver-post-page.md`. `blog comment` 와 `blog run` 의 글 뒤(`.claude/rules/run.md` 「`blog run` · `blog post`」 7)가 같은 본문(`comment_in_run`)을 부른다. 결과 이름의 뜻은 `docs/GLOSSARY.md` 「댓글 · 공감」, 기록은 `comments` · `buddy_requests`(`.claude/rules/db.md` 「SQLite」) · 실행 폴더의 `comment/`(`.claude/rules/runs.md` 「실행 폴더」).
+답방 대상과 이웃 찾기(주제별 보기의 글)에 댓글을 달고 공감을 누르고, 이웃 찾기 블로거에게는 이어서 서로이웃을 신청한다 — 범위 · 약관은 `docs/DESIGN.md` 「범위 · 원칙」. `blog comment` 와 `blog run` 의 글 뒤(`.claude/rules/run.md` 「`blog run` · `blog post`」 7)가 같은 본문(`comment_in_run`)을 부른다. 기록은 `comments` · `buddy_requests`(`.claude/rules/db.md` 「SQLite」) · 실행 폴더의 `comment/`(`.claude/rules/runs.md` 「실행 폴더」).
 
 ## 한 대상을 처리하는 순서
 
@@ -68,6 +68,7 @@ DB 의 누른 기록(순서 2 · 이웃 찾기의 만난 블로그), 공감, 펼
 
 ## 상한
 
+- 댓글 예약은 종료 시각 `comment_end_time` 뒤에 다음 대상을 시작하지 않는다 — `.claude/rules/run.md` 「예약 (launchd)」
 - 하루 상한 `daily_limit` — KST 날짜마다 «누른» 수(`docs/GLOSSARY.md` 「하루 댓글 상한」, 누른 시각을 누르기 직전에 커밋해 센다 — `.claude/rules/db.md` 「SQLite」). 시작할 때 이미 닿았으면 크롬도 띄우지 않고 끝난다 — 관리 화면을 읽을 까닭이 없다
 - 한 실행에서 여는 글 = 오늘 남은 등록 수 + max(`visits_extra_min`, ⌈남은 수 × `visits_extra_ratio`⌉). 왜: 「"daily_limit"에 따라 "max_visits"을 동적으로 설정하자. 예를 들어 daily_limit 가 10개면 20개, 50개면 70\~80개, 100개면 130\~150개 정도」(사용자) — 건너뛰는 글이 섞여도 상한까지 달 만큼 연다. 남은 수가 기준이라 같은 날 둘째 실행은 덜 연다. 올림은 `Decimal` 로 한다 — 0.07 · 0.14 같은 비율에서 소수 곱이 1 크게 올림됐다
 - 이 실행의 상한 — 명령의 `--comment-count`(`.claude/rules/cli.md` 「명령」). 이 실행에서 누른 수가 닿으면 멈춘다 — 실패가 아니라 종료 코드에 넣지 않는다(여는 글 상한과 같음). 하루 상한도 그대로 보아 둘 중 작은 쪽까지 달고, 여는 글 수도 «오늘 남은 수»와 이 값 중 작은 쪽으로 센다. 누른 수는 하루 상한과 같은 셈이다 — 누른 뒤 실패 · 멈춤으로 끝난 글도 센다. 왜 하루 상한을 대신하지 않나: 하루 상한은 같은 날 여러 실행을 합친 몫을 지키는 장치라, 한 실행의 값이 그 몫을 넓히지 않게

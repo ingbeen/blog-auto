@@ -271,6 +271,7 @@ def run_comments(
     caller: StepCaller,
     driver_factory: DriverFactory,
     run_limit: int | None,
+    deadline: datetime | None = None,
     now: Callable[[], datetime] = now_kst,
     rng: random.Random | None = None,
     sleep: Callable[[float], None] = time.sleep,
@@ -300,6 +301,7 @@ def run_comments(
             buddy_rules,
             report,
             run_limit=run_limit,
+            deadline=deadline,
             now=now,
             rng=rng or random.Random(),
             sleep=sleep,
@@ -320,6 +322,7 @@ def _visit_all(
     report: CommentReport,
     *,
     run_limit: int | None,
+    deadline: datetime | None,
     now: Callable[[], datetime],
     rng: random.Random,
     sleep: Callable[[float], None],
@@ -334,6 +337,14 @@ def _visit_all(
         _apply_stop(report, _daily_cap_stop(config))
         run_log.event("comment", "stopped", kind=report.stop_kind, reason=report.stopped)
         return
+    if deadline is not None and now() >= deadline:
+        report.stopped = (
+            f"댓글 예약 종료 시각({deadline:%H:%M})이 지나 댓글을 시작하지 못했습니다"
+            " — 앞 실행(글 예약 등)이 길어졌는지 보세요"
+        )
+        report.stop_kind = FailureKind.OTHER
+        run_log.event("comment", "stopped", kind=report.stop_kind, reason=report.stopped)
+        return
     max_visits = visit_cap(config, left_today if run_limit is None else min(left_today, run_limit))
     pacing = _Pacing(config, rng, sleep)
     try:
@@ -341,7 +352,7 @@ def _visit_all(
             run = _Run(settings, connection, run_id, run_log, caller, driver, rules, buddy_rules, now, rng, pacing)
 
             def limit() -> _LimitStop | None:
-                return _limit_stop(run, report, run_limit=run_limit, max_visits=max_visits)
+                return _limit_stop(run, report, run_limit=run_limit, max_visits=max_visits, deadline=deadline)
 
             targets = chain(_reply_targets(run, report), _theme_targets(run, report, done_blogs, limit))
             for index, target in enumerate(targets, start=1):
@@ -409,7 +420,9 @@ def _daily_cap_stop(config: CommentConfig) -> _LimitStop:
     )
 
 
-def _limit_stop(run: _Run, report: CommentReport, *, run_limit: int | None, max_visits: int) -> _LimitStop | None:
+def _limit_stop(
+    run: _Run, report: CommentReport, *, run_limit: int | None, max_visits: int, deadline: datetime | None
+) -> _LimitStop | None:
     config = run.settings.comment
     if _clicks_today(run.connection, run.now) >= config.daily_limit:
         return _daily_cap_stop(config)
@@ -418,6 +431,10 @@ def _limit_stop(run: _Run, report: CommentReport, *, run_limit: int | None, max_
     if run.pacing.opened >= max_visits:
         return _LimitStop(
             f"한 실행에서 여는 글 상한({max_visits}개)에 닿았습니다 — 나머지는 다음 실행에서 답니다", None
+        )
+    if deadline is not None and run.now() >= deadline:
+        return _LimitStop(
+            f"댓글 예약 종료 시각({deadline:%H:%M})이 지나 멈췄습니다 — 나머지는 다음 실행에서 답니다", None
         )
     return None
 

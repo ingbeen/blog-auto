@@ -6,12 +6,14 @@ import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
 from typing import Any, cast
 from xml.parsers.expat import ExpatError
 
 from blog_auto.agent.invoke import SYSTEM_PATH_DIRS
+from blog_auto.clock import KST
 from blog_auto.config import REPO_ROOT, Settings
 from blog_auto.fileio import write_bytes_atomic
 
@@ -74,6 +76,19 @@ Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 class ScheduleError(Exception):
     pass
+
+
+def window_end(moment: datetime, start: clock_time, end: clock_time) -> datetime | None:
+    if moment.tzinfo is None:
+        raise ValueError("시각에 시간대가 없습니다 — KST 시각을 넘기세요")
+    local = moment.astimezone(KST)
+    opened = datetime.combine(local.date(), start, tzinfo=KST)
+    if local < opened:
+        opened -= timedelta(days=1)
+    closes = datetime.combine(opened.date(), end, tzinfo=KST)
+    if closes <= opened:
+        closes += timedelta(days=1)
+    return closes if local < closes else None
 
 
 def run_command(args: Sequence[str]) -> subprocess.CompletedProcess[str]:

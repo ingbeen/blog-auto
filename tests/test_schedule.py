@@ -2,12 +2,13 @@ import plistlib
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import time
+from datetime import datetime, time
 from pathlib import Path
 
 import pytest
 
 from blog_auto import schedule
+from blog_auto.clock import KST
 from blog_auto.config import Settings, load_settings
 from blog_auto.schedule import (
     COMMENT_JOB,
@@ -21,6 +22,7 @@ from blog_auto.schedule import (
     remove,
     schedule_paths,
     status,
+    window_end,
 )
 
 WriteConfig = Callable[[dict[str, str]], Path]
@@ -318,3 +320,48 @@ def test_a_disabled_run_job_is_not_read_as_the_scrape_job(settings: Settings, pa
     result = status(paths.plist, settings, runner=launchd, domain=DOMAIN, job=SCRAPE_JOB)
 
     assert (result.problems, result.disabled) == ([], None)
+
+
+def _kst(day: int, hour: int, minute: int, second: int = 0) -> datetime:
+    return datetime(2026, 12, day, hour, minute, second, tzinfo=KST)
+
+
+@pytest.mark.parametrize(
+    ("moment", "closes"),
+    [
+        (_kst(15, 1, 40), _kst(15, 4, 45)),
+        (_kst(15, 1, 40, 4), _kst(15, 4, 45)),
+        (_kst(15, 4, 44, 59), _kst(15, 4, 45)),
+        (_kst(15, 4, 45), None),
+        (_kst(15, 9, 0), None),
+        (_kst(15, 1, 39, 59), None),
+    ],
+)
+def test_a_window_inside_one_day_closes_at_its_end_and_excludes_the_end(
+    moment: datetime, closes: datetime | None
+) -> None:
+    assert window_end(moment, time(1, 40), time(4, 45)) == closes
+
+
+@pytest.mark.parametrize(
+    ("moment", "closes"),
+    [
+        (_kst(15, 23, 30), _kst(16, 4, 45)),
+        (_kst(16, 0, 10), _kst(16, 4, 45)),
+        (_kst(16, 5, 0), None),
+        (_kst(15, 23, 29, 59), None),
+    ],
+)
+def test_a_window_across_midnight_closes_on_the_next_day(moment: datetime, closes: datetime | None) -> None:
+    assert window_end(moment, time(23, 30), time(4, 45)) == closes
+
+
+def test_a_window_reads_the_moment_in_kst() -> None:
+    utc_moment = datetime.fromisoformat("2026-12-14T16:50:00+00:00")
+
+    assert window_end(utc_moment, time(1, 40), time(4, 45)) == _kst(15, 4, 45)
+
+
+def test_a_window_refuses_a_moment_without_a_time_zone() -> None:
+    with pytest.raises(ValueError, match="시간대"):
+        window_end(datetime(2026, 12, 15, 2, 0), time(1, 40), time(4, 45))

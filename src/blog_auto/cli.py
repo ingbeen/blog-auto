@@ -63,6 +63,7 @@ from blog_auto.schedule import (
     launch_agents_dir,
     run_command,
     schedule_paths,
+    window_end,
 )
 from blog_auto.schedule import install as install_schedule
 from blog_auto.schedule import remove as remove_schedule
@@ -683,9 +684,11 @@ def comment(
     scheduled = trigger_type == "SCHEDULE"
     with _exit_on(console, ConfigError, DatabaseError, BillingGuardError, AccountError, NotifyError):
         settings = load_settings()
+        deadline: datetime | None = None
+        wait_seconds = 0
         if scheduled:
             telegram_sender(settings)
-        wait_seconds = settings.run.schedule_wait_minutes * 60 if scheduled else 0
+            deadline, wait_seconds = _comment_window(console, settings)
         try:
             with (
                 run_lock(lock_path(settings.paths.home_dir), wait_seconds=wait_seconds),
@@ -697,6 +700,7 @@ def comment(
                     trigger_type=trigger_type,
                     environ=os.environ,
                     chrome_quitter=chrome.quit_running if scheduled else None,
+                    deadline=deadline,
                 )
         except LockError as exc:
             console.print(Text(str(exc)))
@@ -725,6 +729,22 @@ def comment(
         failures = comment_failures(outcome.report, exit_code=outcome.exit_code)
         _alert(console, settings, "blog comment", failures, usage=outcome.usage, run_dir=outcome.run_dir)
     raise typer.Exit(code=outcome.exit_code)
+
+
+def _comment_window(console: Console, settings: Settings) -> tuple[datetime, int]:
+    moment = now_kst()
+    start, end = settings.run.comment_schedule_time, settings.run.comment_end_time
+    deadline = window_end(moment, start, end)
+    if deadline is None:
+        reason = (
+            f"지금({moment:%H:%M})이 댓글 예약 시각 {start:%H:%M} ~ 종료 시각 {end:%H:%M} 밖입니다"
+            " → 맥이 잠들어 늦게 떴는지, 시각을 바꾸고 다시 등록하지 않았는지"
+            " (uv run blog schedule status --comment) 확인하세요"
+        )
+        console.print(Text(f"[시작 안 함] {reason}"))
+        _refusal_alert(console, settings, "blog comment", reason)
+        raise typer.Exit(code=1)
+    return deadline, (deadline - moment) // timedelta(minutes=1) * 60
 
 
 def _print_comments(console: Console, report: CommentReport) -> None:

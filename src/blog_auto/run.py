@@ -117,7 +117,7 @@ def run_pipeline(
     refusal = _preflight(settings, request, environ, count)
     if refusal is not None:
         return _refuse(settings, request, sender, refusal, used.now)
-    wait_seconds = settings.run.schedule_wait_minutes * 60 if request.trigger == "SCHEDULE" else 0
+    wait_seconds = settings.run.post_schedule_wait_minutes * 60 if request.trigger == "SCHEDULE" else 0
     try:
         with run_lock(lock_path(settings.paths.home_dir), wait_seconds=wait_seconds, sleep=used.sleep):
             return _run(settings, request, count, sender, used)

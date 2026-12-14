@@ -146,6 +146,13 @@ def test_test_config_loads_with_typed_values(write_config: WriteConfig, tmp_path
     assert settings.collector.rising_growth_min == pytest.approx(0.10)
 
 
+def test_a_comment_end_time_equal_to_its_schedule_time_is_rejected(write_config: WriteConfig, tmp_path: Path) -> None:
+    config_file = write_config({'comment_end_time = "04:45"': 'comment_end_time = "02:00"'})
+
+    with pytest.raises(ConfigError, match=r"comment_end_time\(02:00\) 이 comment_schedule_time 과 같습니다"):
+        load_settings(config_file, tmp_path / ".env")
+
+
 def test_test_config_never_points_at_real_chrome_profile(write_config: WriteConfig, tmp_path: Path) -> None:
     config_file = write_config({})
 
